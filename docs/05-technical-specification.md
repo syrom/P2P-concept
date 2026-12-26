@@ -111,6 +111,15 @@ FastAPI publishes the complete interface description under `/docs`. The main gro
 
 Target rules: version in the path, token from Keycloak, an idempotency key on every writing call, errors as `application/problem+json`. The prototype sends the person in the header `X-Persona`. This is not a security feature.
 
+## Languages
+
+- The program texts are English. `prototype/static/fr.json` holds the French text for each, with `{}` for values. All texts pass through one function (`i18n.js`), also the messages of the server.
+- A test collects every text in the code, the process files and the test cases. It fails if a French text is missing, so a new screen cannot go live half translated.
+- Numbers and dates follow the language. Process diagrams are drawn in both languages.
+- The language is a personal choice in the browser. In production, HRTB delivers the first setting. For Québec it is French.
+- Not translated: names, article and category names, job titles, local accounts, comments, and the log itself. The log keeps one language as evidence, its screen shows the fixed terms in French. French names for articles, categories and accounts must come from the master data.
+- A further language needs one more file of the same kind.
+
 ## Security
 
 | Layer | Measure |
@@ -203,7 +212,7 @@ All ENTs share one installation. For the group's data volume, one cluster is eno
 | --- | --- |
 | BPMN and DMN files on the Flowable 8.0.0 engine | 14 of 14 passed |
 | Business rules driven by a Flowable 8.0.0 server: all 32 cases equal to the built-in mode, early and second contract invoice, substitutes for running approvals, lost process, broken connections | 5 of 5 passed |
-| SQL model, triggers, reading and writing rights of every person, full demo data on PostgreSQL 19 | 19 of 19 passed |
+| SQL model, triggers, reading and writing rights of every person, full demo data on PostgreSQL 19 | 21 of 21 passed |
 | Prototype functions | All passed, see [Test cases](09-test-cases.md) |
 | Load, failover, penetration, real PSFT load | Not done. They need COMP's environment |
 

@@ -4,10 +4,11 @@
 - Track outstanding work in GitHub Issues.
 - Keep documents in step with the code. After changing `db/core.sql`, `processes/build_processes.py` or `prototype/app/scenarios.py` run:
   `python processes/build_processes.py && python tools/build_docs.py`
-- Generated, do not edit by hand: `processes/*.bpmn`, `docs/diagrams/*.svg`, `docs/03-*.md`, `docs/04-*.md`, `docs/09-*.md`. Their texts are in `tools/build_docs.py` and `docs/parts/`.
+- Generated, do not edit by hand: `processes/*.bpmn`, `docs/diagrams/process-*.svg`, `docs/03-*.md`, `docs/04-*.md`, `docs/09-*.md`. Their texts are in `tools/build_docs.py` and `docs/parts/`.
 - Every new process step needs a text in `STEPS` (`tools/build_docs.py`). Every scenario needs a requirement in `COVERAGE`.
 - `db/core.sql` must run on PostgreSQL and DuckDB. PostgreSQL-only parts belong in `db/postgres_hardening.sql`.
 - Business rules live in Python (`prototype/app/buying.py`, `contracts.py`, `engine.py`), not in process files or web pages.
+- Every text on a screen, every message and every process label needs its French text in `prototype/static/fr.json` (key = English text, `{}` for values). Write one sentence as one text, do not glue parts together. `tests/test_french.py` names what is missing.
 - Money is `Decimal`, never float. Every action writes an event with process and step.
 - The event log holds no names, personnel numbers or typed texts. Use `self.pseudonym(person_id)` in details, messages of `Denied` and findings. A new detail that people type goes into `TYPED` (`buying.py`).
 - COMP is an invented company. People, accounts and tax IDs are invented too. Do not add data of real companies or people.

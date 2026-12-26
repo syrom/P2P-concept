@@ -447,8 +447,8 @@ def start(code: str):
 
 
 @app.get("/api/process/{pid}.svg")
-def process_svg(pid: str):
-    f = ROOT / "docs" / "diagrams" / f"process-{pid.replace('_', '-')}.svg"
+def process_svg(pid: str, lang: str = "en"):
+    f = ROOT / "docs" / "diagrams" / f"process-{pid.replace('_', '-')}{'.fr' if lang == 'fr' else ''}.svg"
     if not re.fullmatch(r"[a-z_]+", pid) or not f.exists():
         raise HTTPException(404, "Unknown process")
     return Response(f.read_text(encoding="utf-8"), media_type="image/svg+xml")

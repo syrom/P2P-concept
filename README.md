@@ -40,6 +40,8 @@ The prototype has no sign-in. Run it on your own computer or in a protected netw
 | `FLOWABLE_URL`, `FLOWABLE_USER`, `FLOWABLE_PASSWORD` | A Flowable server runs the processes. Without it, the prototype follows the BPMN files itself |
 | `AI_BASE_URL`, `AI_MODEL`, `AI_API_KEY` | Connects a language model with an OpenAI-compatible interface. Without them, simple rules create the draft |
 
+The interface is available in English and French. Choose the language at the top.
+
 ## Contents
 
 | Folder | Content |
@@ -49,7 +51,7 @@ The prototype has no sign-in. Run it on your own computer or in a protected netw
 | `processes/` | Processes (BPMN) and buying rule (DMN), with their generator |
 | `prototype/` | Python service, web pages, tests |
 | `tests/` | Tests on real PostgreSQL and Flowable |
-| `tools/` | Generators for documents and the architecture diagram |
+| `tools/` | Generators for documents and the architecture diagram, list of all texts for the translation |
 
 ## Tests
 

@@ -5,6 +5,7 @@ with the same element IDs. Run:  python processes/build_processes.py
 """
 from pathlib import Path
 from xml.sax.saxutils import escape, quoteattr
+import json
 import textwrap
 
 HERE = Path(__file__).parent
@@ -368,7 +369,18 @@ def wrap(label, width):
     return textwrap.wrap(label, width) or [""]
 
 
-def svg(pid, p, lanes, boxes, paths, W, H):
+MARKS = {"user": "Person", "service": "Automatic", "receive": "External", "call": "Sub-process", "multi": "Person, one per approver"}
+
+
+def in_french(p):
+    """The same process with French labels. Lanes keep their English name as key."""
+    fr = {k: v.replace(" ?", "\u00a0?") for k, v in json.loads((HERE.parent / "prototype" / "static" / "fr.json").read_text(encoding="utf-8")).items()}
+    t = lambda s: fr[s] if s else s  # noqa: E731
+    return dict(p, name=t(p["name"]), nodes={k: (n[0], t(n[1]), *n[2:]) for k, n in p["nodes"].items()}, flows=[(f[0], f[1], t(f[2]), *f[3:]) if len(f) > 2 else f for f in p["flows"]]), fr
+
+
+def svg(pid, p, lanes, boxes, paths, W, H, words=None):
+    words = words or {}
     o = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W:.0f} {H:.0f}" role="img" aria-label={quoteattr(p["name"])} font-family="Inter, Segoe UI, Arial, sans-serif" font-size="13">',
          '<defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#4A545C"/></marker></defs>',
          f'<rect width="{W:.0f}" height="{H:.0f}" fill="#FFFFFF"/>',
@@ -377,7 +389,7 @@ def svg(pid, p, lanes, boxes, paths, W, H):
         c = COLORS.get(lane, "#55616B")
         o.append(f'<rect x="{PAD}" y="{y}" width="{W-2*PAD:.0f}" height="{h}" fill="{c}" fill-opacity="0.05" stroke="#C9D0D5"/>')
         o.append(f'<rect x="{PAD}" y="{y}" width="{HEAD_W-10}" height="{h}" fill="{c}"/>')
-        ls = wrap(lane, 13)
+        ls = wrap(words.get(lane, lane), 13)
         for i, l in enumerate(ls):
             o.append(f'<text x="{PAD+(HEAD_W-10)/2}" y="{y+h/2+5+(i-(len(ls)-1)/2)*17}" text-anchor="middle" fill="#fff" font-weight="600">{escape(l)}</text>')
     labels = []
@@ -402,7 +414,8 @@ def svg(pid, p, lanes, boxes, paths, W, H):
                     o.append(f'<circle cx="{cx}" cy="{cy}" r="13" fill="none" stroke="{c}"/><path d="M{cx} {cy-9}V{cy}L{cx+6} {cy+4}" stroke="{c}" stroke-width="1.6" fill="none"/>')
         else:
             o.append(f'<rect class="shape" x="{x}" y="{y}" width="{w}" height="{h}" rx="6" fill="#fff" stroke="{c}" stroke-width="{3 if t=="call" else 1.6}"/>')
-            mark = {"user": "Person", "service": "Automatic", "receive": "External", "call": "Sub-process"}[t] + (", one per approver" if len(n) > 4 and n[4].get("multi") else "")
+            mark = MARKS["multi" if len(n) > 4 and n[4].get("multi") else t]
+            mark = words.get(mark, mark)
             o.append(f'<text x="{cx}" y="{y+13}" text-anchor="middle" font-size="10" fill="{c}">{mark}</text>')
             ls = wrap(n[1], 18)
             for i, l in enumerate(ls):
@@ -472,7 +485,10 @@ def main():
         lanes, boxes, W, H = layout(p)
         paths = route(p, boxes)
         (HERE / f"{pid}.bpmn").write_text(bpmn(pid, p, lanes, boxes, paths, W, H), encoding="utf-8")
-        (OUT_SVG / f"process-{pid.replace('_', '-')}.svg").write_text(svg(pid, p, lanes, boxes, paths, W, H), encoding="utf-8")
+        name = f"process-{pid.replace('_', '-')}"
+        (OUT_SVG / f"{name}.svg").write_text(svg(pid, p, lanes, boxes, paths, W, H), encoding="utf-8")
+        french, words = in_french(p)
+        (OUT_SVG / f"{name}.fr.svg").write_text(svg(pid, french, lanes, boxes, paths, W, H, words), encoding="utf-8")
 
 
 if __name__ == "__main__":

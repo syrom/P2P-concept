@@ -47,7 +47,7 @@ PEOPLE = [
     ("luc", "Luc Moreau", "FR01", "FR-FIN", "philippe", "Group controller", ["APPROVER"]),
     ("sofia", "Sofia Benali", "FR01", "FR-PUR", "philippe", "Senior purchaser", ["PURCHASER"]),
     ("marc", "Marc Petit", "FR01", "FR-PUR", "philippe", "Purchaser", ["PURCHASER"]),
-    ("claire", "Claire Dubois", "FR01", "FR-FIN", "luc", "AP accountant, EU and Asia", ["ACCOUNTANT"]),
+    ("claire", "Claire Dubois", "FR01", "FR-FIN", "luc", "AP accountant EU and Asia", ["ACCOUNTANT"]),
     ("nadia", "Nadia Fournier", "FR01", "FR-AUD", "philippe", "Head of internal audit", ["SUPERVISOR"]),
     ("karl", "Karl Brandt", "DE01", "DE-OPS", "philippe", "Managing director Germany", ["APPROVER"]),
     ("anna", "Anna Schmidt", "DE01", "DE-OPS", "karl", "Plant manager", ["APPROVER"]),
@@ -60,7 +60,7 @@ PEOPLE = [
     ("karen", "Karen Lee", "US01", "US-OPS", "philippe", "President North America", ["APPROVER"]),
     ("david", "David Clark", "US01", "US-OPS", "karen", "Facility manager", ["APPROVER"]),
     ("mia", "Mia Johnson", "US01", "US-OPS", "david", "Facility assistant", []),
-    ("ryan", "Ryan Cooper", "US01", "US-OPS", "karen", "AP accountant, North America", ["ACCOUNTANT"]),
+    ("ryan", "Ryan Cooper", "US01", "US-OPS", "karen", "AP accountant North America", ["ACCOUNTANT"]),
     ("priya", "Priya Nair", "SG01", "SG-OPS", "philippe", "Country manager Singapore", ["APPROVER"]),
     ("wei", "Wei Tan", "SG01", "SG-OPS", "priya", "Office manager", []),
 ]

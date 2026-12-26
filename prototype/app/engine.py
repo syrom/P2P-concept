@@ -746,7 +746,7 @@ class Engine(Buying):
             process, node, key = place
             txn = self.db.val("SELECT txn_id FROM invoice WHERE invoice_id = ?", key) or (key if self.db.one("SELECT 1 FROM txn WHERE txn_id = ?", key) else None)
             if key not in moved and txn not in moved:
-                self.alert("Process out of step", "HIGH", txn, f"{process}.{node} for {key} is open only in " + ("P2P" if place in here else "Flowable"))
+                self.alert("Process out of step", "HIGH", txn, f"{process}.{node} for {key} is open only in {'P2P' if place in here else 'Flowable'}")
 
     def step_run_controls(self, v):
         actor, today = v.get("actor") or "SYSTEM", self.now.date()
