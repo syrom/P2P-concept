@@ -187,6 +187,11 @@ def one_txn(txn: str):
             t["order"]["lines"] = db.q("SELECT * FROM po_line WHERE po_id = ? ORDER BY line_no", t["order"]["po_id"])
             t["receipts"] = db.q("SELECT * FROM receipt WHERE po_id = ? ORDER BY receipt_id", t["order"]["po_id"])
         t["contract"] = db.one("SELECT * FROM contract WHERE contract_id = ?", pr["contract_id"]) if pr else None
+        if (k := t["contract"]) and k["contract_type"] == "LONG_TERM":
+            k.update(used=e.used(k["contract_id"]), forecast=e.forecast(k["contract_id"]))
+            k["changes"] = db.q("SELECT c.contract_id, c.ceiling_amount, c.base_amount, r.txn_id, r.status FROM contract c JOIN requisition r USING (contract_id) WHERE c.amends_contract_id = ? ORDER BY c.contract_id", k["contract_id"])
+        elif k and k["amends_contract_id"]:
+            k["amends_txn"] = db.val("SELECT txn_id FROM requisition WHERE contract_id = ?", k["amends_contract_id"])
         t["schedule"] = db.q("SELECT * FROM contract_schedule WHERE contract_id = ? ORDER BY seq", pr["contract_id"]) if pr else []
         t["invoices"] = db.q("SELECT i.* EXCLUDE (source_xml), s.name AS supplier FROM invoice i JOIN supplier s USING (supplier_id) WHERE txn_id = ? ORDER BY invoice_id", txn)
         for i in t["invoices"]:
@@ -205,7 +210,7 @@ def one_txn(txn: str):
 # ---- actions -------------------------------------------------------------------
 @app.post("/api/txns/{txn}/do")
 def do(txn: str, body: Do, x_persona: str = Header()):
-    supplier_side = body.action in ("invoice", "rfq_bids", "duplicate")
+    supplier_side = body.action in ("invoice", "rfq_bids", "duplicate", "settlement")
     with unit(x_persona, txn, body.action) as e:
         e.perform(txn, "SUPPLIER" if supplier_side else x_persona, body.action, body.params)
     return one_txn(txn)
@@ -301,9 +306,9 @@ def budgets():
 @app.get("/api/contracts")
 def contracts():
     with unit() as e:
-        rows = db.q("SELECT k.*, s.name AS supplier, (SELECT MIN(txn_id) FROM requisition r WHERE r.contract_id = k.contract_id AND k.contract_type = 'LONG_TERM') AS txn_id FROM contract k JOIN supplier s USING (supplier_id) ORDER BY contract_id")
+        rows = db.q("SELECT k.*, s.name AS supplier, (SELECT MIN(txn_id) FROM requisition r WHERE r.contract_id = k.contract_id AND k.contract_type <> 'FRAMEWORK') AS txn_id FROM contract k JOIN supplier s USING (supplier_id) ORDER BY contract_id")
         for k in rows:
-            k["used"] = db.val("SELECT COALESCE(SUM(net_amount), 0) FROM contract_schedule WHERE contract_id = ? AND status = 'POSTED'", k["contract_id"]) if k["contract_type"] == "LONG_TERM" else \
+            k["used"] = None if k["contract_type"] == "AMENDMENT" else e.used(k["contract_id"]) if k["contract_type"] == "LONG_TERM" else \
                 db.val("SELECT COALESCE(SUM(total_net), 0) FROM requisition WHERE contract_id = ? AND status NOT IN ('REJECTED', 'BUDGET_BLOCKED')", k["contract_id"])
             n = e.planned(k["contract_id"])
             k["next_due"] = n and n["due_date"]
@@ -311,7 +316,23 @@ def contracts():
         for c in cats:
             c["items"] = db.q("SELECT * FROM catalogue_item WHERE catalogue_id = ? ORDER BY item_id", c["catalogue_id"])
             c["changes"] = db.q("SELECT h.*, i.name FROM catalogue_change h JOIN catalogue_item i USING (item_id) WHERE i.catalogue_id = ? ORDER BY change_id DESC", c["catalogue_id"])
-        return out(dict(contracts=rows, catalogues=cats))
+        return out(dict(contracts=rows, catalogues=cats, indexes=indexes()))
+
+
+def indexes():
+    return [dict(x, values=db.q("SELECT * FROM index_value WHERE index_code = ? ORDER BY period DESC", x["index_code"])) for x in db.q("SELECT * FROM price_index ORDER BY index_code")]
+
+
+@app.post("/api/contracts/{cid}/ceiling")
+def ceiling(cid: str, body: dict[str, Any], x_persona: str = Header()):
+    with unit(x_persona, None, "request a higher contract maximum") as e:
+        return dict(txn_id=e.raise_ceiling(x_persona, cid, body))
+
+
+@app.post("/api/index-values")
+def index_value(body: dict[str, Any], x_persona: str = Header()):
+    with unit(x_persona, None, "record an index value") as e:
+        return dict(contracts=e.record_index(x_persona, body))
 
 
 @app.post("/api/catalogues/{cat}/sync")

@@ -9,14 +9,14 @@ import json
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 
+from .contracts import D0, LTC, Contracts
 from .errors import Denied, Invalid
 from .flow import BuiltIn
 from .substitutes import CONTROLLER, Substitutes
 from .tax import money
 
-D0 = Decimal(0)
-R2O, RFQ, RCV, INV, PAY, LTC, SUP, FND = ("requisition_to_order", "sourcing_event", "receive_and_confirm", "invoice_to_voucher",
-                                          "post_and_hand_over", "long_term_contract", "supervision", "finding_review")
+R2O, RFQ, RCV, INV, PAY, SUP, FND = ("requisition_to_order", "sourcing_event", "receive_and_confirm", "invoice_to_voucher",
+                                     "post_and_hand_over", "supervision", "finding_review")
 PAY_NODE = dict(STANDARD="pay_standard", RECURRING="pay_standard", DIRECT_DEBIT="pay_direct_debit", CARD="pay_card")
 GENESIS = "0" * 64
 
@@ -31,7 +31,7 @@ def event_hash(seq, at, *fields):
     return hashlib.sha256(body.encode()).hexdigest()
 
 
-class Buying(Substitutes):
+class Buying(Contracts, Substitutes):
     same_day = False  # True while the demo data is loaded: several transactions share one day
 
     def __init__(self, db, flow=None):
@@ -234,6 +234,11 @@ class Buying(Substitutes):
         currency = d.get("currency") or (supplier or ent)["currency"]
         lines, framework = self.coded_lines(ent, currency, d["lines"])
         contract_id = None
+        terms = None
+        if plan:
+            terms, plan = self.price_terms(d.get("price") or {}, plan)
+            if terms["price_model"] == "INDEXED":  # adjusted amounts differ, so one line holds their sum
+                lines, framework = self.coded_lines(ent, currency, [dict(d["lines"][0], qty=1, unit_price=sum(s["net_amount"] for s in plan))])
         total = sum(l["net_amount"] for l in lines)
         if framework:
             contract_id, sid, currency = framework
@@ -245,7 +250,7 @@ class Buying(Substitutes):
                                   AND status NOT IN ('REJECTED', 'BUDGET_BLOCKED')""", contract_id)
             if used + total > k["ceiling_amount"]:
                 raise Invalid(f"Framework contract {contract_id} has only {k['ceiling_amount'] - used:,.2f} {currency} left")
-        total_eur = self.eur(total, currency)
+        total_eur = self.eur(terms["ceiling_amount"] if plan else total, currency)  # approvers decide on the maximum, not on the expected amount
         year = self.now.year
         budget_eur = self.eur(sum((s["net_amount"] for s in plan if s["due_date"].year == year), D0), currency) if plan else total_eur
         dim, code = ("PROJ", proj) if basis == "PROJ" else ("DPTMT", dptmt)
@@ -268,26 +273,29 @@ class Buying(Substitutes):
         head = dict(ent_code=ent["ent_code"], requester_id=actor, title=d["title"].strip(), justification=d["justification"].strip(), channel=channel,
                     coding_basis=basis, dptmt_code=dptmt, proj_code=proj, supplier_id=supplier and supplier["supplier_id"], contract_id=contract_id,
                     currency=currency, total_net=total, total_eur=total_eur, payment_type=payment, advance_pct=advance, budget_id=bid, budget_result=result)
-        return dict(head=head, lines=lines, steps=steps, budget=state, budget_eur=budget_eur, needs_rfq=needs_rfq)
+        return dict(head=head, lines=lines, steps=steps, budget=state, budget_eur=budget_eur, needs_rfq=needs_rfq, terms=terms, plan=plan)
 
     def submit(self, actor, d, scenario=None):
         p = self.prepare(actor, d)
-        h = p["head"]
+        if p["plan"]:
+            p["head"]["contract_id"] = self.new_contract(actor, d, p)
+        return self.file(actor, p["head"], p["lines"], d.get("approvers"), scenario)
+
+    def file(self, actor, h, lines, chosen, scenario=None):
+        """Stores a checked requisition and starts its process."""
         long_term = h["channel"] == "LONG_TERM"
         txn, pr = self.db.next_id("T"), self.db.next_id("PR")
         self.db.ins("txn", txn_id=txn, title=h["title"], ent_code=h["ent_code"], scenario=scenario, created_at=self.now)
-        if long_term:
-            h["contract_id"] = self.new_contract(actor, d, h)
         self.db.ins("requisition", pr_id=pr, txn_id=txn, **h, status="SUBMITTED", created_at=self.now)
-        for l in p["lines"]:
+        for l in lines:
             self.db.ins("requisition_line", pr_id=pr, **l)
         if long_term:
-            self.log(actor, "PURCHASER", "Contract terms recorded", txn, h["contract_id"], LTC, "draft_contract", total=h["total_net"], currency=h["currency"])
+            self.log(actor, "PURCHASER", "Contract terms recorded", txn, h["contract_id"], LTC, "draft_contract", expected=h["total_net"], currency=h["currency"], maximum_eur=h["total_eur"])
         else:
             self.log(actor, "REQUESTER", "Requisition submitted", txn, pr, R2O, "capture", total=h["total_net"], currency=h["currency"])
         proc = LTC if long_term else R2O
         self.flow.start(proc, txnId=txn)
-        self.flow.complete(proc, "draft_contract" if long_term else "capture", txnId=txn, chosen=d.get("approvers") or [])
+        self.flow.complete(proc, "draft_contract" if long_term else "capture", txnId=txn, chosen=chosen or [])
         return txn
 
     def reserve(self, v, proc, node, amount):
@@ -306,16 +314,6 @@ class Buying(Substitutes):
     def step_check_budget(self, v):
         pr = self.row("requisition", "txn_id", v["txnId"])
         return dict(budgetResult=self.reserve(v, R2O, "check_budget", pr["total_eur"])["budget_result"])
-
-    def step_check_contract(self, v):
-        """This year's instalments count against this year's budget; the limit is checked against the full value."""
-        pr = self.row("requisition", "txn_id", v["txnId"])
-        year = self.db.val("SELECT COALESCE(SUM(net_amount), 0) FROM contract_schedule WHERE contract_id = ? AND EXTRACT(YEAR FROM due_date) = ?", pr["contract_id"], self.now.year)
-        pr = self.reserve(v, LTC, "check_contract", self.eur(year, pr["currency"]))
-        if pr["budget_result"] == "BLOCKED":
-            self.db.upd("contract", dict(contract_id=pr["contract_id"]), status="ENDED")
-            return dict(budgetResult="BLOCKED")
-        return dict(budgetResult=pr["budget_result"], **self.write_route(pr, v, LTC, "check_contract"))
 
     def step_build_route(self, v):
         return self.write_route(self.row("requisition", "txn_id", v["txnId"]), v, R2O, "build_route")
@@ -385,32 +383,6 @@ class Buying(Substitutes):
         self.release_budget(pr)
         self.sys("Budget reservation released", v["txnId"], pr["pr_id"], R2O, "release")
         self.sys("Requester informed", v["txnId"], pr["pr_id"], R2O, "end_rejected")
-
-    def step_release_contract(self, v):
-        pr = self.row("requisition", "txn_id", v["txnId"])
-        self.release_budget(pr)
-        self.db.upd("contract", dict(contract_id=pr["contract_id"]), status="ENDED")
-        self.sys("Budget reservation released", v["txnId"], pr["contract_id"], LTC, "release_contract")
-        self.sys("Contract declined", v["txnId"], pr["contract_id"], LTC, "end_declined")
-
-    def step_plan(self, v):
-        pr = self.row("requisition", "txn_id", v["txnId"])
-        cid = pr["contract_id"]
-        self.db.upd("requisition", dict(pr_id=pr["pr_id"]), status="ORDERED")
-        self.db.upd("contract", dict(contract_id=cid), status="ACTIVE")
-        self.release_budget(pr)
-        for y in self.db.q("SELECT EXTRACT(YEAR FROM due_date) AS y, SUM(net_amount) AS s FROM contract_schedule WHERE contract_id = ? GROUP BY 1 ORDER BY 1", cid):
-            self.move(self.budget_of_year(pr["budget_id"], int(y["y"])), "ENCUMBRANCE", "CONTRACT", cid, self.eur(y["s"], pr["currency"]))
-        n = self.db.val("SELECT COUNT(*) FROM contract_schedule WHERE contract_id = ?", cid)
-        self.sys("Contract active, instalments planned", v["txnId"], cid, LTC, "plan", instalments=n)
-        return self.instalments(cid)
-
-    def planned(self, contract_id):
-        return self.db.one("SELECT * FROM contract_schedule WHERE contract_id = ? AND status = 'PLANNED' ORDER BY seq LIMIT 1", contract_id)
-
-    def instalments(self, contract_id):
-        n = contract_id and self.planned(contract_id)
-        return dict(moreInstalments=True, nextDueDate=f"{n['due_date']}T00:00:00Z") if n else dict(moreInstalments=False) if contract_id else {}
 
     # ---- sourcing ----------------------------------------------------------
     def buyer(self, actor, pr):
@@ -571,24 +543,3 @@ class Buying(Substitutes):
         if full:
             self.sys("Fully received", txn, po, RCV, "end_received")
         return dict(complete=full)
-
-    # ---- long-term contracts -----------------------------------------------
-    def new_contract(self, actor, d, h):
-        cid, plan = self.db.next_id("K"), d["schedule"]
-        self.db.ins("contract", contract_id=cid, contract_type="LONG_TERM", title=h["title"], ent_code=h["ent_code"], supplier_id=h["supplier_id"],
-                    owner_id=actor, category_code=d["lines"][0]["category_code"], dptmt_code=h["dptmt_code"], currency=h["currency"],
-                    ceiling_amount=h["total_net"], start_date=plan[0]["service_from"], end_date=plan[-1]["service_to"],
-                    notice_days=int(d.get("notice_days") or 90), payment_type=h["payment_type"], mandate_ref=d.get("mandate_ref") or None,
-                    ifrs16_scope=bool(d.get("ifrs16_scope")), status="DRAFT")
-        for i, s in enumerate(plan, 1):
-            self.db.ins("contract_schedule", contract_id=cid, seq=i, **s, status="PLANNED", invoice_id=None)
-        return cid
-
-    @staticmethod
-    def schedule(start: date, months_each: int, count: int, amount):
-        """Equal instalments, due on the first day of each service period."""
-        def add(m):
-            y, m0 = divmod(start.month - 1 + m, 12)
-            return date(start.year + y, m0 + 1, 1)
-        return [dict(due_date=add(i * months_each), service_from=add(i * months_each), service_to=add((i + 1) * months_each) - timedelta(days=1),
-                     net_amount=money(amount)) for i in range(count)]

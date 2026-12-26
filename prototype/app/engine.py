@@ -6,7 +6,8 @@ from datetime import timedelta
 from decimal import Decimal
 
 from . import tax, ubl
-from .buying import D0, FND, GENESIS, INV, LTC, PAY, PAY_NODE, R2O, RCV, RFQ, SUP, Buying, event_hash
+from .buying import FND, GENESIS, INV, PAY, PAY_NODE, R2O, RCV, RFQ, SUP, Buying, event_hash
+from .contracts import D0, LTC, number
 from .errors import Denied, Invalid
 from .substitutes import SUB
 from .tax import money
@@ -34,7 +35,7 @@ class Engine(Buying):
         return None
 
     # ---- supplier side (simulated) -----------------------------------------
-    def supplier_invoice(self, txn, kind="INVOICE", price_factor=1, wrong_iban=False, tax_rate=None):
+    def supplier_invoice(self, txn, kind="INVOICE", price_factor=1, wrong_iban=False, tax_rate=None, settle=None):
         """Builds the UBL document a supplier would send, then sends it through the normal intake."""
         pr = self.row("requisition", "txn_id", txn)
         po = self.db.one("SELECT * FROM purchase_order WHERE txn_id = ?", txn)
@@ -77,8 +78,15 @@ class Engine(Buying):
             k = self.row("contract", "contract_id", pr["contract_id"])
             n = self.planned(k["contract_id"])
             doc["contract_ref"] = k["contract_id"]
-            doc["issue_date"] = max(n["due_date"], self.now.date())  # future instalments are invoiced ahead, the demo clock stays
-            add(k["category_code"], f"{k['title']}, {n['service_from']} to {n['service_to']}", Decimal(1), money(n["net_amount"] * factor))
+            if settle is not None:  # correction of the last posted instalment
+                last = self.db.one("SELECT s.*, supplier_invoice_no AS no FROM contract_schedule s JOIN invoice i USING (invoice_id) WHERE s.contract_id = ? ORDER BY seq DESC LIMIT 1", k["contract_id"])
+                if not last or not settle:
+                    raise Invalid("There is no posted instalment to correct")
+                doc.update(period=(last["service_from"], last["service_to"]), doc_type="CREDIT_NOTE" if settle < 0 else "INVOICE", corrects=last["no"] if settle < 0 else None)
+                add(k["category_code"], f"{k['title']}, correction {last['service_from']} to {last['service_to']}", Decimal(1), money(abs(settle)))
+            else:
+                doc.update(issue_date=max(n["due_date"], self.now.date()), period=(n["service_from"], n["service_to"]))  # future instalments are invoiced ahead, the demo clock stays
+                add(k["category_code"], f"{k['title']}, {n['service_from']} to {n['service_to']}", Decimal(1), money(n["net_amount"] * factor))
         if not lines:
             raise Invalid("Nothing is left to invoice")
         doc.update(lines=lines, net=sum(l["net"] for l in lines), tax=sum(l["tax"] for l in lines))
@@ -119,7 +127,7 @@ class Engine(Buying):
             txn = self.db.next_id("T")
             self.db.ins("txn", txn_id=txn, title=f"Invoice {d['number']} without order", ent_code=ent["ent_code"], scenario=None, created_at=self.now)
         credit = d["doc_type"] == "CREDIT_NOTE"
-        inst = self.due_instalment(k) if k and not credit else None
+        inst = self.due_instalment(k) if k and not self.settles(k, d) else None
         sign = -1 if credit else 1
         gross = sign * (d["net"] + d["tax"])
         doc_type = "CARD_CHARGE" if channel == "CARD_FEED" and not credit else d["doc_type"]
@@ -227,13 +235,7 @@ class Engine(Buying):
         if i["po_id"]:
             found += [f for l in lines for f in self.match_line(i, l)] if i["doc_type"] != "ADVANCE" else []
         elif i["contract_id"]:
-            n = self.db.one("SELECT * FROM contract_schedule WHERE contract_id = ? AND seq = ?", i["contract_id"], i["contract_seq"])
-            if not n and self.row("contract", "contract_id", i["contract_id"])["status"] == "DRAFT":
-                found.append(("NO_APPROVAL", "The contract is not approved.", "ACCOUNTANT"))
-            elif not n:
-                found.append(("AMOUNT", "The contract has no open instalment, or another invoice for it is still open.", "PURCHASER"))
-            elif abs(n["net_amount"] - i["net_amount"]) > n["net_amount"] * self.policy("PRICE_TOL_PCT") / 100:
-                found.append(("AMOUNT", f"Instalment {n['seq']}: planned {n['net_amount']:.2f}, invoiced {i['net_amount']:.2f}.", "PURCHASER"))
+            found += self.match_contract(i, ubl.parse(i["source_xml"]))
         else:
             found.append(("NO_APPROVAL", "No order or contract covers this invoice.", "ACCOUNTANT"))
             self.alert("Invoice without order", "MEDIUM", txn, f"{inv} from {s['name']} has no order")
@@ -282,6 +284,8 @@ class Engine(Buying):
         kinds = {e["kind"] for e in open_}
         if accept and kinds & NEVER_ACCEPT:
             raise Invalid("Duplicates, changed bank accounts and invoices without order can only be refused")
+        if accept and i["contract_id"] and self.above_ceiling(i):
+            raise Invalid("The contract would exceed its approved maximum. Request a higher maximum first, or refuse the invoice")
         if accept and "TAX_REVIEW" in {e["kind"] for e in mine}:
             rule = self.db.one("SELECT * FROM tax_rule WHERE rule_id = ?", rule_id)
             if not rule or rule["country"] != self.row("ent", "ent_code", i["ent_code"])["country"]:
@@ -300,7 +304,8 @@ class Engine(Buying):
             self.db.con.execute("UPDATE invoice_exception SET status = 'REFUSED' WHERE invoice_id = ? AND status = 'OPEN'", [inv])
             self.db.upd("invoice", dict(invoice_id=inv), status="REFUSED")
             return self.flow.complete(INV, node, txnId=txn, invoiceId=inv, accepted=False)
-        if kinds & {"PRICE", "AMOUNT"} and role == "PURCHASER":
+        same = i["contract_id"] and "AMOUNT" not in {x[0] for x in self.match_contract(i, ubl.parse(i["source_xml"]))}  # index recorded or contract changed meanwhile
+        if kinds & {"PRICE", "AMOUNT"} and role == "PURCHASER" and not same:
             self.alert("Price difference accepted", "LOW", txn, f"{inv}: {reason}")
         rest = [e for e in open_ if e["owner_role"] != role]
         if not rest:
@@ -405,6 +410,8 @@ class Engine(Buying):
             if not self.planned(i["contract_id"]):
                 self.db.upd("contract", dict(contract_id=i["contract_id"]), status="ENDED")
         self.charge_budget(i, pr, cost_total, lines)
+        if i["contract_id"]:
+            self.watch_ceiling(i["contract_id"])
         node = {"ADVANCE": "pay_advance", "CREDIT_NOTE": "pay_credit"}.get(i["doc_type"]) or PAY_NODE[i["payment_type"]]
         self.sys(PAY_TEXT[node], txn, inv, PAY, node, payable=i["payable_amount"], currency=cur)
         return self.instalments(i["contract_seq"] and i["contract_id"])
@@ -428,8 +435,9 @@ class Engine(Buying):
             return
         doc, budget = i["po_id"] or i["contract_id"], pr["budget_id"]
         if i["contract_id"]:
-            due = self.db.val("SELECT due_date FROM contract_schedule WHERE contract_id = ? AND seq = ?", doc, i["contract_seq"])
-            budget = self.budget_of_year(budget, (due or i["issue_date"]).year)
+            inst = self.db.one("SELECT due_date, net_amount FROM contract_schedule WHERE contract_id = ? AND seq = ?", doc, i["contract_seq"])
+            year = (inst["due_date"] if inst else i["issue_date"]).year
+            budget = self.budget_of_year(budget, year)
         if i["doc_type"] != "CREDIT_NOTE":
             open_ = self.balance("ENCUMBRANCE", doc, budget)
             if i["po_id"]:
@@ -437,7 +445,9 @@ class Engine(Buying):
                 planned = sum((price[l["po_line_no"]] * l["qty"] for l in lines if l["po_line_no"] in price), D0)
                 done = not self.db.one("SELECT 1 FROM po_line WHERE po_id = ? AND qty_invoiced < qty", i["po_id"])
             else:
-                planned, done = i["net_amount"], False
+                # The expected amount is released, whatever was invoiced. A correction releases nothing.
+                planned = inst["net_amount"] if inst else D0
+                done = not self.db.one("SELECT 1 FROM contract_schedule WHERE contract_id = ? AND status = 'PLANNED' AND EXTRACT(YEAR FROM due_date) = ?", doc, year)
             self.move(budget, "ENCUMBRANCE", "INVOICE", doc, -(open_ if done else min(open_, self.eur(planned, i["currency"]))))
         self.move(budget, "ACTUAL", "INVOICE", i["invoice_id"], self.eur(cost, i["currency"]))
 
@@ -529,6 +539,8 @@ class Engine(Buying):
         if pr in ("REJECTED", "BUDGET_BLOCKED"):
             return "Rejected" if pr == "REJECTED" else "Budget blocked"
         if not nxt:
+            if pr == "ORDERED" and self.db.one("SELECT 1 FROM requisition JOIN contract USING (contract_id) WHERE txn_id = ? AND contract_type = 'AMENDMENT'", txn):
+                return "Complete"
             return "Complete" if self.db.one("SELECT 1 FROM invoice WHERE txn_id = ? AND status = 'POSTED'", txn) else "Refused"
         return "Running contract" if nxt.get("later") else STATUS[nxt["action"]]
 
@@ -558,6 +570,11 @@ class Engine(Buying):
             return self.receive(actor, txn, q, note=p.get("note"), returned=True)
         if action == "duplicate":
             return self.repeat_invoice(txn)
+        if action == "settlement":
+            k = self.db.one("SELECT k.price_model FROM contract k JOIN requisition USING (contract_id) WHERE txn_id = ? AND contract_type = 'LONG_TERM'", txn)
+            if not k or k["price_model"] == "FIXED" or nxt and not nxt.get("later"):
+                raise Invalid("Corrections come for contracts by use or with an index, when no other step is open")
+            return self.supplier_invoice(txn, settle=number(p.get("amount"), "Enter the amount of the correction"))
         if action == "recode":
             return self.recode(actor, p.get("invoice_id"), int(p.get("line_no") or 0), p.get("local_acct"))
         if not nxt or nxt["action"] != action:
@@ -718,6 +735,7 @@ class Engine(Buying):
                 self.alert("Contract notice date", "LOW", None, f"{k['title']}: decide on renewal by {notice}")
         for s in self.db.q("SELECT * FROM supplier WHERE payment_terms_days > ?", self.policy("TERMS_MAX_DAYS")):
             self.alert("Payment term above maximum", "MEDIUM", None, f"{s['name']}: {s['payment_terms_days']} days")
+        self.apply_index()
         self.compare_with_engine()
         self.log(actor, role, "Automatic controls run", proc=SUP, node="run_controls", open_findings=self.db.val("SELECT COUNT(*) FROM control_alert WHERE status = 'OPEN'"))
 

@@ -27,7 +27,7 @@ Every purchase is one numbered transaction. Requisition, approvals, order, recei
 | Area | Covered |
 | --- | --- |
 | Buying | Free-text request, catalogue, sourcing event, order, long-term contract |
-| Contracts | Framework with ceiling and catalogue, rent, insurance, leasing, notice dates |
+| Contracts | Framework with maximum and catalogue, rent, insurance, leasing, energy and telephone by use, index clauses, notice dates |
 | Goods and services | Direct expense, assets with class and useful life, services |
 | Payment types | Standard invoice, recurring invoice, direct debit, card, one-off advance, prepaid annual service, credit note |
 | Tax | EU VAT, reverse charge, import VAT, GST and QST, US sales and use tax, other VAT; one or more treatments per invoice line. HST and further countries are added as rule data |
@@ -73,6 +73,8 @@ Decided by COMP on 26 December 2026:
 | Approval by level 2 in addition | Above EUR 25,000 net |
 | Approval by level 3 in addition | Above EUR 100,000 net |
 | Substitute who is also the next manager | A second person decides |
+| Longest period for one substitute | 60 days |
+| Purchases approved by a substitute that supervision reviews | Above EUR 25,000 net |
 | Sourcing event required from | EUR 50,000 net |
 | Price tolerance | 2 % and EUR 50 per line |
 | Automatic posting of clean invoices up to | EUR 2,000 gross |
@@ -81,12 +83,15 @@ Still assumed, please confirm:
 
 | Item | Assumed |
 | --- | --- |
-| Longest period for one substitute | 92 days |
+| Approval of a long-term contract by use or with an index | On the maximum value, not on the expected value |
+| Contract by use: largest difference that may be agreed | 50 % of the expected amount |
+| Contract with an index: largest yearly increase an approval may cover | 10 % |
+| Who records index values | Accountants, because purchasers own the contracts |
 | Asset only from a unit price of | EUR 500 |
 | Catalogue price increase accepted automatically up to | 3 % |
 | Volume for sizing | 120,000 requisitions and 250,000 invoices per year |
 
-COMP is an invented company. People, budgets, accounts and tax IDs in the demo are invented too.
+COMP is an invented company. People, budgets, accounts and tax IDs in the demo are invented too. Only the index values are real, published by INSEE.
 
 ## The three points that need attention first
 

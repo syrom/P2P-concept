@@ -24,7 +24,7 @@ pip install -r requirements.txt
 python -m uvicorn app.main:app --port 8000
 ```
 
-Then open http://localhost:8000. Choose a person at the top right. **Processes and tests** lists the 28 test cases. The guide is in [Test cases](docs/09-test-cases.md).
+Then open http://localhost:8000. Choose a person at the top right. **Processes and tests** lists the 32 test cases. The guide is in [Test cases](docs/09-test-cases.md).
 
 With a real Flowable server as process engine:
 

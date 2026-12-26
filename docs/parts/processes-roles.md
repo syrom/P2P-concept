@@ -6,7 +6,8 @@
 | Approve or reject | No | If named in the route, never own requests | No | No | No |
 | Run a sourcing event, award | No | No | Yes, never own requests | No | No |
 | Place an order | No | No | Yes, never own requests | No | No |
-| Create long-term contracts, release catalogue prices | No | No | Yes | No | No |
+| Create long-term contracts, request a higher maximum, release catalogue prices | No | No | Yes | No | No |
+| Record published index values | No | No | No | Yes | No |
 | Confirm receipt, record a return | Own orders | As named substitute, never for a purchase they approved | As named substitute, never for an order they placed | As named substitute, never if they released the invoice | As named substitute |
 | Name a substitute for approvals | No | For themselves and direct staff | No | No | No |
 | Name a substitute for receipts | For themselves | For themselves and direct staff | For themselves | For themselves | For themselves |
@@ -31,12 +32,15 @@ In the prototype every role can read everything, so that testers can follow a pu
 | No order, no payment | Prevents | Invoice check | S25 |
 | No receipt, no payment | Prevents | Quantity match | S21 |
 | Price tolerance, 2 % and EUR 50 per line | Prevents | Price match | S13 |
+| Contract invoices never exceed the approved maximum | Prevents | Invoice check and again when accepting | Automated test |
+| Purchasers cannot record the index values of their contracts | Prevents | Application and row rule in the database | Automated test |
 | Duplicate invoice | Prevents | Application and unique database index | S17 |
 | Bank account differs from the PSFT master | Prevents | Invoice check | S16 |
 | Tax charged differs from the tax rule | Prevents | Tax check | Automated test |
 | Debits equal credits | Prevents | Database trigger at commit | All |
 | Possible order splitting below the sourcing threshold or an approval level | Detects | Daily control | Automated test |
 | Large approval by a substitute | Detects | Daily control | S27 |
+| Contract will exceed its maximum | Detects | After every posting and index value | Automated test |
 | Contract notice date is near, payment term too long | Detects | Daily control | Demo data |
 | Blocked attempts | Detects | Logged and raised as a finding | S18 |
 | Event log altered | Detects | Daily check and on demand | Audit page |

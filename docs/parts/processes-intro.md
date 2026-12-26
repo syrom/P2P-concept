@@ -58,6 +58,28 @@ flowchart TD
 - **Engine:** the approval route is built by an automatic step. Flowable receives the finished list and creates one task per person. This is why the route can differ for every requisition without changing the process.
 - **Higher award:** if a sourcing event ends above the approved amount, a new round of approvals starts.
 
+## Long-term contracts
+
+A purchaser chooses how the price is set. The approvers always decide on the maximum of the contract, so a low estimate cannot avoid an approval level. The budget follows the expected amounts.
+
+| | Fixed | By use | Tied to an index |
+| --- | --- | --- | --- |
+| Example | Insurance, leasing | Electricity, telephone | Rent |
+| Entered | Amount per instalment | Expected amount, accepted difference in percent, maximum | Base amount, index, base quarter, first adjustment, highest yearly increase |
+| Maximum | Sum of the instalments | As entered, otherwise expected total plus the accepted difference | Base amount with the highest increase every year |
+| Invoice passes when it | Differs by at most 2 % | Stays within the accepted difference and below the maximum | Matches the formula within EUR 1 and stays below the maximum |
+| Otherwise | A purchaser decides | A purchaser decides. Above the maximum only a new approval helps | Same as by use |
+
+**Index formula:** base amount x value of the reference quarter / value of the base quarter. The reference quarter moves by one year with every adjustment. The result can rise or fall.
+
+Example S31: EUR 12,000 a quarter, base ILAT 2025-Q2 = 137.15, adjustment on 1 November 2026 with 2026-Q2 = 138.01 ([INSEE](https://www.insee.fr/fr/statistiques/serie/001617112)). 12,000 x 138.01 / 137.15 = EUR 12,075.25. An invoice over EUR 12,316.76 is refused.
+
+- **New index value:** an accountant copies it from the publisher. It cannot be changed later. All open instalments and the ordered budget are recalculated at once, and lease accounting in PSFT gets a message for leases. Until a value is recorded, the last known one counts and the invoice check says so.
+- **Which index is allowed:** French law asks for a direct link between the index and the contract. For buildings, ILC, ILAT and ICC count as linked ([Code monétaire et financier, L112-2](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000024039949/)). Legal confirms the clause, the system does not.
+- **Corrections:** a credit note or an invoice for a past period, for example after a meter reading, is outside the plan. A purchaser accepts or refuses it. The plan stays as it is.
+- **Higher maximum:** a request of its own with a reason. The new maximum decides on the levels, not the increase. Until it is approved nothing changes.
+- **Early warning:** supervision gets a finding as soon as invoices so far plus expected instalments exceed the maximum.
+
 ## Substitutes
 
 A person who will be away names a substitute, and the substitute has to accept. If somebody is absent without notice, the direct manager can do this.
@@ -70,7 +92,7 @@ A person who will be away names a substitute, and the substitute has to accept. 
 | The absent person | Cannot decide during the period. They can end it early | Can still confirm |
 | What is recorded | Approver by rule and person who decided | Requester and person who confirmed |
 
-- One person has one substitute per task and period, for at most 92 days at a time.
+- One person has one substitute per task and period, for at most 60 days at a time.
 - Substitutes cannot be passed on: a substitute who is away in the same period is refused.
 - Everybody can see who stands in for whom. No reason for the absence is stored, because it could be health data.
 - Supervision sees all substitutions with the number of decisions, and gets a finding when a substitute approves an amount above the limit of level 2.

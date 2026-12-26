@@ -88,7 +88,7 @@ def test_no_person_twice_and_never_the_requester(fresh, away, sub):
 @pytest.mark.parametrize("args,text", [
     (dict(away="hugo", sub="hugo"), "another active person"), (dict(away="hugo", sub="camille"), "not an approver"), (dict(away="camille", sub="hugo"), "not an approver"),
     (dict(away="hugo", sub="luc", first=-3, last=-1), "end today or later"), (dict(away="hugo", sub="luc", first=5, last=4), "not before it starts"),
-    (dict(away="hugo", sub="luc", last=92), "at most 92 days"), (dict(away="hugo", sub="david"), "is away in this period"), (dict(away="karen", sub="philippe"), "stands in for"),
+    (dict(away="hugo", sub="luc", last=60), "at most 60 days"), (dict(away="hugo", sub="david"), "is away in this period"), (dict(away="karen", sub="philippe"), "stands in for"),
     (dict(away="david", sub="philippe"), "already has a substitute"), (dict(away="jonas", sub="camille", task="RECEIPT"), "from DE01"),
     (dict(away="jonas", sub="anna", task="RECEIPT"), "can therefore never"), (dict(away="jonas", sub="karl", task="RECEIPT"), "can therefore never")])
 def test_refused_names(fresh, args, text):
@@ -102,7 +102,7 @@ def test_who_may_name_answer_and_end(fresh):
         name(e, "hugo", "luc", by="camille")
     with pytest.raises(Denied):
         name(e, "hugo", "luc", by="philippe")  # not the direct manager
-    did = name(e, "hugo", "luc", by="isabelle", last=91)
+    did = name(e, "hugo", "luc", by="isabelle", last=59)
     with pytest.raises(Denied):
         one(e, Engine.answer_substitute, "hugo", did, True)
     assert who(e, 900) == [("hugo", 1)]  # nothing changes before the answer

@@ -15,6 +15,8 @@ FX = {"EUR": "1", "CAD": "0.62", "USD": "0.86", "SGD": "0.67", "GBP": "1.15"}
 # group account: name, type, {ENT: [(local, name), ...]}; the first local account is the default. FR01 uses the group number unless listed.
 ACCTS = {
     "606300": ("Supplies and small equipment", "EXPENSE", dict(FR01=[("606310", "Office supplies"), ("606320", "Small equipment"), ("606330", "Safety equipment")], DE01=[("4930", "Bürobedarf"), ("4985", "Werkzeuge und Kleingeräte")], ES01=[("6290", "Otros servicios"), ("6020", "Otros aprovisionamientos")], X=[("6100", "Supplies"), ("6110", "Small tools")])),
+    "606100": ("Energy and water", "EXPENSE", dict(DE01=[("4240", "Gas, Strom, Wasser")], ES01=[("6280", "Suministros")], X=[("6150", "Utilities")])),
+    "626000": ("Post and telephone", "EXPENSE", dict(DE01=[("4920", "Telefon")], ES01=[("6293", "Comunicaciones")], X=[("6250", "Telephone")])),
     "613200": ("Property rent", "EXPENSE", dict(DE01=[("4210", "Miete")], ES01=[("6210", "Arrendamientos")], X=[("6300", "Rent")])),
     "613500": ("Equipment leasing", "EXPENSE", dict(DE01=[("4810", "Mietleasing"), ("4570", "Leasingfahrzeuge")], ES01=[("6211", "Arrendamiento equipos")], X=[("6310", "Equipment lease")])),
     "616000": ("Insurance premiums", "EXPENSE", dict(DE01=[("4360", "Versicherungen")], ES01=[("6250", "Primas de seguros")], X=[("6400", "Insurance")])),
@@ -78,6 +80,9 @@ SUPPLIERS = [
     ("S-ASSUR", "Assurance Centrale SA", "FR", None, "FR11000000005", "FR76 0000 1000 0100 0000 0000 005", "EUR", 30, "EMAIL", False),
     ("S-CONV", "Convoyeurs du Nord SAS", "FR", None, "FR11000000006", "FR76 0000 1000 0100 0000 0000 006", "EUR", 45, "PEPPOL", False),
     ("S-LOGI", "LogiTech Manutention SA", "FR", None, "FR11000000007", "FR76 0000 1000 0100 0000 0000 007", "EUR", 60, "PEPPOL", False),
+    ("S-ENERGIE", "Énergie du Midi SA", "FR", None, "FR11000000008", "FR76 0000 1000 0100 0000 0000 008", "EUR", 30, "EMAIL", False),
+    ("S-FONCIER", "Foncière des Quais SA", "FR", None, "FR11000000009", "FR76 0000 1000 0100 0000 0000 009", "EUR", 30, "EMAIL", False),
+    ("S-FUNK", "Rheinfunk Telefon AG", "DE", None, "DE000000004", "DE00 1000 0000 0000 0000 04", "EUR", 14, "EMAIL", False),
     ("S-BERATER", "Berater Nord GmbH", "DE", None, "DE000000001", "DE00 1000 0000 0000 0000 01", "EUR", 30, "PEPPOL", False),
     ("S-LEASE", "Stapler Leasing AG", "DE", None, "DE000000002", "DE00 1000 0000 0000 0000 02", "EUR", 14, "EMAIL", False),
     ("S-FORDER", "Fördertechnik Rhein GmbH", "DE", None, "DE000000003", "DE00 1000 0000 0000 0000 03", "EUR", 30, "PEPPOL", False),
@@ -101,6 +106,8 @@ CATEGORIES = [
     ("SOFTWARE", "Software subscriptions", "SERVICES", "EXPENSE", "651000", "SOFTWARE", None, None, "software licence license subscription saas cloud logiciel Lizenz"),
     ("RENT", "Property rent", "SERVICES", "EXPENSE", "613200", "RENT", None, None, "rent lease office warehouse loyer Miete"),
     ("LEASING", "Equipment leasing", "SERVICES", "EXPENSE", "613500", "STANDARD", None, None, "leasing forklift vehicle copier chariot Stapler"),
+    ("ENERGY", "Electricity, gas and water", "SERVICES", "EXPENSE", "606100", "STANDARD", None, None, "electricity power gas water energy électricité énergie eau Strom Wasser"),
+    ("TELECOM", "Telephone and internet", "SERVICES", "EXPENSE", "626000", "STANDARD", None, None, "telephone mobile internet line telecom téléphone Telefon Mobilfunk"),
     ("INSURANCE", "Insurance", "SERVICES", "PREPAID", "616000", "INSURANCE", None, None, "insurance premium cover assurance Versicherung"),
 ]
 
@@ -126,7 +133,13 @@ POLICIES = [("RFQ_THRESHOLD_EUR", 50000, "Sourcing event needed from this net am
             ("PRICE_TOL_EUR", 50, "Accepted price difference per line in EUR"), ("AUTO_POST_EUR", 2000, "Clean invoices up to this gross amount in EUR post without review"),
             ("ASSET_MIN_EUR", 500, "Unit price in EUR below which an asset category is expensed"), ("CATALOGUE_TOL_PCT", 3, "Supplier price changes up to this percentage are accepted automatically"),
             ("TERMS_MAX_DAYS", 60, "Longest payment term before an alert is raised"), ("SPLIT_WINDOW_DAYS", 30, "Window for the order-splitting control in days"),
-            ("SUBSTITUTE_MAX_DAYS", 92, "Longest period for which a substitute can be named, in days")]
+            ("VARIABLE_MAX_PCT", 50, "Contracts by use: largest accepted difference from the expected amount that may be agreed, in percent"),
+            ("INDEX_MAX_PCT", 10, "Contracts with an index: largest yearly increase an approval may cover, in percent"),
+            ("SUBSTITUTE_MAX_DAYS", 60, "Longest period for which a substitute can be named, in days")]
+# Real published values, see the pages at INSEE. code, name, page, (quarter, value, published on)
+PUBLISHED = {"2025-Q1": date(2025, 6, 24), "2025-Q2": date(2025, 9, 23), "2025-Q3": date(2025, 12, 16), "2025-Q4": date(2026, 3, 24), "2026-Q1": date(2026, 6, 24), "2026-Q2": date(2026, 9, 23)}
+INDEXES = [("ILAT", "Indice des loyers des activités tertiaires", "https://www.insee.fr/fr/statistiques/serie/001617112", ["137.29", "137.15", "137.07", "137.21", "137.42", "138.01"]),
+           ("ILC", "Indice des loyers commerciaux", "https://www.insee.fr/fr/statistiques/serie/001532540", ["135.87", "136.81", "137.09", "134.62", "135.26"])]  # 2026-Q2, 137.16, is left for testers to record
 # level, needed above this net total in EUR; the same for every entity at the start
 LEVELS = [(1, 0), (2, 25000), (3, 100000)]
 BUDGETS = [("FR01", "DPTMT", "FR-OPS", 900000, "OVERRIDE"), ("FR01", "DPTMT", "FR-FIN", 200000, "OVERRIDE"), ("FR01", "DPTMT", "FR-PUR", 60000, "OVERRIDE"), ("FR01", "DPTMT", "FR-AUD", 40000, "OVERRIDE"),
@@ -163,7 +176,7 @@ def load(db):
         db.ins("project", proj_code=code, name=name, owner_id=owner, active=True)
         for p, resp in approvers:
             db.ins("project_approver", proj_code=code, person_id=p, responsibility=resp)
-    db.ins("delegation", delegation_id=db.next_id("SB"), task="APPROVAL", delegator_id="david", delegate_id="karen", valid_from=date(2026, 11, 1), valid_to=date(2027, 1, 31),
+    db.ins("delegation", delegation_id=db.next_id("SB"), task="APPROVAL", delegator_id="david", delegate_id="karen", valid_from=date(2026, 11, 2), valid_to=date(2026, 12, 31),
            named_by="david", status="ACTIVE", created_at=datetime(2026, 10, 28, 9, 0), changed_at=datetime(2026, 10, 29, 9, 0))
     for c, r in FX.items():
         db.ins("fx_rate", currency=c, rate_date=D0, eur_per_unit=D(r))
@@ -180,9 +193,13 @@ def load(db):
     for i, b in enumerate(BUDGETS, 1):
         for year in (2026, 2027):
             db.ins("budget", budget_id=f"B-{b[2]}-{year}", ent_code=b[0], dimension=b[1], code=b[2], fiscal_year=year, amount_eur=D(b[3]), overrun_policy=b[4])
+    for code, name, url, values in INDEXES:
+        db.ins("price_index", index_code=code, name=name, publisher="INSEE", source_url=url)
+        for (period, day), v in zip(PUBLISHED.items(), values):
+            db.ins("index_value", index_code=code, period=period, index_value=D(v), published_on=day, recorded_by=None)
     for cid, title, ent, sup, owner, ceiling, cur, source, items in FRAMEWORKS:
         db.ins("contract", contract_id=cid, contract_type="FRAMEWORK", title=title, ent_code=ent, supplier_id=sup, owner_id=owner, category_code=None, dptmt_code=None, currency=cur,
-               ceiling_amount=D(ceiling), start_date=date(2026, 1, 1), end_date=date(2027, 1, 31) if cid == "K-OFFICE" else date(2027, 12, 31), notice_days=60, payment_type="STANDARD", mandate_ref=None, ifrs16_scope=False, status="ACTIVE")
+               ceiling_amount=D(ceiling), price_model="FIXED", start_date=date(2026, 1, 1), end_date=date(2027, 1, 31) if cid == "K-OFFICE" else date(2027, 12, 31), notice_days=60, payment_type="STANDARD", mandate_ref=None, ifrs16_scope=False, status="ACTIVE")
         db.ins("catalogue", catalogue_id="CAT-" + cid[2:], contract_id=cid, name=title.replace("framework", "catalogue"), source=source, last_sync=datetime(2026, 10, 30, 6, 0))
         for sku, name, cat, price, lead in items:
             db.ins("catalogue_item", item_id=sku, catalogue_id="CAT-" + cid[2:], sku=sku, name=name, category_code=cat, unit="each", price=D(price), currency=cur, lead_days=lead, active=True)

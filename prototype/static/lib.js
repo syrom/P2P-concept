@@ -33,7 +33,7 @@ export const whole = (v) => Number(v || 0).toLocaleString("en-GB", { maximumFrac
 export const day = (v) => v ? new Date(v.slice(0, 10) + "T00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "–";
 export const stamp = (v) => v ? `${day(v)}, ${v.slice(11, 16)}` : "–";
 export const nice = (s) => { const t = (s || "").replace(/_/g, " ").toLowerCase(); return t.charAt(0).toUpperCase() + t.slice(1); };
-const WORDS = { DPTMT_HIERARCHY: "Reporting line", PROJECT_OWNER: "Project owner", PROJECT_RUNTIME: "Chosen for this requisition", PROJECT_LEVEL: "Reporting line of the project owner", BUDGET_OVERRIDE: "Budget overrun", ONE_OFF: "One-off purchase", LONG_TERM: "Long-term contract",
+const WORDS = { DPTMT_HIERARCHY: "Reporting line", PROJECT_OWNER: "Project owner", PROJECT_RUNTIME: "Chosen for this requisition", PROJECT_LEVEL: "Reporting line of the project owner", BUDGET_OVERRIDE: "Budget overrun", ONE_OFF: "One-off purchase", LONG_TERM: "Long-term contract", AMENDMENT: "Contract change", FIXED: "Fixed price", VARIABLE: "By use", INDEXED: "Tied to an index", CEILING: "Above the approved maximum", SETTLEMENT: "Correction outside the plan", AMOUNT: "Amount differs",
   CATALOGUE: "Catalogue order", CARD: "Company card", NO_APPROVAL: "No order", BANK_MISMATCH: "Bank account differs", TAX_REVIEW: "Tax code missing", TAX_MISMATCH: "Tax differs", PSFT: "PSFT", KYRIBA: "KYRIBA", OK: "Within budget", OVER: "Over budget", BLOCKED: "Blocked", NO_BUDGET: "No budget" };
 export const word = (s) => WORDS[s] || nice(s);
 export const why = (s) => word(s.basis) + (s.level ? `, level ${s.level}` : "");

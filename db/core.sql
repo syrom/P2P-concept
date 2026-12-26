@@ -173,10 +173,26 @@ CREATE TABLE commitment (
 );
 
 -- @domain Contracts and catalogues
--- @table contract | Framework or long-term contract
+-- @table price_index | Published index that a rent or price clause may refer to
+CREATE TABLE price_index (
+  index_code VARCHAR PRIMARY KEY, -- Index, for example ILAT
+  name VARCHAR NOT NULL, -- Full name
+  publisher VARCHAR NOT NULL, -- Who publishes it
+  source_url VARCHAR NOT NULL -- Official page with the values
+);
+-- @table index_value | Published value per quarter, never changed afterwards
+CREATE TABLE index_value (
+  index_code VARCHAR NOT NULL REFERENCES price_index(index_code), -- Index
+  period VARCHAR NOT NULL, -- Quarter, for example 2026-Q2
+  index_value DECIMAL(12,4) NOT NULL, -- Value
+  published_on DATE NOT NULL, -- Date of publication
+  recorded_by VARCHAR REFERENCES person(person_id), -- Accountant, empty for the first load
+  PRIMARY KEY (index_code, period)
+);
+-- @table contract | Framework contract, long-term contract or change to a long-term contract
 CREATE TABLE contract (
   contract_id VARCHAR PRIMARY KEY, -- Contract
-  contract_type VARCHAR NOT NULL CHECK (contract_type IN ('FRAMEWORK','LONG_TERM')), -- Framework or long-term
+  contract_type VARCHAR NOT NULL CHECK (contract_type IN ('FRAMEWORK','LONG_TERM','AMENDMENT')), -- Framework, long-term, or change to a long-term contract
   title VARCHAR NOT NULL, -- Title
   ent_code VARCHAR NOT NULL REFERENCES ent(ent_code), -- Contracting entity
   supplier_id VARCHAR NOT NULL REFERENCES supplier(supplier_id), -- Supplier
@@ -184,7 +200,15 @@ CREATE TABLE contract (
   category_code VARCHAR REFERENCES category(category_code), -- Category for scheduled instalments
   dptmt_code VARCHAR REFERENCES dptmt(dptmt_code), -- Department charged
   currency VARCHAR NOT NULL, -- Currency
-  ceiling_amount DECIMAL(18,2) NOT NULL, -- Maximum contract value
+  ceiling_amount DECIMAL(18,2) NOT NULL, -- Maximum contract value, the amount that is approved
+  price_model VARCHAR NOT NULL CHECK (price_model IN ('FIXED','VARIABLE','INDEXED')), -- Fixed, by use, or tied to an index
+  base_amount DECIMAL(18,2), -- Expected net amount per instalment, for an index at the base quarter
+  range_pct DECIMAL(9,4), -- By use: accepted difference from the expected amount in percent
+  index_code VARCHAR REFERENCES price_index(index_code), -- Index of the clause
+  base_period VARCHAR, -- Base quarter of the clause
+  first_revision DATE, -- First day with an adjusted amount, then once a year
+  max_increase_pct DECIMAL(9,4), -- Highest yearly increase covered by the approval
+  amends_contract_id VARCHAR REFERENCES contract(contract_id), -- Change: the contract it belongs to
   start_date DATE NOT NULL, -- Start
   end_date DATE NOT NULL, -- End
   notice_days INTEGER NOT NULL, -- Notice period for termination
@@ -200,7 +224,7 @@ CREATE TABLE contract_schedule (
   due_date DATE NOT NULL, -- Expected invoice date
   service_from DATE NOT NULL, -- Service period start
   service_to DATE NOT NULL, -- Service period end
-  net_amount DECIMAL(18,2) NOT NULL, -- Expected net amount
+  net_amount DECIMAL(18,2) NOT NULL, -- Expected net amount, recalculated when an index value is recorded
   status VARCHAR NOT NULL, -- PLANNED, INVOICED or POSTED
   invoice_id VARCHAR, -- Matched invoice
   PRIMARY KEY (contract_id, seq)
@@ -263,7 +287,7 @@ CREATE TABLE requisition (
   contract_id VARCHAR REFERENCES contract(contract_id), -- Framework or long-term contract
   currency VARCHAR NOT NULL, -- Currency
   total_net DECIMAL(18,2) NOT NULL, -- Net total
-  total_eur DECIMAL(18,2) NOT NULL, -- Net total in EUR
+  total_eur DECIMAL(18,2) NOT NULL, -- Net total in EUR that decides on the approval levels. For long-term contracts the maximum value
   payment_type VARCHAR NOT NULL CHECK (payment_type IN ('STANDARD','RECURRING','DIRECT_DEBIT','CARD')), -- Payment type
   advance_pct DECIMAL(9,4) NOT NULL, -- Advance payment in percent
   budget_id VARCHAR REFERENCES budget(budget_id), -- Budget checked
@@ -433,7 +457,7 @@ CREATE TABLE invoice_tax (
 CREATE TABLE invoice_exception (
   exception_id VARCHAR PRIMARY KEY, -- Exception
   invoice_id VARCHAR NOT NULL REFERENCES invoice(invoice_id), -- Invoice
-  kind VARCHAR NOT NULL CHECK (kind IN ('PRICE','QUANTITY','DUPLICATE','BANK_MISMATCH','TAX_MISMATCH','TAX_REVIEW','AMOUNT','NO_APPROVAL')), -- Type
+  kind VARCHAR NOT NULL CHECK (kind IN ('PRICE','QUANTITY','DUPLICATE','BANK_MISMATCH','TAX_MISMATCH','TAX_REVIEW','AMOUNT','CEILING','SETTLEMENT','NO_APPROVAL')), -- Type
   detail VARCHAR NOT NULL, -- Explanation
   owner_role VARCHAR NOT NULL, -- Role that must act
   status VARCHAR NOT NULL, -- OPEN, ACCEPTED or REFUSED
