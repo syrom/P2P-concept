@@ -58,17 +58,17 @@ STEPS = {
         "send_kyriba": ("Sends amount, currency and due date for the cash forecast.", "Information only. No payment order."),
     },
     "long_term_contract": {
-        "draft_contract": ("Records terms, notice period, instalments, mandate and lease flag.", "Leases are marked for IFRS 16 review."),
-        "check_contract": ("Checks the budget of the first year and builds the approval route.", "A contract over a blocked budget ends here."),
-        "approve_contract": ("Approves the full contract value.", "The approval level follows from the total, not one instalment."),
+        "draft_contract": ("Records terms, notice period, instalments, mandate, lease flag and how the price is set. A higher maximum for a running contract starts here too.", "Price models are listed under Long-term contracts. Leases are marked for IFRS 16 review."),
+        "check_contract": ("Checks the budget of the first year and builds the approval route.", "A contract over a blocked budget ends here. A change is checked with the additional amount."),
+        "approve_contract": ("Approves the maximum of the contract.", "The level follows from the maximum, not from one instalment or the expected total."),
         "release_contract": ("Gives the reserved budget back after a refusal.", ""),
-        "plan": ("Creates the instalment plan and commits budget year by year.", "Later years are charged to their own budget."),
+        "plan": ("Creates the instalment plan and commits budget year by year, or puts an approved change in force.", "Later years are charged to their own budget. A new index value recalculates the open instalments."),
         "wait_due": ("Waits for the next due date.", "A missing invoice becomes visible."),
         "await_invoice": ("Takes the invoice of this instalment.", "One instalment at a time. An early invoice brings the due date forward, a second one waits."),
-        "invoice": ("Processes the instalment invoice.", "Compared with the plan. No separate order or receipt."),
+        "invoice": ("Processes the instalment invoice.", "Compared with the plan, the agreed range or the index formula, and with the approved maximum. No separate order or receipt."),
     },
     "substitution": {
-        "name_substitute": ("Names a substitute for approvals or for receipts, with first and last day.", "Only the absent person or their direct manager. At most 92 days at a time. The rules are listed under Substitutes."),
+        "name_substitute": ("Names a substitute for approvals or for receipts, with first and last day.", "Only the absent person or their direct manager. At most 60 days at a time. The rules are listed under Substitutes."),
         "accept_substitute": ("Accepts or declines.", "Nobody becomes a substitute without agreeing. The rules are checked again."),
         "activate": ("Makes the substitution valid for its period and moves approvals that already wait.", "Every move is logged. Approvals go back when the period ends or somebody ends it early."),
     },
@@ -87,7 +87,7 @@ STEPS = {
 
 # Requirement of the brief -> scenarios that show it
 COVERAGE = [
-    ("One-off purchase with a single order", "S01 S02 S13"), ("Framework contract with catalogue", "S03 S04 S10 S20 S26"), ("Long-term contract: rent, insurance, leasing", "S05 S06 S07"),
+    ("One-off purchase with a single order", "S01 S02 S13"), ("Framework contract with catalogue", "S03 S04 S10 S20 S26"), ("Long-term contract: rent, insurance, leasing", "S05 S06 S07"), ("Long-term contract by use: electricity, telephone", "S29 S30"), ("Long-term contract with an index clause", "S31"), ("Higher maximum for a running contract", "S32"),
     ("Service", "S02 S11 S12 S24"), ("Goods for immediate use, direct P&L", "S01 S04 S13 S21"), ("Asset, capitalised and depreciated", "S03 S09 S15 S26"),
     ("Standard invoice through the pay cycle", "S01 S02"), ("Recurring invoice", "S05"), ("Direct debit", "S07"), ("Credit card", "S08"), ("Advance, one-off", "S09"),
     ("Advance for staggered service delivery", "S06"), ("Supplier credit note", "S10"), ("EU VAT, domestic", "S01 S09"), ("EU VAT, reverse charge", "S02 S24"), ("Import VAT", "S23"),
@@ -99,7 +99,7 @@ COVERAGE = [
 PEOPLE = {"Absent person", "Substitute", "Requester", "Approver", "Purchaser", "AP accountant", "Supervision"}
 ENTS = {"camille": "FR01", "marc": "FR01", "sofia": "FR01", "mia": "US01", "lucia": "ES01", "jonas": "DE01", "lena": "DE01", "emilie": "CA01", "wei": "SG01"}
 OVERVIEW = [("ENT", "TXN", "buys"), ("PERSON", "REQUISITION", "requests"), ("TXN", "REQUISITION", "starts with"), ("BUDGET", "COMMITMENT", "charged by"), ("REQUISITION", "APPROVAL_STEP", "needs"),
-            ("REQUISITION", "RFQ", "may need"), ("CONTRACT", "CATALOGUE", "opens"), ("CONTRACT", "CONTRACT_SCHEDULE", "plans"), ("CONTRACT", "REQUISITION", "covers"), ("REQUISITION", "PURCHASE_ORDER", "becomes"),
+            ("REQUISITION", "RFQ", "may need"), ("CONTRACT", "CATALOGUE", "opens"), ("CONTRACT", "CONTRACT_SCHEDULE", "plans"), ("PRICE_INDEX", "INDEX_VALUE", "has"), ("PRICE_INDEX", "CONTRACT", "adjusts"), ("CONTRACT", "REQUISITION", "covers"), ("REQUISITION", "PURCHASE_ORDER", "becomes"),
             ("PURCHASE_ORDER", "RECEIPT", "confirmed by"), ("PURCHASE_ORDER", "INVOICE", "billed by"), ("CONTRACT", "INVOICE", "billed by"), ("INVOICE", "INVOICE_TAX", "taxed per line"),
             ("INVOICE", "POSTING_LINE", "posted as"), ("INVOICE", "ASSET_CANDIDATE", "may create"), ("INVOICE", "OUTBOUND_MESSAGE", "handed over by"), ("TXN", "EVENT_LOG", "recorded in"), ("GROUP_ACCT", "LOCAL_ACCT", "has 1..n"), ("LOCAL_ACCT", "POSTING_LINE", "used in")]
 

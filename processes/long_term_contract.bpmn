@@ -3,9 +3,9 @@
 <collaboration id="collab_long_term_contract"><participant id="pool_long_term_contract" name="Long-term contract" processRef="long_term_contract"/></collaboration>
 <process id="long_term_contract" name="Long-term contract" isExecutable="true">
 <laneSet>
-<lane id="lane_long_term_contract_0" name="Purchaser"><flowNodeRef>start_contract</flowNodeRef><flowNodeRef>draft_contract</flowNodeRef><flowNodeRef>end_blocked</flowNodeRef><flowNodeRef>release_contract</flowNodeRef><flowNodeRef>end_declined</flowNodeRef></lane>
+<lane id="lane_long_term_contract_0" name="Purchaser"><flowNodeRef>start_contract</flowNodeRef><flowNodeRef>draft_contract</flowNodeRef><flowNodeRef>end_blocked</flowNodeRef><flowNodeRef>release_contract</flowNodeRef><flowNodeRef>end_declined</flowNodeRef><flowNodeRef>end_changed</flowNodeRef></lane>
 <lane id="lane_long_term_contract_1" name="Approver"><flowNodeRef>approve_contract</flowNodeRef><flowNodeRef>gw_contract</flowNodeRef></lane>
-<lane id="lane_long_term_contract_2" name="P2P system"><flowNodeRef>check_contract</flowNodeRef><flowNodeRef>gw_fund</flowNodeRef><flowNodeRef>plan</flowNodeRef><flowNodeRef>wait_due</flowNodeRef><flowNodeRef>await_invoice</flowNodeRef><flowNodeRef>invoice</flowNodeRef><flowNodeRef>gw_more</flowNodeRef><flowNodeRef>end_contract</flowNodeRef></lane>
+<lane id="lane_long_term_contract_2" name="P2P system"><flowNodeRef>check_contract</flowNodeRef><flowNodeRef>gw_fund</flowNodeRef><flowNodeRef>plan</flowNodeRef><flowNodeRef>gw_change</flowNodeRef><flowNodeRef>wait_due</flowNodeRef><flowNodeRef>await_invoice</flowNodeRef><flowNodeRef>invoice</flowNodeRef><flowNodeRef>gw_more</flowNodeRef><flowNodeRef>end_contract</flowNodeRef></lane>
 </laneSet>
 <startEvent id="start_contract" name="Contract needed"/>
 <userTask id="draft_contract" name="Record terms and instalments" flowable:candidateGroups="PURCHASER"/>
@@ -16,7 +16,9 @@
 <exclusiveGateway id="gw_contract" name="Approved?"/>
 <serviceTask id="release_contract" name="Release reservation" flowable:type="external-worker" flowable:topic="long_term_contract.release_contract"/>
 <endEvent id="end_declined" name="Declined"/>
-<serviceTask id="plan" name="Create instalment plan" flowable:type="external-worker" flowable:topic="long_term_contract.plan"/>
+<serviceTask id="plan" name="Plan instalments" flowable:type="external-worker" flowable:topic="long_term_contract.plan"/>
+<exclusiveGateway id="gw_change" name="New contract?"/>
+<endEvent id="end_changed" name="Change in force"/>
 <intermediateCatchEvent id="wait_due" name="Next instalment due"><timerEventDefinition><timeDate>${nextDueDate}</timeDate></timerEventDefinition></intermediateCatchEvent>
 <receiveTask id="await_invoice" name="Receive instalment invoice"/>
 <callActivity id="invoice" name="Process invoice" calledElement="invoice_to_voucher" flowable:inheritVariables="true"><extensionElements><flowable:out source="moreInstalments" target="moreInstalments"/><flowable:out source="nextDueDate" target="nextDueDate"/></extensionElements></callActivity>
@@ -31,18 +33,20 @@
 <sequenceFlow id="f_long_term_contract_6" sourceRef="gw_contract" targetRef="release_contract" name="No"><conditionExpression xsi:type="tFormalExpression">${approved == false}</conditionExpression></sequenceFlow>
 <sequenceFlow id="f_long_term_contract_7" sourceRef="release_contract" targetRef="end_declined"></sequenceFlow>
 <sequenceFlow id="f_long_term_contract_8" sourceRef="gw_contract" targetRef="plan" name="Yes"><conditionExpression xsi:type="tFormalExpression">${approved == true}</conditionExpression></sequenceFlow>
-<sequenceFlow id="f_long_term_contract_9" sourceRef="plan" targetRef="wait_due"></sequenceFlow>
-<sequenceFlow id="f_long_term_contract_10" sourceRef="wait_due" targetRef="await_invoice"></sequenceFlow>
-<sequenceFlow id="f_long_term_contract_11" sourceRef="await_invoice" targetRef="invoice"></sequenceFlow>
-<sequenceFlow id="f_long_term_contract_12" sourceRef="invoice" targetRef="gw_more"></sequenceFlow>
-<sequenceFlow id="f_long_term_contract_13" sourceRef="gw_more" targetRef="wait_due" name="Yes"><conditionExpression xsi:type="tFormalExpression">${moreInstalments == true}</conditionExpression></sequenceFlow>
-<sequenceFlow id="f_long_term_contract_14" sourceRef="gw_more" targetRef="end_contract" name="No"><conditionExpression xsi:type="tFormalExpression">${moreInstalments == false}</conditionExpression></sequenceFlow>
+<sequenceFlow id="f_long_term_contract_9" sourceRef="plan" targetRef="gw_change"></sequenceFlow>
+<sequenceFlow id="f_long_term_contract_10" sourceRef="gw_change" targetRef="end_changed" name="No, a change"><conditionExpression xsi:type="tFormalExpression">${amendment == true}</conditionExpression></sequenceFlow>
+<sequenceFlow id="f_long_term_contract_11" sourceRef="gw_change" targetRef="wait_due" name="Yes"><conditionExpression xsi:type="tFormalExpression">${amendment == false}</conditionExpression></sequenceFlow>
+<sequenceFlow id="f_long_term_contract_12" sourceRef="wait_due" targetRef="await_invoice"></sequenceFlow>
+<sequenceFlow id="f_long_term_contract_13" sourceRef="await_invoice" targetRef="invoice"></sequenceFlow>
+<sequenceFlow id="f_long_term_contract_14" sourceRef="invoice" targetRef="gw_more"></sequenceFlow>
+<sequenceFlow id="f_long_term_contract_15" sourceRef="gw_more" targetRef="wait_due" name="Yes"><conditionExpression xsi:type="tFormalExpression">${moreInstalments == true}</conditionExpression></sequenceFlow>
+<sequenceFlow id="f_long_term_contract_16" sourceRef="gw_more" targetRef="end_contract" name="No"><conditionExpression xsi:type="tFormalExpression">${moreInstalments == false}</conditionExpression></sequenceFlow>
 </process>
 <bpmndi:BPMNDiagram id="dia_long_term_contract"><bpmndi:BPMNPlane id="plane_long_term_contract" bpmnElement="collab_long_term_contract">
-<bpmndi:BPMNShape id="s_pool_long_term_contract" bpmnElement="pool_long_term_contract" isHorizontal="true"><omgdc:Bounds x="72" y="48" width="1918" height="348"/></bpmndi:BPMNShape>
-<bpmndi:BPMNShape id="s_lane_long_term_contract_0" bpmnElement="lane_long_term_contract_0" isHorizontal="true"><omgdc:Bounds x="102" y="48" width="1888" height="116"/></bpmndi:BPMNShape>
-<bpmndi:BPMNShape id="s_lane_long_term_contract_1" bpmnElement="lane_long_term_contract_1" isHorizontal="true"><omgdc:Bounds x="102" y="164" width="1888" height="116"/></bpmndi:BPMNShape>
-<bpmndi:BPMNShape id="s_lane_long_term_contract_2" bpmnElement="lane_long_term_contract_2" isHorizontal="true"><omgdc:Bounds x="102" y="280" width="1888" height="116"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_pool_long_term_contract" bpmnElement="pool_long_term_contract" isHorizontal="true"><omgdc:Bounds x="72" y="48" width="2086" height="348"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_lane_long_term_contract_0" bpmnElement="lane_long_term_contract_0" isHorizontal="true"><omgdc:Bounds x="102" y="48" width="2056" height="116"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_lane_long_term_contract_1" bpmnElement="lane_long_term_contract_1" isHorizontal="true"><omgdc:Bounds x="102" y="164" width="2056" height="116"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_lane_long_term_contract_2" bpmnElement="lane_long_term_contract_2" isHorizontal="true"><omgdc:Bounds x="102" y="280" width="2056" height="116"/></bpmndi:BPMNShape>
 <bpmndi:BPMNShape id="s_start_contract" bpmnElement="start_contract"><omgdc:Bounds x="208.0" y="88.0" width="36" height="36"/></bpmndi:BPMNShape>
 <bpmndi:BPMNShape id="s_draft_contract" bpmnElement="draft_contract"><omgdc:Bounds x="329.0" y="75.0" width="130" height="62"/></bpmndi:BPMNShape>
 <bpmndi:BPMNShape id="s_check_contract" bpmnElement="check_contract"><omgdc:Bounds x="329.0" y="307.0" width="130" height="62"/></bpmndi:BPMNShape>
@@ -53,11 +57,13 @@
 <bpmndi:BPMNShape id="s_release_contract" bpmnElement="release_contract"><omgdc:Bounds x="1001.0" y="75.0" width="130" height="62"/></bpmndi:BPMNShape>
 <bpmndi:BPMNShape id="s_end_declined" bpmnElement="end_declined"><omgdc:Bounds x="1216.0" y="88.0" width="36" height="36"/></bpmndi:BPMNShape>
 <bpmndi:BPMNShape id="s_plan" bpmnElement="plan"><omgdc:Bounds x="1001.0" y="307.0" width="130" height="62"/></bpmndi:BPMNShape>
-<bpmndi:BPMNShape id="s_wait_due" bpmnElement="wait_due"><omgdc:Bounds x="1216.0" y="320.0" width="36" height="36"/></bpmndi:BPMNShape>
-<bpmndi:BPMNShape id="s_await_invoice" bpmnElement="await_invoice"><omgdc:Bounds x="1337.0" y="307.0" width="130" height="62"/></bpmndi:BPMNShape>
-<bpmndi:BPMNShape id="s_invoice" bpmnElement="invoice"><omgdc:Bounds x="1505.0" y="307.0" width="130" height="62"/></bpmndi:BPMNShape>
-<bpmndi:BPMNShape id="s_gw_more" bpmnElement="gw_more"><omgdc:Bounds x="1716.0" y="316.0" width="44" height="44"/></bpmndi:BPMNShape>
-<bpmndi:BPMNShape id="s_end_contract" bpmnElement="end_contract"><omgdc:Bounds x="1888.0" y="320.0" width="36" height="36"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_gw_change" bpmnElement="gw_change"><omgdc:Bounds x="1212.0" y="316.0" width="44" height="44"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_end_changed" bpmnElement="end_changed"><omgdc:Bounds x="1384.0" y="88.0" width="36" height="36"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_wait_due" bpmnElement="wait_due"><omgdc:Bounds x="1384.0" y="320.0" width="36" height="36"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_await_invoice" bpmnElement="await_invoice"><omgdc:Bounds x="1505.0" y="307.0" width="130" height="62"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_invoice" bpmnElement="invoice"><omgdc:Bounds x="1673.0" y="307.0" width="130" height="62"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_gw_more" bpmnElement="gw_more"><omgdc:Bounds x="1884.0" y="316.0" width="44" height="44"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_end_contract" bpmnElement="end_contract"><omgdc:Bounds x="2056.0" y="320.0" width="36" height="36"/></bpmndi:BPMNShape>
 <bpmndi:BPMNEdge id="e_long_term_contract_0" bpmnElement="f_long_term_contract_0"><omgdi:waypoint x="244.0" y="106.0"/><omgdi:waypoint x="329.0" y="106.0"/></bpmndi:BPMNEdge>
 <bpmndi:BPMNEdge id="e_long_term_contract_1" bpmnElement="f_long_term_contract_1"><omgdi:waypoint x="394.0" y="137.0"/><omgdi:waypoint x="394.0" y="307.0"/></bpmndi:BPMNEdge>
 <bpmndi:BPMNEdge id="e_long_term_contract_2" bpmnElement="f_long_term_contract_2"><omgdi:waypoint x="459.0" y="338.0"/><omgdi:waypoint x="540.0" y="338.0"/></bpmndi:BPMNEdge>
@@ -67,10 +73,12 @@
 <bpmndi:BPMNEdge id="e_long_term_contract_6" bpmnElement="f_long_term_contract_6"><omgdi:waypoint x="898.0" y="200.0"/><omgdi:waypoint x="898.0" y="106.0"/><omgdi:waypoint x="1001.0" y="106.0"/></bpmndi:BPMNEdge>
 <bpmndi:BPMNEdge id="e_long_term_contract_7" bpmnElement="f_long_term_contract_7"><omgdi:waypoint x="1131.0" y="106.0"/><omgdi:waypoint x="1216.0" y="106.0"/></bpmndi:BPMNEdge>
 <bpmndi:BPMNEdge id="e_long_term_contract_8" bpmnElement="f_long_term_contract_8"><omgdi:waypoint x="898.0" y="244.0"/><omgdi:waypoint x="898.0" y="338.0"/><omgdi:waypoint x="1001.0" y="338.0"/></bpmndi:BPMNEdge>
-<bpmndi:BPMNEdge id="e_long_term_contract_9" bpmnElement="f_long_term_contract_9"><omgdi:waypoint x="1131.0" y="338.0"/><omgdi:waypoint x="1216.0" y="338.0"/></bpmndi:BPMNEdge>
-<bpmndi:BPMNEdge id="e_long_term_contract_10" bpmnElement="f_long_term_contract_10"><omgdi:waypoint x="1252.0" y="338.0"/><omgdi:waypoint x="1337.0" y="338.0"/></bpmndi:BPMNEdge>
-<bpmndi:BPMNEdge id="e_long_term_contract_11" bpmnElement="f_long_term_contract_11"><omgdi:waypoint x="1467.0" y="338.0"/><omgdi:waypoint x="1505.0" y="338.0"/></bpmndi:BPMNEdge>
-<bpmndi:BPMNEdge id="e_long_term_contract_12" bpmnElement="f_long_term_contract_12"><omgdi:waypoint x="1635.0" y="338.0"/><omgdi:waypoint x="1716.0" y="338.0"/></bpmndi:BPMNEdge>
-<bpmndi:BPMNEdge id="e_long_term_contract_13" bpmnElement="f_long_term_contract_13"><omgdi:waypoint x="1738.0" y="316.0"/><omgdi:waypoint x="1738.0" y="301.0"/><omgdi:waypoint x="1234.0" y="301.0"/><omgdi:waypoint x="1234.0" y="320.0"/></bpmndi:BPMNEdge>
-<bpmndi:BPMNEdge id="e_long_term_contract_14" bpmnElement="f_long_term_contract_14"><omgdi:waypoint x="1760.0" y="338.0"/><omgdi:waypoint x="1888.0" y="338.0"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="e_long_term_contract_9" bpmnElement="f_long_term_contract_9"><omgdi:waypoint x="1131.0" y="338.0"/><omgdi:waypoint x="1212.0" y="338.0"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="e_long_term_contract_10" bpmnElement="f_long_term_contract_10"><omgdi:waypoint x="1234.0" y="316.0"/><omgdi:waypoint x="1234.0" y="301.0"/><omgdi:waypoint x="1402.0" y="301.0"/><omgdi:waypoint x="1402.0" y="124.0"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="e_long_term_contract_11" bpmnElement="f_long_term_contract_11"><omgdi:waypoint x="1256.0" y="338.0"/><omgdi:waypoint x="1384.0" y="338.0"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="e_long_term_contract_12" bpmnElement="f_long_term_contract_12"><omgdi:waypoint x="1420.0" y="338.0"/><omgdi:waypoint x="1505.0" y="338.0"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="e_long_term_contract_13" bpmnElement="f_long_term_contract_13"><omgdi:waypoint x="1635.0" y="338.0"/><omgdi:waypoint x="1673.0" y="338.0"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="e_long_term_contract_14" bpmnElement="f_long_term_contract_14"><omgdi:waypoint x="1803.0" y="338.0"/><omgdi:waypoint x="1884.0" y="338.0"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="e_long_term_contract_15" bpmnElement="f_long_term_contract_15"><omgdi:waypoint x="1906.0" y="316.0"/><omgdi:waypoint x="1906.0" y="301.0"/><omgdi:waypoint x="1402.0" y="301.0"/><omgdi:waypoint x="1402.0" y="320.0"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="e_long_term_contract_16" bpmnElement="f_long_term_contract_16"><omgdi:waypoint x="1928.0" y="338.0"/><omgdi:waypoint x="2056.0" y="338.0"/></bpmndi:BPMNEdge>
 </bpmndi:BPMNPlane></bpmndi:BPMNDiagram></definitions>

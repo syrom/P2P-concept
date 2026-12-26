@@ -58,6 +58,28 @@ flowchart TD
 - **Engine:** the approval route is built by an automatic step. Flowable receives the finished list and creates one task per person. This is why the route can differ for every requisition without changing the process.
 - **Higher award:** if a sourcing event ends above the approved amount, a new round of approvals starts.
 
+## Long-term contracts
+
+A purchaser chooses how the price is set. The approvers always decide on the maximum of the contract, so a low estimate cannot avoid an approval level. The budget follows the expected amounts.
+
+| | Fixed | By use | Tied to an index |
+| --- | --- | --- | --- |
+| Example | Insurance, leasing | Electricity, telephone | Rent |
+| Entered | Amount per instalment | Expected amount, accepted difference in percent, maximum | Base amount, index, base quarter, first adjustment, highest yearly increase |
+| Maximum | Sum of the instalments | As entered, otherwise expected total plus the accepted difference | Base amount with the highest increase every year |
+| Invoice passes when it | Differs by at most 2 % | Stays within the accepted difference and below the maximum | Matches the formula within EUR 1 and stays below the maximum |
+| Otherwise | A purchaser decides | A purchaser decides. Above the maximum only a new approval helps | Same as by use |
+
+**Index formula:** base amount x value of the reference quarter / value of the base quarter. The reference quarter moves by one year with every adjustment. The result can rise or fall.
+
+Example S31: EUR 12,000 a quarter, base ILAT 2025-Q2 = 137.15, adjustment on 1 November 2026 with 2026-Q2 = 138.01 ([INSEE](https://www.insee.fr/fr/statistiques/serie/001617112)). 12,000 x 138.01 / 137.15 = EUR 12,075.25. An invoice over EUR 12,316.76 is refused.
+
+- **New index value:** an accountant copies it from the publisher. It cannot be changed later. All open instalments and the ordered budget are recalculated at once, and lease accounting in PSFT gets a message for leases. Until a value is recorded, the last known one counts and the invoice check says so.
+- **Which index is allowed:** French law asks for a direct link between the index and the contract. For buildings, ILC, ILAT and ICC count as linked ([Code monétaire et financier, L112-2](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000024039949/)). Legal confirms the clause, the system does not.
+- **Corrections:** a credit note or an invoice for a past period, for example after a meter reading, is outside the plan. A purchaser accepts or refuses it. The plan stays as it is.
+- **Higher maximum:** a request of its own with a reason. The new maximum decides on the levels, not the increase. Until it is approved nothing changes.
+- **Early warning:** supervision gets a finding as soon as invoices so far plus expected instalments exceed the maximum.
+
 ## Substitutes
 
 A person who will be away names a substitute, and the substitute has to accept. If somebody is absent without notice, the direct manager can do this.
@@ -70,7 +92,7 @@ A person who will be away names a substitute, and the substitute has to accept. 
 | The absent person | Cannot decide during the period. They can end it early | Can still confirm |
 | What is recorded | Approver by rule and person who decided | Requester and person who confirmed |
 
-- One person has one substitute per task and period, for at most 92 days at a time.
+- One person has one substitute per task and period, for at most 60 days at a time.
 - Substitutes cannot be passed on: a substitute who is away in the same period is refused.
 - Everybody can see who stands in for whom. No reason for the absence is stored, because it could be health data.
 - Supervision sees all substitutions with the number of decisions, and gets a finding when a substitute approves an amount above the limit of level 2.
@@ -159,14 +181,14 @@ Executable file: [`long_term_contract.bpmn`](../processes/long_term_contract.bpm
 
 | Step | Who | Type | What happens | Control or rule |
 | --- | --- | --- | --- | --- |
-| Record terms and instalments | Purchaser | Person | Records terms, notice period, instalments, mandate and lease flag. | Leases are marked for IFRS 16 review. |
-| Check budget, build route | P2P system | Automatic | Checks the budget of the first year and builds the approval route. | A contract over a blocked budget ends here. |
-| Approve contract | Approver | Person | Approves the full contract value. | The approval level follows from the total, not one instalment. |
+| Record terms and instalments | Purchaser | Person | Records terms, notice period, instalments, mandate, lease flag and how the price is set. A higher maximum for a running contract starts here too. | Price models are listed under Long-term contracts. Leases are marked for IFRS 16 review. |
+| Check budget, build route | P2P system | Automatic | Checks the budget of the first year and builds the approval route. | A contract over a blocked budget ends here. A change is checked with the additional amount. |
+| Approve contract | Approver | Person | Approves the maximum of the contract. | The level follows from the maximum, not from one instalment or the expected total. |
 | Release reservation | P2P system | Automatic | Gives the reserved budget back after a refusal. |  |
-| Create instalment plan | P2P system | Automatic | Creates the instalment plan and commits budget year by year. | Later years are charged to their own budget. |
+| Plan instalments | P2P system | Automatic | Creates the instalment plan and commits budget year by year, or puts an approved change in force. | Later years are charged to their own budget. A new index value recalculates the open instalments. |
 | Next instalment due | P2P system | Timer | Waits for the next due date. | A missing invoice becomes visible. |
 | Receive instalment invoice | P2P system | External | Takes the invoice of this instalment. | One instalment at a time. An early invoice brings the due date forward, a second one waits. |
-| Process invoice | P2P system | Sub-process | Processes the instalment invoice. | Compared with the plan. No separate order or receipt. |
+| Process invoice | P2P system | Sub-process | Processes the instalment invoice. | Compared with the plan, the agreed range or the index formula, and with the approved maximum. No separate order or receipt. |
 
 ## Naming a substitute
 
@@ -176,7 +198,7 @@ Executable file: [`substitution.bpmn`](../processes/substitution.bpmn)
 
 | Step | Who | Type | What happens | Control or rule |
 | --- | --- | --- | --- | --- |
-| Name substitute and period | Absent person | Person | Names a substitute for approvals or for receipts, with first and last day. | Only the absent person or their direct manager. At most 92 days at a time. The rules are listed under Substitutes. |
+| Name substitute and period | Absent person | Person | Names a substitute for approvals or for receipts, with first and last day. | Only the absent person or their direct manager. At most 60 days at a time. The rules are listed under Substitutes. |
 | Accept or decline | Substitute | Person | Accepts or declines. | Nobody becomes a substitute without agreeing. The rules are checked again. |
 | Activate and hand over open approvals | P2P system | Automatic | Makes the substitution valid for its period and moves approvals that already wait. | Every move is logged. Approvals go back when the period ends or somebody ends it early. |
 
@@ -213,7 +235,8 @@ Executable file: [`finding_review.bpmn`](../processes/finding_review.bpmn)
 | Approve or reject | No | If named in the route, never own requests | No | No | No |
 | Run a sourcing event, award | No | No | Yes, never own requests | No | No |
 | Place an order | No | No | Yes, never own requests | No | No |
-| Create long-term contracts, release catalogue prices | No | No | Yes | No | No |
+| Create long-term contracts, request a higher maximum, release catalogue prices | No | No | Yes | No | No |
+| Record published index values | No | No | No | Yes | No |
 | Confirm receipt, record a return | Own orders | As named substitute, never for a purchase they approved | As named substitute, never for an order they placed | As named substitute, never if they released the invoice | As named substitute |
 | Name a substitute for approvals | No | For themselves and direct staff | No | No | No |
 | Name a substitute for receipts | For themselves | For themselves and direct staff | For themselves | For themselves | For themselves |
@@ -238,12 +261,15 @@ In the prototype every role can read everything, so that testers can follow a pu
 | No order, no payment | Prevents | Invoice check | S25 |
 | No receipt, no payment | Prevents | Quantity match | S21 |
 | Price tolerance, 2 % and EUR 50 per line | Prevents | Price match | S13 |
+| Contract invoices never exceed the approved maximum | Prevents | Invoice check and again when accepting | Automated test |
+| Purchasers cannot record the index values of their contracts | Prevents | Application and row rule in the database | Automated test |
 | Duplicate invoice | Prevents | Application and unique database index | S17 |
 | Bank account differs from the PSFT master | Prevents | Invoice check | S16 |
 | Tax charged differs from the tax rule | Prevents | Tax check | Automated test |
 | Debits equal credits | Prevents | Database trigger at commit | All |
 | Possible order splitting below the sourcing threshold or an approval level | Detects | Daily control | Automated test |
 | Large approval by a substitute | Detects | Daily control | S27 |
+| Contract will exceed its maximum | Detects | After every posting and index value | Automated test |
 | Contract notice date is near, payment term too long | Detects | Daily control | Demo data |
 | Blocked attempts | Detects | Logged and raised as a finding | S18 |
 | Event log altered | Detects | Daily check and on demand | Audit page |

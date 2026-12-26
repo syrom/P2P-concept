@@ -311,7 +311,18 @@ def test_every_table_is_covered(demo):
     """A new table must be placed on purpose: with row rules, or in this list of data everybody may read."""
     pg, _ = demo
     free = {r[0] for r in pg.execute("SELECT relname FROM pg_class WHERE relkind = 'r' AND relnamespace = 'public'::regnamespace AND NOT relrowsecurity")}
-    assert free == {"ent", "group_acct", "local_acct", "person", "role_assignment", "dptmt", "project", "project_approver", "approval_level", "fx_rate", "supplier", "category", "tax_rule", "policy"}
+    assert free == {"ent", "group_acct", "local_acct", "person", "role_assignment", "dptmt", "project", "project_approver", "approval_level", "fx_rate", "supplier", "category", "tax_rule", "policy", "price_index"}
+
+
+def test_only_accountants_add_index_values_and_nobody_changes_them(demo):
+    pg, _ = demo
+    add = "INSERT INTO index_value VALUES ('ILAT', '2026-Q3', 138.82, current_date, %s)"
+    with As(pg, "claire") as me:
+        assert me.changed(add, "claire") == 1 and me.changed("UPDATE index_value SET index_value = 1") is None and me.changed("DELETE FROM index_value") is None
+    with As(pg, "claire") as me:
+        assert me.changed(add, "marc") is None, "in the name of somebody else"
+    with As(pg, "marc") as me:
+        assert me.changed(add, "marc") is None, "a purchaser owns the contracts"
 
 
 def test_cancelled_step_gives_no_access(demo):

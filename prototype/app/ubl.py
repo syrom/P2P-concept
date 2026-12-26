@@ -29,6 +29,10 @@ def build(inv: dict) -> str:
     b(root, "IssueDate", inv["issue_date"])
     b(root, "CreditNoteTypeCode" if credit else "InvoiceTypeCode", TYPE_CODE[inv["doc_type"]])
     b(root, "DocumentCurrencyCode", inv["currency"])
+    if inv.get("period"):
+        p = a(root, "InvoicePeriod")
+        b(p, "StartDate", inv["period"][0])
+        b(p, "EndDate", inv["period"][1])
     if inv.get("order_ref"):
         b(a(root, "OrderReference"), "ID", inv["order_ref"])
     if inv.get("corrects"):
@@ -83,7 +87,9 @@ def parse(xml: str) -> dict:
                  for l in root.findall("a:InvoiceLine", NS) + root.findall("a:CreditNoteLine", NS)]
         if not lines:
             raise ValueError("The invoice has no lines")
+        period = tuple(date.fromisoformat(x) for x in (t("a:InvoicePeriod/b:StartDate"), t("a:InvoicePeriod/b:EndDate")) if x)
         return dict(
+            period=period if len(period) == 2 else None,
             doc_type="CREDIT_NOTE" if kind == "CreditNote" else "ADVANCE" if code == "386" else "INVOICE",
             number=t("b:ID"), issue_date=date.fromisoformat(t("b:IssueDate")), currency=t("b:DocumentCurrencyCode"), order_ref=t("a:OrderReference/b:ID"),
             corrects=t("a:BillingReference/a:InvoiceDocumentReference/b:ID"), contract_ref=t("a:ContractDocumentReference/b:ID"),

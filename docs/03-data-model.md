@@ -2,7 +2,7 @@
 
 Generated from [`db/core.sql`](../db/core.sql) by `tools/build_docs.py`. Change the SQL, not this file.
 
-The model has 47 tables in 8 domains. The same SQL runs on PostgreSQL (target) and DuckDB (prototype). An automated test loads all prototype data into PostgreSQL with every foreign key and check active.
+The model has 49 tables in 8 domains. The same SQL runs on PostgreSQL (target) and DuckDB (prototype). An automated test loads all prototype data into PostgreSQL with every foreign key and check active.
 
 ## The whole in one picture
 
@@ -18,6 +18,8 @@ erDiagram
   REQUISITION ||--o{ RFQ : "may need"
   CONTRACT ||--o{ CATALOGUE : "opens"
   CONTRACT ||--o{ CONTRACT_SCHEDULE : "plans"
+  PRICE_INDEX ||--o{ INDEX_VALUE : "has"
+  PRICE_INDEX ||--o{ CONTRACT : "adjusts"
   CONTRACT ||--o{ REQUISITION : "covers"
   REQUISITION ||--o{ PURCHASE_ORDER : "becomes"
   PURCHASE_ORDER ||--o{ RECEIPT : "confirmed by"
@@ -372,10 +374,21 @@ Append-only budget movements; the balance per kind is the sum of its rows.
 
 ```mermaid
 erDiagram
+  PRICE_INDEX ||--o{ INDEX_VALUE : ""
+  CONTRACT ||--o{ CONTRACT : ""
+  PRICE_INDEX ||--o{ CONTRACT : ""
   CONTRACT ||--o{ CONTRACT_SCHEDULE : ""
   CONTRACT ||--o{ CATALOGUE : ""
   CATALOGUE ||--o{ CATALOGUE_ITEM : ""
   CATALOGUE_ITEM ||--o{ CATALOGUE_CHANGE : ""
+  PRICE_INDEX {
+    string index_code PK
+  }
+  INDEX_VALUE {
+    string index_code PK, FK
+    string period PK
+    string recorded_by FK
+  }
   CONTRACT {
     string contract_id PK
     string ent_code FK
@@ -383,6 +396,8 @@ erDiagram
     string owner_id FK
     string category_code FK
     string dptmt_code FK
+    string index_code FK
+    string amends_contract_id FK
   }
   CONTRACT_SCHEDULE {
     string contract_id PK, FK
@@ -404,14 +419,37 @@ erDiagram
   }
 ```
 
+### `price_index`
+
+Published index that a rent or price clause may refer to.
+
+| Column | Type | Key | Meaning |
+| --- | --- | --- | --- |
+| `index_code` | VARCHAR | PK | Index, for example ILAT |
+| `name` | VARCHAR |  | Full name |
+| `publisher` | VARCHAR |  | Who publishes it |
+| `source_url` | VARCHAR |  | Official page with the values |
+
+### `index_value`
+
+Published value per quarter, never changed afterwards.
+
+| Column | Type | Key | Meaning |
+| --- | --- | --- | --- |
+| `index_code` | VARCHAR | PK, FK to `price_index` | Index |
+| `period` | VARCHAR | PK | Quarter, for example 2026-Q2 |
+| `index_value` | DECIMAL(12,4) |  | Value |
+| `published_on` | DATE |  | Date of publication |
+| `recorded_by` | VARCHAR, optional | FK to `person` | Accountant, empty for the first load |
+
 ### `contract`
 
-Framework or long-term contract.
+Framework contract, long-term contract or change to a long-term contract.
 
 | Column | Type | Key | Meaning |
 | --- | --- | --- | --- |
 | `contract_id` | VARCHAR | PK | Contract |
-| `contract_type` | VARCHAR |  | Framework or long-term |
+| `contract_type` | VARCHAR |  | Framework, long-term, or change to a long-term contract |
 | `title` | VARCHAR |  | Title |
 | `ent_code` | VARCHAR | FK to `ent` | Contracting entity |
 | `supplier_id` | VARCHAR | FK to `supplier` | Supplier |
@@ -419,7 +457,15 @@ Framework or long-term contract.
 | `category_code` | VARCHAR, optional | FK to `category` | Category for scheduled instalments |
 | `dptmt_code` | VARCHAR, optional | FK to `dptmt` | Department charged |
 | `currency` | VARCHAR |  | Currency |
-| `ceiling_amount` | DECIMAL(18,2) |  | Maximum contract value |
+| `ceiling_amount` | DECIMAL(18,2) |  | Maximum contract value, the amount that is approved |
+| `price_model` | VARCHAR |  | Fixed, by use, or tied to an index |
+| `base_amount` | DECIMAL(18,2), optional |  | Expected net amount per instalment, for an index at the base quarter |
+| `range_pct` | DECIMAL(9,4), optional |  | By use: accepted difference from the expected amount in percent |
+| `index_code` | VARCHAR, optional | FK to `price_index` | Index of the clause |
+| `base_period` | VARCHAR, optional |  | Base quarter of the clause |
+| `first_revision` | DATE, optional |  | First day with an adjusted amount, then once a year |
+| `max_increase_pct` | DECIMAL(9,4), optional |  | Highest yearly increase covered by the approval |
+| `amends_contract_id` | VARCHAR, optional | FK to `contract` | Change: the contract it belongs to |
 | `start_date` | DATE |  | Start |
 | `end_date` | DATE |  | End |
 | `notice_days` | INTEGER |  | Notice period for termination |
@@ -439,7 +485,7 @@ Expected instalments of a long-term contract.
 | `due_date` | DATE |  | Expected invoice date |
 | `service_from` | DATE |  | Service period start |
 | `service_to` | DATE |  | Service period end |
-| `net_amount` | DECIMAL(18,2) |  | Expected net amount |
+| `net_amount` | DECIMAL(18,2) |  | Expected net amount, recalculated when an index value is recorded |
 | `status` | VARCHAR |  | PLANNED, INVOICED or POSTED |
 | `invoice_id` | VARCHAR, optional |  | Matched invoice |
 
@@ -568,7 +614,7 @@ Purchase requisition.
 | `contract_id` | VARCHAR, optional | FK to `contract` | Framework or long-term contract |
 | `currency` | VARCHAR |  | Currency |
 | `total_net` | DECIMAL(18,2) |  | Net total |
-| `total_eur` | DECIMAL(18,2) |  | Net total in EUR |
+| `total_eur` | DECIMAL(18,2) |  | Net total in EUR that decides on the approval levels. For long-term contracts the maximum value |
 | `payment_type` | VARCHAR |  | Payment type |
 | `advance_pct` | DECIMAL(9,4) |  | Advance payment in percent |
 | `budget_id` | VARCHAR, optional | FK to `budget` | Budget checked |

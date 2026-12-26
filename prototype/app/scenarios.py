@@ -4,6 +4,7 @@ Each scenario holds the requisition, the scripted decisions per step, an optiona
 initial data set, and the results the automated tests expect.
 """
 from datetime import date, timedelta
+from decimal import Decimal
 
 from .errors import Denied, Invalid
 from .engine import Engine
@@ -114,6 +115,23 @@ SCENARIOS = {
                 need=dict(title="Safety shoes", justification="Yearly replacement for the warehouse team", supplier_id="S-FORDER", lines=[line("Safety shoes", "SAFETY", 20, 85, local_acct="4985")]),
                 substitute=dict(task="RECEIPT", delegate_id="jonas", days=30), attempts={"receive": "anna"},
                 expect=dict(status="Complete", received_by=["jonas"], blocked=1)),
+    "S29": dict(name="Electricity, billed by use", shows=["Contract by use", "Approval of the maximum", "Correction after meter reading", "Service", "EU VAT"], who="marc",
+                need=dict(title="Electricity Lyon site", justification="Supply contract from November", supplier_id="S-ENERGIE", dptmt_code="FR-OPS", payment_type="RECURRING", plan=(date(2026, 11, 1), 1, 12, 1900), category_code="ENERGY",
+                          price=dict(model="VARIABLE", range_pct=40, ceiling=30000)),
+                script=dict(invoice=dict(price_factor=1.18), resolve=dict(OK, reason="Meter reading checked")), extra=[("settlement", dict(amount=-142))],
+                expect=dict(status="Running contract", approvers=["hugo", "isabelle"], levels=[1, 2], accounts=["606100", "445660", "401000"], exceptions=["SETTLEMENT"], invoices=2, gross=2520)),
+    "S30": dict(name="Telephone bill outside the agreed range", shows=["Contract by use", "Price difference", "Purchaser decision", "Direct debit"], who="sofia",
+                need=dict(title="Mobile phones Germany", justification="60 numbers for service and production", supplier_id="S-FUNK", ent_code="DE01", dptmt_code="DE-OPS", payment_type="DIRECT_DEBIT", mandate_ref="MND-2026-118",
+                          plan=(date(2026, 11, 1), 1, 12, 900), category_code="TELECOM", price=dict(model="VARIABLE", range_pct=20)),
+                script=dict(invoice=dict(price_factor=1.35), resolve=dict(OK, reason="Trade fair abroad, roaming agreed with the plant manager")),
+                expect=dict(status="Running contract", approvers=["anna"], levels=[1], accounts=["626000"], exceptions=["AMOUNT"], tax_codes=["DE-V19"], gross=1445.85)),
+    "S31": dict(name="Rent tied to an index", shows=["Contract with an index", "Index clause", "Refused invoice", "Three approval levels"], who="marc",
+                need=dict(title="Warehouse Marseille", justification="Lease with yearly adjustment by ILAT", supplier_id="S-FONCIER", dptmt_code="FR-OPS", payment_type="RECURRING", ifrs16_scope=True, plan=(date(2026, 11, 1), 3, 12, 12000), category_code="RENT",
+                          price=dict(model="INDEXED", index_code="ILAT", base_period="2025-Q2", first_revision=date(2026, 11, 1), max_increase_pct=3)),
+                script=dict(invoice=[dict(price_factor=1.02), {}], resolve=dict(accept=False, reason="ILAT of the second quarter gives 12,075.25. Please correct the rent.")),
+                expect=dict(status="Running contract", approvers=["hugo", "isabelle", "philippe"], levels=[1, 2, 3], accounts=["613200"], exceptions=["AMOUNT"], refused=1, gross=14490.3)),
+    "S32": dict(name="Higher maximum for a running contract", shows=["Contract change", "New approval", "Contract by use"], who="marc", raises="S30", need=dict(ent_code="DE01", ceiling=1.25, amount=1.2, reason="Ten more numbers from January"),
+                expect=dict(status="Complete", approvers=["anna"], levels=[1], invoices=0)),
 }
 DEFAULTS = dict(approve=dict(approve=True, comment=""), resolve=dict(accept=True, reason="Checked"), receive={}, invoice={}, order={}, post={})
 
@@ -136,10 +154,16 @@ def start(e: Engine, code):
         period = dict(valid_from=e.now.date(), valid_to=e.now.date() + timedelta(days=sub["days"]))
         if not e.substitute(sub["task"], s["who"]):  # still in place when the scenario is played again
             e.answer_substitute(sub["delegate_id"], e.name_substitute(s["who"], dict(sub, **period)), True)
+    if s.get("raises"):  # a change to the newest running contract of another scenario
+        k = e.db.one("SELECT k.* FROM contract k JOIN requisition USING (contract_id) JOIN txn USING (txn_id) WHERE scenario = ? AND k.status = 'ACTIVE' ORDER BY txn_id DESC LIMIT 1", s["raises"])
+        if not k:
+            raise Invalid(f"Play {s['raises']} first. This case changes its contract")
+        up = {f: str(k[c] * Decimal(str(s["need"][f]))) for f, c in (("ceiling", "ceiling_amount"), ("amount", "base_amount"))}
+        return e.raise_ceiling(s["who"], k["contract_id"], dict(up, reason=s["need"]["reason"]), code)
     if s["who"]:
         return e.submit(s["who"], need_of(e, s["need"]), code)
     from . import ubl
-    from decimal import Decimal as D
+    D = Decimal
     sup = e.row("supplier", "supplier_id", "S-LOGI")
     n = int(e.db.next_id("SN")[-4:])
     xml = ubl.build(dict(number=f"LM-{n:05d}", issue_date=e.now.date(), currency="EUR", supplier_name=sup["name"], supplier_tax_id=sup["tax_id"], ent_code="FR01", doc_type="INVOICE", iban=sup["iban"],
@@ -159,15 +183,14 @@ def next_step(e: Engine, txn):
     s = SCENARIOS.get(e.db.val("SELECT scenario FROM txn WHERE txn_id = ?", txn)) or {}
     nxt = e.next_action(txn)
     done = counter(e, txn, "extra")
-    if nxt and nxt.get("later"):
+    extra = s.get("extra", [])
+    if nxt and nxt.get("later") and not (s and done < len(extra)):
         return None if s else ("invoice", {}, nxt)
-    if not nxt:
-        extra = s.get("extra", [])
+    if not nxt or nxt.get("later"):
         return (*extra[done], None) if done < len(extra) else None
     p = s.get("script", {}).get(nxt["action"], DEFAULTS.get(nxt["action"], {}))
     if isinstance(p, list):
         p = p[min(counter(e, txn, nxt["action"]), len(p) - 1)]
-    extra = s.get("extra", [])
     if done and done < len(extra) and extra[done][0] == nxt["action"]:
         p = extra[done][1]
     return nxt["action"], p, nxt
@@ -197,7 +220,7 @@ def advance(e: Engine, txn):
     ent = e.db.val("SELECT ent_code FROM txn WHERE txn_id = ?", txn)
     if action == "return":
         actor = e.db.val("SELECT requester_id FROM requisition WHERE txn_id = ?", txn)
-    elif action == "duplicate" or nxt["role"] == "SUPPLIER":
+    elif action in ("duplicate", "settlement") or nxt["role"] == "SUPPLIER":
         actor = "SUPPLIER"
     else:
         actor = e.people_for(nxt, ent, txn)[0]
@@ -251,9 +274,10 @@ def load_demo(e: Engine, full=False):
             e.same_day = False
             e.tick(days=1)
             e.same_day = True
-            for code in waiting[:5]:
+            busy = {e.db.val("SELECT scenario FROM txn WHERE txn_id = ?", t) for t in running}
+            for code in [c for c in waiting if SCENARIOS[c].get("raises") not in {*busy, *waiting}][:5]:  # a contract change waits for the first invoice
                 running[one(e, start, code)] = None if full else SCENARIOS[code].get("stop")
-            waiting = waiting[5:]
+                waiting.remove(code)
             for txn, stop in list(running.items()):
                 if reached(e, txn, stop) or not one(e, advance, txn):
                     running.pop(txn)

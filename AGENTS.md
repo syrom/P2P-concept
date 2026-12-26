@@ -7,7 +7,7 @@
 - Generated, do not edit by hand: `processes/*.bpmn`, `docs/diagrams/*.svg`, `docs/03-*.md`, `docs/04-*.md`, `docs/09-*.md`. Their texts are in `tools/build_docs.py` and `docs/parts/`.
 - Every new process step needs a text in `STEPS` (`tools/build_docs.py`). Every scenario needs a requirement in `COVERAGE`.
 - `db/core.sql` must run on PostgreSQL and DuckDB. PostgreSQL-only parts belong in `db/postgres_hardening.sql`.
-- Business rules live in Python (`prototype/app/buying.py`, `engine.py`), not in process files or web pages.
+- Business rules live in Python (`prototype/app/buying.py`, `contracts.py`, `engine.py`), not in process files or web pages.
 - Money is `Decimal`, never float. Every action writes an event with process and step.
 - COMP is an invented company. People, accounts and tax IDs are invented too. Do not add data of real companies or people.
 - Legal statements need an official source with a link and are confirmed by tax or legal.

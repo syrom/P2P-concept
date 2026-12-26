@@ -20,16 +20,22 @@ To look at one role, pick a person at the top right and open **My work**.
 | AP accountant | Claire Dubois, FR01 | Wrong bank account, missing tax rule, invoice without order |
 | Supervision | Nadia Fournier, FR01 | Findings and the log check |
 
-Things to try that should fail: approve your own requisition, confirm the receipt of a purchase you approved, name your manager as substitute for your receipts, order for yourself, change one log entry secretly (Audit and controls, as Nadia Fournier), send an invoice twice.
+To see an index clause at work:
+
+1. As Marc Petit, create a long-term contract for rent tied to ILC, base quarter 2025-Q2, first instalment and first adjustment on 1 December 2026, highest increase 3 %. Choose "Play next step for me" until the contract is running. The instalments keep the base amount, because the value for 2026-Q2 is missing.
+2. As Claire Dubois, open **Contracts and catalogues** and record ILC 2026-Q2 = 137.16, published on 23 September 2026 ([INSEE](https://www.insee.fr/fr/statistiques/serie/001532540)).
+3. Open the contract again. All instalments are 0.26 % higher.
+
+Things to try that should fail: approve your own requisition, confirm the receipt of a purchase you approved, name your manager as substitute for your receipts, order for yourself, change one log entry secretly (Audit and controls, as Nadia Fournier), send an invoice twice, record an index value as a purchaser, accept a contract invoice above the approved maximum.
 
 ## Automated tests
 
 | Suite | What it proves | Command |
 | --- | --- | --- |
-| Prototype | All 28 cases end as expected, postings balance, budgets are released, blocked actions stay blocked | `cd prototype && python -m pytest tests` |
+| Prototype | All 32 cases end as expected, postings balance, budgets are released, blocked actions stay blocked | `cd prototype && python -m pytest tests` |
 | PostgreSQL | Triggers, segregation of duties, visible and changeable rows for every person, parallel log writers, full prototype data load | `P2P_PG_URL=... python -m pytest tests/postgres` |
 | Flowable engine | The BPMN and DMN files run on the engine with run-time approvers | `cd tests/flowable && mvn test` |
-| Flowable server | All 28 cases give the same steps, postings and budgets as in the built-in mode, also when connections break | `cd prototype && FLOWABLE_TEST_URL=http://localhost:8090/flowable-rest python -m pytest tests/test_flowable.py` |
+| Flowable server | All 32 cases give the same steps, postings and budgets as in the built-in mode, also when connections break | `cd prototype && FLOWABLE_TEST_URL=http://localhost:8090/flowable-rest python -m pytest tests/test_flowable.py` |
 | Container | The image starts and one purchase runs to its posting, with and without Flowable | `python tools/smoke.py http://localhost:8000` |
 
 The Flowable server test empties the engine it is pointed at. Use one that holds nothing else. GitHub runs all suites for every pull request ([workflow](../.github/workflows/tests.yml)).
@@ -67,6 +73,10 @@ The Flowable server test empties the engine it is pointed at. Use one that holds
 | S26 | Large purchase, three approval levels | FR01 | Three approval levels, Framework contract, Catalogue, Asset | Complete; approvers: hugo, isabelle, philippe; approval levels: 1, 2, 3; assets: 1 |
 | S27 | Substitute needs a second person | US01 | Delegation, Second person, Two approval levels, US sales tax, Goods | Complete; approvers: karen, philippe; approval levels: 1, 2 |
 | S28 | Substitute confirms the receipt | DE01 | Receipt by substitute, Segregation of duties, Goods | Complete; receipt confirmed by: jonas; blocked attempts: 1 |
+| S29 | Electricity, billed by use | FR01 | Contract by use, Approval of the maximum, Correction after meter reading, Service, EU VAT | Running contract; approvers: hugo, isabelle; approval levels: 1, 2; group accounts: 606100, 445660, 401000; exceptions: SETTLEMENT; invoices: 2; gross: 2,520.00 |
+| S30 | Telephone bill outside the agreed range | DE01 | Contract by use, Price difference, Purchaser decision, Direct debit | Running contract; approvers: anna; approval levels: 1; group accounts: 626000; exceptions: AMOUNT; tax codes: DE-V19; gross: 1,445.85 |
+| S31 | Rent tied to an index | FR01 | Contract with an index, Index clause, Refused invoice, Three approval levels | Running contract; approvers: hugo, isabelle, philippe; approval levels: 1, 2, 3; group accounts: 613200; exceptions: AMOUNT; refused invoices: 1; gross: 14,490.30 |
+| S32 | Higher maximum for a running contract | DE01 | Contract change, New approval, Contract by use | Complete; approvers: anna; approval levels: 1; invoices: 0 |
 
 ## Coverage of the brief
 
@@ -75,6 +85,9 @@ The Flowable server test empties the engine it is pointed at. Use one that holds
 | One-off purchase with a single order | S01, S02, S13 |
 | Framework contract with catalogue | S03, S04, S10, S20, S26 |
 | Long-term contract: rent, insurance, leasing | S05, S06, S07 |
+| Long-term contract by use: electricity, telephone | S29, S30 |
+| Long-term contract with an index clause | S31 |
+| Higher maximum for a running contract | S32 |
 | Service | S02, S11, S12, S24 |
 | Goods for immediate use, direct P&L | S01, S04, S13, S21 |
 | Asset, capitalised and depreciated | S03, S09, S15, S26 |

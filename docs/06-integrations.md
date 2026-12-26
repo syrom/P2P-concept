@@ -60,6 +60,10 @@ The field list is a proposal. It must be checked against COMP's PSFT version and
 
 An item to be capitalised leaves as an asset record with class, cost and useful life. PSFT loads it with the Transaction Loader ([Oracle](https://docs.oracle.com/en/applications/peoplesoft/financials-and-supply-chain-management/9.2.057/asset-lifecycle-management-fundamentals/running-transaction-loader.html)). Its tables are `INTFC_FIN` and `INTFC_PHY_A` ([State of Minnesota training guide](https://mn.gov/mmb-stat/documents/swift/training/trainingguides/swift-am-inter9-load-assets-into-am.pdf)). PSFT calculates depreciation.
 
+### Leases
+
+Contracts marked for IFRS 16 send `LEASE_CHANGE` with contract, start date and new amount when an index value changes the instalments. PSFT or group accounting recalculates the lease. The interface to the lease module has to be agreed with COMP.
+
 ### Orders and budgets
 
 - **Orders stay in the P2P system.** An Oracle support answer quoted in the user forum calls the usual load of external orders unsupported ([Oracle community](https://community.oracle.com/mosc/discussion/4501371/peoplesoft-purchasing-loading-purchase-orders-from-third-party)). The voucher carries the order number as information.

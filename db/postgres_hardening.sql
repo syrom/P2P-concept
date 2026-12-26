@@ -122,9 +122,9 @@ GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA public TO p2p_worker;
 GRANT INSERT, UPDATE ON txn, requisition, requisition_line, approval_step, rfq, rfq_bid, purchase_order, po_line, contract, contract_schedule,
                         invoice, invoice_line, invoice_exception, asset_candidate, outbound_message, control_alert, ai_suggestion,
                         delegation, catalogue, catalogue_item, catalogue_change TO p2p_app;
-GRANT INSERT ON commitment, receipt, receipt_line, invoice_tax, advance_settlement, posting_line, deferral, process_command TO p2p_app;
+GRANT INSERT ON commitment, receipt, receipt_line, invoice_tax, advance_settlement, posting_line, deferral, process_command, index_value TO p2p_app;
 REVOKE UPDATE ON event_log, ledger_anchor, commitment, posting_line, receipt, receipt_line,
-                 invoice_tax, advance_settlement, deferral FROM p2p_worker;
+                 invoice_tax, advance_settlement, deferral, index_value FROM p2p_worker;
 REVOKE INSERT ON event_log FROM p2p_worker;           -- only through append_event()
 REVOKE SELECT ON process_command, process_step FROM p2p_app;
 REVOKE EXECUTE ON FUNCTION append_event(TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT), verify_event_log() FROM PUBLIC;
@@ -189,6 +189,8 @@ BEGIN
     ('contract', '{ME} IS NOT NULL AND contract_type = ''FRAMEWORK'' OR ent_code IN {ALL} OR owner_id = {ME} OR contract_id IN (SELECT p2p_contracts())', 'ent_code IN {ACT}', NULL),
     ('contract_schedule', 'EXISTS (SELECT 1 FROM contract x WHERE x.contract_id = {T}.contract_id)',
                           'EXISTS (SELECT 1 FROM contract x WHERE x.contract_id = {T}.contract_id AND x.ent_code IN {ACT})', NULL),
+    -- Published index values: accountants add them, nobody changes them. Purchasers own the contracts and cannot add any.
+    ('index_value', 'true', 'recorded_by = {ME} AND EXISTS (SELECT p2p_ents(''ACCOUNTANT''))', NULL),
     ('invoice', 'ent_code IN {ALL} OR txn_id IN (SELECT p2p_txns(false))', 'ent_code IN {ACT}', NULL),
     ('invoice_line', '{INV}', '{INV_ACT}', NULL), ('invoice_tax', '{INV}', '{INV_ACT}', NULL), ('invoice_exception', '{INV}', '{INV_ACT}', NULL),
     ('posting_line', '{INV}', '{INV_ACT}', NULL), ('asset_candidate', '{INV}', '{INV_ACT}', NULL), ('deferral', '{INV}', '{INV_ACT}', NULL),
