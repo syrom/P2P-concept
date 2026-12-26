@@ -20,7 +20,7 @@ from .flow import KEYS, BuiltIn
 
 log = logging.getLogger("p2p.flowable")
 WORKER, RECEIVE, TIMERS = "p2p-service", ("submit_bid", "deliver", "await_invoice"), "wait_due"
-LOST_AFTER, SETTLE_LIMIT, JOB_LOCK = 60, 10, 60  # seconds
+LOST_AFTER, SETTLE_LIMIT, JOB_LOCK, CATCH_UP = 60, 10, 60, 1  # seconds
 IN_MOTION = """SELECT txn_id FROM requisition WHERE status IN ('SUBMITTED', 'AWARDED', 'ORDERING') UNION SELECT txn_id FROM invoice WHERE status IN ('RECEIVED', 'RELEASED')
                UNION SELECT txn_id FROM requisition JOIN rfq USING (pr_id) WHERE rfq.status = 'PREPARED'"""
 
@@ -204,7 +204,7 @@ class Flowable(BuiltIn):
     def carry_out(self, job, process, node):
         db, v = self.e.db, unpack(job["variables"])
         if node == "run_controls":
-            self.waiting = self.snapshot()
+            self.waiting = self.snapshot(CATCH_UP)
         try:
             with db.tx():
                 saved = db.val("SELECT result FROM process_step WHERE job_id = ?", job["id"])
@@ -249,11 +249,13 @@ class Flowable(BuiltIn):
             out.add((process, t["taskDefinitionKey"], unpack(t["variables"]).get(KEYS.get(process, "txnId"))))
         return out
 
-    def snapshot(self):
-        """Everything Flowable waits for, together with the last log entry seen before."""
+    def snapshot(self, catch_up=0):
+        """Everything Flowable waits for, together with the last log entry seen before.
+        Flowable finishes a step shortly after its answer. The pause keeps such a step from looking lost."""
         db = self.e.db
         with db.lock:
             seq = db.val("SELECT MAX(seq) FROM event_log") or 0
+        time.sleep(catch_up)
         keys = {p["id"]: (p["processDefinitionId"].split(":")[0], unpack(p["variables"])) for p in self.rows("/service/query/process-instances", includeProcessVariables=True)}
         out = self.person_steps()
 

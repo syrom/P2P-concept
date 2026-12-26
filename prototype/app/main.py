@@ -102,11 +102,11 @@ class Decision(BaseModel):
 def meta():
     with unit() as e:
         people = db.q("SELECT person_id, name, ent_code, dptmt_code, job_title AS title, manager_id FROM person ORDER BY ent_code, name")
-        roles, limits = {}, {r["person_id"]: r["limit_eur"] for r in db.q("SELECT person_id, limit_eur FROM approval_limit")}
+        roles = {}
         for r in db.q("SELECT person_id, role, ent_code FROM role_assignment"):
             roles.setdefault(r["person_id"], {}).setdefault(r["role"], []).append(r["ent_code"])
         for p in people:
-            p.update(roles=roles.get(p["person_id"], {}), limit_eur=limits.get(p["person_id"]))
+            p.update(roles=roles.get(p["person_id"], {}))
         approvers = {}
         for r in db.q("SELECT * FROM project_approver"):
             approvers.setdefault(r["proj_code"], []).append(dict(person_id=r["person_id"], responsibility=r["responsibility"]))
@@ -244,7 +244,7 @@ def preview(body: dict[str, Any], x_persona: str = Header()):
             p = engine.prepare(x_persona, requisition(body))
         except (Denied, Invalid) as x:
             return dict(problem=str(x))  # normal while typing, and a preview is not an attempt
-        p["steps"] = [dict(approver_id=a, acting_id=b, basis=c) for a, b, c in p["steps"]]
+        p["steps"] = [dict(approver_id=a, acting_id=b, basis=c, level=n) for a, b, c, n in p["steps"]]
         return out(p)
 
 
@@ -350,7 +350,8 @@ def controls():
                        WHERE a.role IN ('PURCHASER', 'ACCOUNTANT', 'SUPERVISOR') GROUP BY 1, 2 HAVING COUNT(DISTINCT a.role) > 1""")
         return out(dict(chain=e.verify_chain(), tampered=bool(db.state("tamper")), alerts=db.q("SELECT * FROM control_alert ORDER BY status, alert_id DESC"),
                         anchors=db.q("SELECT * FROM ledger_anchor ORDER BY anchor_date DESC"), role_conflicts=both, ai=db.q("SELECT * FROM ai_suggestion ORDER BY suggestion_id DESC"),
-                        events=db.q("SELECT seq, occurred_at, actor_id, actor_role, action, txn_id, doc_id, hash FROM event_log ORDER BY seq DESC LIMIT 60"), policies=db.q("SELECT * FROM policy ORDER BY policy_key")))
+                        events=db.q("SELECT seq, occurred_at, actor_id, actor_role, action, txn_id, doc_id, hash FROM event_log ORDER BY seq DESC LIMIT 60"), policies=db.q("SELECT * FROM policy ORDER BY policy_key"),
+                        levels=db.q("SELECT level, above_eur, STRING_AGG(ent_code, ', ' ORDER BY ent_code) AS ents FROM approval_level WHERE valid_to IS NULL OR valid_to >= ? GROUP BY 1, 2 ORDER BY 1, 2", e.now.date())))
 
 
 @app.post("/api/controls/run")

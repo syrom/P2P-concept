@@ -87,7 +87,7 @@ One message per invoice after posting: ENT, due date, amount, currency, method a
 - The nightly import brings people, managers and departments. The route is calculated when the requisition is submitted and is then fixed for that requisition.
 - If an approver leaves or moves, open steps go to the new manager and the change is logged.
 - The import stops and raises a finding if a manager chain has a loop or ends early, or if more than 5 % of people changed. The 5 % is a proposal.
-- Approval limits are not HR data. They are maintained in this system with two-person release.
+- Approval levels are not HR data. They are maintained in this system with two-person release.
 
 ## Suppliers and catalogues
 

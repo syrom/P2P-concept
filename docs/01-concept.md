@@ -16,7 +16,7 @@ Every purchase is one numbered transaction. Requisition, approvals, order, recei
 | --- | --- | --- | --- |
 | Framework | Python service, PostgreSQL, Flowable for processes and rules | Processes stay readable for auditors, no licence cost, all data in one database | COMP, 26 Dec 2026 |
 | Added scope | Budget and commitment check, sourcing events (RFQ) | Missing in the brief | COMP, 26 Dec 2026 |
-| Added scope | Receipts, tolerances, approval limits, substitutes, currencies, accruals for goods received | Without them the invoice check does not work | Concept, please confirm |
+| Added scope | Receipts, tolerances, approval levels, substitutes, currencies, accruals for goods received | Without them the invoice check does not work | Concept, please confirm |
 | Not included | Supplier onboarding, intercompany purchases | Offered, not chosen. PSFT stays master for suppliers | COMP, 26 Dec 2026 |
 | Blockchain | A hash-chained log in PostgreSQL plus a daily qualified timestamp, no shared chain | Same proof of integrity without partners, tokens or a second system | Concept, please confirm |
 | AI | Drafts and suggestions. Rules and people decide | Every result can be explained and repeated | Concept, please confirm |
@@ -63,22 +63,31 @@ The prototype shows the functions. It is not the production system.
 | AI intake | Simple rules, labelled as such; a model can be connected | Model behind a gateway, with tests |
 | Event log | Hash chain and tamper check, daily seal without timestamp | Append-only database rights, qualified timestamp |
 
-## Assumptions to confirm
+## Values
 
-These values are placeholders, not COMP policy.
+Decided by COMP on 26 December 2026:
 
-| Item | Assumed |
+| Item | Value |
 | --- | --- |
+| Approval by the direct manager | Every purchase |
+| Approval by level 2 in addition | Above EUR 25,000 net |
+| Approval by level 3 in addition | Above EUR 100,000 net |
 | Sourcing event required from | EUR 50,000 net |
 | Price tolerance | 2 % and EUR 50 per line |
 | Automatic posting of clean invoices up to | EUR 2,000 gross |
+
+Still assumed, please confirm:
+
+| Item | Assumed |
+| --- | --- |
 | Asset only from a unit price of | EUR 500 |
 | Catalogue price increase accepted automatically up to | 3 % |
-| Volume for sizing (example, not the figures of COMP) | 60,000 requisitions and 120,000 invoices per year |
-| Approval limits, budgets, accounts, tax IDs in the demo | Invented |
+| Volume for sizing | 120,000 requisitions and 250,000 invoices per year |
+
+COMP is an invented company. People, budgets, accounts and tax IDs in the demo are invented too.
 
 ## The three points that need attention first
 
-1. **E-invoicing platform.** Large French companies had to be able to receive and issue e-invoices from 1 September 2026, through an approved platform ([service-public.gouv.fr](https://entreprendre.service-public.gouv.fr/actualites/A18953)). A self-built P2P system does not replace that platform. If COMP has none yet, this comes before everything else.
+1. **E-invoicing platform.** Large French companies had to be able to receive and issue e-invoices from 1 September 2026, through an approved platform ([service-public.gouv.fr](https://entreprendre.service-public.gouv.fr/actualites/A18953)). A self-built P2P system does not replace that platform. COMP has chosen GENERIX. Its interface has to be connected and its approval checked in the official list.
 2. **PSFT interface.** The hand-over uses the PSFT voucher staging tables ([Oracle](https://docs.oracle.com/cd/F46511_01/fscm92pbr41/eng/fscm/fapy/UnderstandingVoucherBuildProcessing-9f7138.html)). A test load in COMP's own PSFT must confirm fields and business units early.
 3. **Works councils and data protection.** The log records what each employee does. In Germany, technical systems suited to monitoring employees need works council agreement ([§ 87 BetrVG](https://www.gesetze-im-internet.de/betrvg/__87.html)).

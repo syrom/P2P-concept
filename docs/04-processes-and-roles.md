@@ -37,20 +37,23 @@ The rule is a decision table that the business can read and change: [`purchase_c
 ```mermaid
 flowchart TD
   A{Approval basis?} -- DPTMT_CODE --> B[Department manager from HRTB]
-  B --> C{Limit high enough?}
-  C -- No --> D[Add the next manager up] --> C
-  C -- Yes --> O
-  A -- PROJ_CODE --> P[Project owner]
+  B --> C{Net total above EUR 25,000?}
+  C -- Yes --> D[Add level 2, the next manager up] --> E{Above EUR 100,000?}
+  E -- Yes --> F[Add level 3, the next manager up] --> O
+  C -- No --> O
+  E -- No --> O
+  A -- PROJ_CODE --> P[Project owner, level 1]
   P --> Q[Add people chosen for this requisition, any ENT]
-  Q --> L{Anyone with a sufficient limit?}
-  L -- No --> M[Add the first manager with a sufficient limit] --> O
-  L -- Yes --> O{Over budget?}
+  Q --> L[Add levels 2 and 3 above the owner, by the same amounts] --> O{Over budget?}
   O -- Yes --> K[Add the group controller] --> Z
   O -- No --> Z[Remove the requester and duplicates, apply substitutes]
 ```
 
-- **DPTMT_CODE:** the route follows the reporting line in HRTB until someone has a sufficient limit. Everybody on the way approves.
-- **PROJ_CODE:** the requester picks approvers for each requisition from the people allowed for that project. They may work in any ENT. The project owner is always included.
+- **Levels:** they add up. The direct manager approves every purchase, also below EUR 5,000. Level 2 joins above EUR 25,000, level 3 above EUR 100,000. Exactly EUR 25,000 still needs level 1 only. The net total counts, converted to EUR. The amounts sit in `approval_level`, per ENT and with validity dates.
+- **DPTMT_CODE:** the route follows the reporting line in HRTB, starting with the manager of the department. If the requester is part of this line, it starts above the requester.
+- **PROJ_CODE:** the requester picks approvers for each requisition from the people allowed for that project. They may work in any ENT. The project owner is always included. Levels 2 and 3 are the managers above the owner.
+- **Short reporting line:** if there are fewer managers than levels, the top manager is the last approver.
+- **Substitute:** if the substitute is also the next manager up, one decision covers both levels.
 - **Engine:** the approval route is built by an automatic step. Flowable receives the finished list and creates one task per person. This is why the route can differ for every requisition without changing the process.
 - **Higher award:** if a sourcing event ends above the approved amount, a new round of approvals starts.
 
@@ -64,7 +67,7 @@ Executable file: [`requisition_to_order.bpmn`](../processes/requisition_to_order
 | --- | --- | --- | --- | --- |
 | Capture need | Requester | Person | Describes the need in words or picks catalogue items. Adds reason, DPTMT_CODE, PROJ_CODE, payment type. | Accounts, budget and approvers are shown before submission. PROJ_CODE is enforced where the ENT requires it. |
 | Check and reserve budget | P2P system | Automatic | Compares the net amount in EUR with the free budget and reserves it. | Over budget: extra approval or hard stop, set per budget. |
-| Build approval route | P2P system | Automatic | Builds the list of approvers from HRTB hierarchy or project. | Never contains the requester. Applies limits and substitutes. |
+| Build approval route | P2P system | Automatic | Builds the list of approvers from HRTB hierarchy or project. | Never contains the requester. Applies approval levels and substitutes. |
 | Approve or reject | Approver | Person | Approves or rejects, one person after the other. | Only the named person or the active substitute. A rejection needs a reason. |
 | Release reservation | P2P system | Automatic | Frees the reserved budget and informs the requester. | Runs on every rejection. |
 | Run sourcing event | Purchaser | Sub-process | Starts the sourcing event. | Required from the sourcing threshold when no contract covers the need. |
@@ -140,7 +143,7 @@ Executable file: [`long_term_contract.bpmn`](../processes/long_term_contract.bpm
 | --- | --- | --- | --- | --- |
 | Record terms and instalments | Purchaser | Person | Records terms, notice period, instalments, mandate and lease flag. | Leases are marked for IFRS 16 review. |
 | Check budget, build route | P2P system | Automatic | Checks the budget of the first year and builds the approval route. | A contract over a blocked budget ends here. |
-| Approve contract | Approver | Person | Approves the full contract value. | The limit is checked against the total, not one instalment. |
+| Approve contract | Approver | Person | Approves the full contract value. | The approval level follows from the total, not one instalment. |
 | Release reservation | P2P system | Automatic | Gives the reserved budget back after a refusal. |  |
 | Create instalment plan | P2P system | Automatic | Creates the instalment plan and commits budget year by year. | Later years are charged to their own budget. |
 | Next instalment due | P2P system | Timer | Waits for the next due date. | A missing invoice becomes visible. |
@@ -195,18 +198,18 @@ In the prototype every role can read everything, so that testers can follow a pu
 | --- | --- | --- | --- |
 | Requester cannot approve, order or decide on own purchase | Prevents | Application and database trigger | S18 |
 | Approver cannot release the invoice of the same purchase | Prevents | Application | Automated test |
-| Approval limit and hierarchy | Prevents | Approval route | S02, S03 |
+| Approval levels by amount, never by own staff | Prevents | Approval route | S01, S05, S26 |
 | Budget stop or extra approval | Prevents | Before approval | S14, S22 |
 | No order, no payment | Prevents | Invoice check | S25 |
 | No receipt, no payment | Prevents | Quantity match | S21 |
-| Price tolerance, assumed 2 % and EUR 50 per line | Prevents | Price match | S13 |
+| Price tolerance, 2 % and EUR 50 per line | Prevents | Price match | S13 |
 | Duplicate invoice | Prevents | Application and unique database index | S17 |
 | Bank account differs from the PSFT master | Prevents | Invoice check | S16 |
 | Tax charged differs from the tax rule | Prevents | Tax check | Automated test |
 | Debits equal credits | Prevents | Database trigger at commit | All |
-| Possible order splitting below the sourcing threshold | Detects | Daily control | Automated test |
+| Possible order splitting below the sourcing threshold or an approval level | Detects | Daily control | Automated test |
 | Contract notice date is near, payment term too long | Detects | Daily control | Demo data |
 | Blocked attempts | Detects | Logged and raised as a finding | S18 |
 | Event log altered | Detects | Daily check and on demand | Audit page |
 
-Tolerances, thresholds and limits are placeholders. They sit in the `policy` table and change without a software release.
+Tolerances and thresholds sit in the `policy` table, approval levels in `approval_level`. Both change without a software release.

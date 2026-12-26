@@ -69,13 +69,14 @@ CREATE TABLE project_approver (
   responsibility VARCHAR NOT NULL, -- Area covered, for example technical or finance
   PRIMARY KEY (proj_code, person_id)
 );
--- @table approval_limit | Maximum amount a person may approve
-CREATE TABLE approval_limit (
-  person_id VARCHAR NOT NULL REFERENCES person(person_id), -- Approver
-  limit_eur DECIMAL(18,2) NOT NULL, -- Limit in EUR
+-- @table approval_level | Amounts from which further managers up the reporting line must approve
+CREATE TABLE approval_level (
+  ent_code VARCHAR NOT NULL REFERENCES ent(ent_code), -- Entity that buys
+  level INTEGER NOT NULL CHECK (level >= 1), -- 1 is the direct manager, 2 the next manager up, and so on
+  above_eur DECIMAL(18,2) NOT NULL, -- Needed when the net total in EUR is higher than this
   valid_from DATE NOT NULL, -- Start of validity
   valid_to DATE, -- End of validity
-  PRIMARY KEY (person_id, valid_from)
+  PRIMARY KEY (ent_code, level, valid_from)
 );
 -- @table delegation | Time-boxed substitute for an approver
 CREATE TABLE delegation (
@@ -287,7 +288,8 @@ CREATE TABLE approval_step (
   seq INTEGER NOT NULL, -- Order in the route
   approver_id VARCHAR NOT NULL REFERENCES person(person_id), -- Approver by rule
   acting_id VARCHAR NOT NULL REFERENCES person(person_id), -- Approver or active substitute
-  basis VARCHAR NOT NULL CHECK (basis IN ('DPTMT_HIERARCHY','PROJECT_OWNER','PROJECT_RUNTIME','LIMIT_HOLDER','BUDGET_OVERRIDE')), -- Why this person
+  basis VARCHAR NOT NULL CHECK (basis IN ('DPTMT_HIERARCHY','PROJECT_OWNER','PROJECT_RUNTIME','PROJECT_LEVEL','BUDGET_OVERRIDE')), -- Why this person
+  level INTEGER, -- Approval level this person covers, empty for chosen and budget approvers
   status VARCHAR NOT NULL CHECK (status IN ('WAITING','PENDING','APPROVED','REJECTED','CANCELLED')), -- State
   decided_at TIMESTAMP, -- Decision time
   comment VARCHAR -- Comment

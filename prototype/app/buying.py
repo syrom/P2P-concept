@@ -143,55 +143,57 @@ class Buying:
         return b, "OK" if b["available"] >= amount else "BLOCKED" if b["overrun_policy"] == "BLOCK" else "OVER"
 
     # ---- approval route ----------------------------------------------------
-    def limit(self, pid):
+    def levels(self, ent, amount):
+        """Approval levels an amount needs in an entity, lowest first. Level 1 is always needed."""
         day = self.now.date()
-        return self.db.val("""SELECT MAX(limit_eur) FROM approval_limit WHERE person_id = ? AND valid_from <= ?
-                              AND (valid_to IS NULL OR valid_to >= ?)""", pid, day, day) or D0
+        rows = self.db.q("""SELECT level FROM approval_level WHERE ent_code = ? AND above_eur < ? AND valid_from <= ?
+                            AND (valid_to IS NULL OR valid_to >= ?) ORDER BY level""", ent, amount, day, day)
+        return sorted({1} | {r["level"] for r in rows})
 
-    def climb(self, start, amount, requester):
-        """Managers from start upwards until one other than the requester has a sufficient limit."""
+    def line_up(self, start, requester):
+        """Managers from start to the top. A requester in this line is approved by those above, never by own staff."""
         out, p = [], start
         while p:
-            if p != requester:
-                out.append(p)
-                if self.limit(p) >= amount:
-                    return out
+            out.append(p)
             p = self.person(p)["manager_id"]
-        raise Invalid("No manager in the reporting line has a sufficient approval limit")
+        out = out[out.index(requester) + 1:] if requester in out else out
+        if not out:
+            raise Invalid("Nobody stands above the requester. This purchase needs a decision outside the system")
+        return out
 
     def acting(self, approver, requester):
         day = self.now.date()
         d = self.db.val("SELECT delegate_id FROM delegation WHERE delegator_id = ? AND valid_from <= ? AND valid_to >= ?", approver, day, day)
         return d if d and d != requester else approver
 
-    def route(self, basis, dptmt, proj, runtime, amount, requester, over_budget):
-        """List of (approver, acting, basis). Nobody appears twice and never the requester."""
-        steps = []
+    def route(self, ent, basis, dptmt, proj, runtime, amount, requester, over_budget):
+        """List of (approver, acting, basis, level). Nobody appears twice and never the requester.
+        Levels add up. Where the reporting line is shorter than the levels, its top manager is the last approver."""
+        start = self.row("project", "proj_code", proj)["owner_id"] if basis == "PROJ" else self.row("dptmt", "dptmt_code", dptmt)["manager_id"]
+        ranks = list(zip(self.line_up(start, requester), range(1, max(self.levels(ent, amount)) + 1)))
         if basis == "PROJ":
-            owner = self.row("project", "proj_code", proj)["owner_id"]
-            if owner == requester:
-                owner = self.person(requester)["manager_id"]
-            steps.append((owner, "PROJECT_OWNER"))
+            steps = [(ranks[0][0], "PROJECT_OWNER", 1)]
             allowed = {r["person_id"] for r in self.db.q("SELECT person_id FROM project_approver WHERE proj_code = ?", proj)}
             for p in runtime or []:
                 if p not in allowed:
                     raise Invalid(f"{p} is not a possible approver for {proj}")
-                steps.append((p, "PROJECT_RUNTIME"))
-            if max(self.limit(p) for p, _ in steps if p != requester) < amount:
-                steps.append((self.climb(owner, amount, requester)[-1], "LIMIT_HOLDER"))
+                steps.append((p, "PROJECT_RUNTIME", None))
+            steps += [(p, "PROJECT_LEVEL", n) for p, n in ranks[1:]]
         else:
-            start = self.row("dptmt", "dptmt_code", dptmt)["manager_id"]
-            steps += [(p, "DPTMT_HIERARCHY") for p in self.climb(start, amount, requester)]
+            steps = [(p, "DPTMT_HIERARCHY", n) for p, n in ranks]
         if over_budget:
-            steps.append((CONTROLLER if requester != CONTROLLER else self.person(CONTROLLER)["manager_id"], "BUDGET_OVERRIDE"))
-        seen, out = set(), []
-        for p, b in steps:
+            steps.append((CONTROLLER if requester != CONTROLLER else self.person(CONTROLLER)["manager_id"], "BUDGET_OVERRIDE", None))
+        out = []
+        for p, b, n in steps:
             act = self.acting(p, requester)
-            if p == requester or (act in seen and b != "BUDGET_OVERRIDE"):
+            if p == requester:
                 continue
-            seen.add(act)
-            out.append((p, act, b))
-        return out
+            same = next((s for s in out if s[1] == act), None)
+            if same and b != "BUDGET_OVERRIDE":
+                same[3] = max(same[3] or 0, n or 0) or None  # one decision covers both, the higher level counts
+                continue
+            out.append([p, act, b, n])
+        return [tuple(s) for s in out]
 
     # ---- requisition -------------------------------------------------------
     def coded_lines(self, ent, currency, raw):
@@ -284,7 +286,7 @@ class Buying:
             advance = Decimal(-1)
         if not 0 <= advance < 100:
             raise Invalid("The advance must be between 0 and 99 percent")
-        steps = [] if result == "BLOCKED" else self.route(basis, dptmt, proj, d.get("approvers"), total_eur, actor, result != "OK")
+        steps = [] if result == "BLOCKED" else self.route(ent["ent_code"], basis, dptmt, proj, d.get("approvers"), total_eur, actor, result != "OK")
         head = dict(ent_code=ent["ent_code"], requester_id=actor, title=d["title"].strip(), justification=d["justification"].strip(), channel=channel,
                     coding_basis=basis, dptmt_code=dptmt, proj_code=proj, supplier_id=supplier and supplier["supplier_id"], contract_id=contract_id,
                     currency=currency, total_net=total, total_eur=total_eur, payment_type=payment, advance_pct=advance, budget_id=bid, budget_result=result)
@@ -348,14 +350,14 @@ class Buying:
         else:  # new round after an award above the approved amount
             chosen = [r["approver_id"] for r in self.db.q("SELECT approver_id FROM approval_step WHERE pr_id = ? AND round = 1 AND basis = 'PROJECT_RUNTIME' ORDER BY seq", pid)]
             over = bool(pr["budget_id"]) and self.budget_state(pr["budget_id"])["available"] < 0
-        steps = self.route(pr["coding_basis"], pr["dptmt_code"], pr["proj_code"], chosen, pr["total_eur"], pr["requester_id"], over)
-        for i, (who, act, basis) in enumerate(steps, 1):
-            self.db.ins("approval_step", step_id=self.db.next_id("AS"), pr_id=pid, round=rnd, seq=i, approver_id=who, acting_id=act, basis=basis,
+        steps = self.route(pr["ent_code"], pr["coding_basis"], pr["dptmt_code"], pr["proj_code"], chosen, pr["total_eur"], pr["requester_id"], over)
+        for i, (who, act, basis, level) in enumerate(steps, 1):
+            self.db.ins("approval_step", step_id=self.db.next_id("AS"), pr_id=pid, round=rnd, seq=i, approver_id=who, acting_id=act, basis=basis, level=level,
                         status="PENDING" if i == 1 else "WAITING", decided_at=None, comment=None)
         self.db.upd("requisition", dict(pr_id=pid), status="PENDING_APPROVAL")
-        names = [f"{self.person(a)['name']} ({b.replace('_', ' ').lower()})" for _, a, b in steps]
+        names = [f"{self.person(a)['name']} ({b.replace('_', ' ').lower()}{f', level {n}' if n else ''})" for _, a, b, n in steps]
         self.sys("Approval route built", pr["txn_id"], pid, proc, node, route=names, round=rnd)
-        return dict(approvers=[dict(id=a) for _, a, _ in steps])
+        return dict(approvers=[dict(id=s[1]) for s in steps])
 
     def decide(self, actor, txn, approve, comment=""):
         pr = self.row("requisition", "txn_id", txn)

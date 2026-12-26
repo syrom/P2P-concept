@@ -26,10 +26,10 @@ Things to try that should fail: approve your own requisition, order for yourself
 
 | Suite | What it proves | Command |
 | --- | --- | --- |
-| Prototype | All 25 cases end as expected, postings balance, budgets are released, blocked actions stay blocked | `cd prototype && python -m pytest tests` |
+| Prototype | All 26 cases end as expected, postings balance, budgets are released, blocked actions stay blocked | `cd prototype && python -m pytest tests` |
 | PostgreSQL | Triggers, segregation of duties, visible and changeable rows for every person, parallel log writers, full prototype data load | `P2P_PG_URL=... python -m pytest tests/postgres` |
 | Flowable engine | The BPMN and DMN files run on the engine with run-time approvers | `cd tests/flowable && mvn test` |
-| Flowable server | All 25 cases give the same steps, postings and budgets as in the built-in mode, also when connections break | `cd prototype && FLOWABLE_TEST_URL=http://localhost:8090/flowable-rest python -m pytest tests/test_flowable.py` |
+| Flowable server | All 26 cases give the same steps, postings and budgets as in the built-in mode, also when connections break | `cd prototype && FLOWABLE_TEST_URL=http://localhost:8090/flowable-rest python -m pytest tests/test_flowable.py` |
 | Container | The image starts and one purchase runs to its posting, with and without Flowable | `python tools/smoke.py http://localhost:8000` |
 
 The Flowable server test empties the engine it is pointed at. Use one that holds nothing else. GitHub runs all suites for every pull request ([workflow](../.github/workflows/tests.yml)).
@@ -40,19 +40,19 @@ The Flowable server test empties the engine it is pointed at. Use one that holds
 | No. | Purchase | ENT | Shows | Expected result |
 | --- | --- | --- | --- | --- |
 | S01 | One-off goods, direct expense | FR01 | One-off, Goods, DPTMT approval, EU VAT, Standard invoice, Automatic posting | Complete; approvers: hugo; tax codes: FR-I20; posted by: SYSTEM |
-| S02 | Consulting from another EU country | FR01 | One-off, Service, DPTMT approval, Reverse charge, Standard invoice | Complete; approvers: hugo, isabelle; tax codes: FR-RC20; gross: 18,000.00 |
-| S03 | Laptops from a catalogue, capitalised | FR01 | Framework contract, Catalogue, Asset, Automatic order, EU VAT | Complete; approvers: hugo, isabelle; assets: 1; group accounts: 218300, 445620, 404000 |
+| S02 | Consulting from another EU country | FR01 | One-off, Service, DPTMT approval, Reverse charge, Standard invoice | Complete; approvers: hugo; tax codes: FR-RC20; gross: 18,000.00 |
+| S03 | Laptops from a catalogue, capitalised | FR01 | Framework contract, Catalogue, Asset, Automatic order, EU VAT | Complete; approvers: hugo; assets: 1; group accounts: 218300, 445620, 404000 |
 | S04 | Two VAT rates on one invoice | FR01 | Framework contract, Catalogue, Several VAT rates, Goods | Complete; tax codes: FR-I055, FR-I20; tax: 262.00 |
 | S05 | Office rent, quarterly | FR01 | Long-term contract, Recurring invoice, Service, EU VAT | Running contract; approvers: hugo, isabelle; group accounts: 613200, 445660, 401000 |
 | S06 | Annual insurance, prepaid | FR01 | Long-term contract, Advance for staggered service, Prepaid expense, VAT exempt | Complete; approvers: philippe; group accounts: 486000, 401000; months of prepaid release: 12 |
 | S07 | Forklift leasing by direct debit | DE01 | Long-term contract, Direct debit, Lease review (IFRS 16), EU VAT | Running contract; approvers: anna, karl; group accounts: 613500, 445660, 401000; tax codes: DE-V19 |
 | S08 | Card purchase, supplier charges no tax | US01 | Company card, US use tax, Goods, Automatic posting | Complete; group accounts: 606300, 447100, 467000; tax codes: TX-825; self-assessed tax: 59.40 |
-| S09 | Machine with 30 % advance | ES01 | Advance payment, Asset, Final invoice deducts advance, EU VAT | Complete; approvers: javier; group accounts: 409100, 215400; assets: 1; payable in total: 50,820.00 |
+| S09 | Machine with 30 % advance | ES01 | Advance payment, Asset, Final invoice deducts advance, EU VAT | Complete; approvers: javier, philippe; group accounts: 409100, 215400; assets: 1; payable in total: 50,820.00 |
 | S10 | Return and credit note | FR01 | Credit note, Return, Catalogue, Goods | Complete; payable in total: 2,940.00 |
-| S11 | Project purchase across entities | DE01 | PROJ_CODE approval, Approvers chosen per requisition, Cross-entity, Service | Complete; approvers: isabelle, karl, karen, luc; tax codes: DE-V19 |
+| S11 | Project purchase across entities | DE01 | PROJ_CODE approval, Approvers chosen per requisition, Cross-entity, Service | Complete; approvers: isabelle, karl, karen, luc, philippe; tax codes: DE-V19 |
 | S12 | Campaign in Québec | CA01 | GST and QST, PROJ_CODE mandatory, Foreign currency, Service | Complete; approvers: olivier; tax codes: CA-GST5, QC-QST; tax: 2,770.38 |
 | S13 | Invoice price above order | FR01 | Price tolerance, Purchaser decision, Goods | Complete; exceptions: PRICE |
-| S14 | Budget exceeded, extra approval | SG01 | Budget check, Budget override, DPTMT approval | Complete; approvers: priya, luc; tax codes: SG-T9 |
+| S14 | Budget exceeded, extra approval | SG01 | Budget check, Budget override, DPTMT approval | Complete; approvers: priya, philippe, luc; tax codes: SG-T9 |
 | S15 | Sourcing event with three offers | FR01 | RFQ, New approval after award, Asset, DPTMT approval | Complete; approvers: hugo, isabelle, hugo, isabelle; assets: 1 |
 | S16 | Changed bank account on invoice | FR01 | Fraud check, Refused invoice, Correct invoice follows | Complete; exceptions: BANK_MISMATCH; refused invoices: 1 |
 | S17 | Duplicate invoice | DE01 | Duplicate check, Refused invoice | Complete; exceptions: DUPLICATE, QUANTITY; refused invoices: 1 |
@@ -64,17 +64,18 @@ The Flowable server test empties the engine it is pointed at. Use one that holds
 | S23 | Import from the USA | FR01 | Import VAT, Foreign currency, Goods | Complete; tax codes: FR-IM20; gross: 6,200.00 |
 | S24 | No tax rule for this purchase | ES01 | Tax review, Accountant decision, Foreign currency, Service | Complete; exceptions: TAX_REVIEW; tax codes: ES-RC21 |
 | S25 | Invoice without order | FR01 | No order, no payment, Refused invoice | Refused; exceptions: NO_APPROVAL; refused invoices: 1 |
+| S26 | Large purchase, three approval levels | FR01 | Three approval levels, Framework contract, Catalogue, Asset | Complete; approvers: hugo, isabelle, philippe; approval levels: 1, 2, 3; assets: 1 |
 
 ## Coverage of the brief
 
 | Requirement | Test cases |
 | --- | --- |
 | One-off purchase with a single order | S01, S02, S13 |
-| Framework contract with catalogue | S03, S04, S10, S20 |
+| Framework contract with catalogue | S03, S04, S10, S20, S26 |
 | Long-term contract: rent, insurance, leasing | S05, S06, S07 |
 | Service | S02, S11, S12, S24 |
 | Goods for immediate use, direct P&L | S01, S04, S13, S21 |
-| Asset, capitalised and depreciated | S03, S09, S15 |
+| Asset, capitalised and depreciated | S03, S09, S15, S26 |
 | Standard invoice through the pay cycle | S01, S02 |
 | Recurring invoice | S05 |
 | Direct debit | S07 |
@@ -90,6 +91,7 @@ The Flowable server test empties the engine it is pointed at. Use one that holds
 | US sales tax and use tax | S08, S20 |
 | Rest of the world | S14 |
 | DPTMT_CODE approval along the hierarchy | S01, S02, S03 |
+| Approval levels 1, 2 and 3 by amount | S01, S05, S26 |
 | PROJ_CODE approval chosen per requisition, across ENTs | S11 |
 | PROJ_CODE mandatory for one ENT | S12 |
 | Local account chosen below one group account | S01, S08, S17 |

@@ -21,6 +21,7 @@ def test_scenario(full, code):
     got = dict(
         status=e.status(txn, e.next_action(txn)),
         approvers=col("SELECT acting_id AS v FROM approval_step JOIN requisition USING (pr_id) WHERE txn_id = ? AND approval_step.status <> 'CANCELLED' ORDER BY round, seq"),
+        levels=col("SELECT level AS v FROM approval_step JOIN requisition USING (pr_id) WHERE txn_id = ? AND level IS NOT NULL ORDER BY round, seq"),
         tax_codes=col("SELECT DISTINCT tax_code AS v FROM invoice_tax WHERE invoice_id IN $I ORDER BY 1"),
         tax=float(sum(col("SELECT tax_amount AS v FROM invoice_tax WHERE invoice_id IN $I"))),
         self_assessed=float(sum(col("SELECT tax_amount AS v FROM invoice_tax WHERE treatment = 'USE_TAX' AND invoice_id IN $I"))),

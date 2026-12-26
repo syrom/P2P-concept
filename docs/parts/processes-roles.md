@@ -22,18 +22,18 @@ In the prototype every role can read everything, so that testers can follow a pu
 | --- | --- | --- | --- |
 | Requester cannot approve, order or decide on own purchase | Prevents | Application and database trigger | S18 |
 | Approver cannot release the invoice of the same purchase | Prevents | Application | Automated test |
-| Approval limit and hierarchy | Prevents | Approval route | S02, S03 |
+| Approval levels by amount, never by own staff | Prevents | Approval route | S01, S05, S26 |
 | Budget stop or extra approval | Prevents | Before approval | S14, S22 |
 | No order, no payment | Prevents | Invoice check | S25 |
 | No receipt, no payment | Prevents | Quantity match | S21 |
-| Price tolerance, assumed 2 % and EUR 50 per line | Prevents | Price match | S13 |
+| Price tolerance, 2 % and EUR 50 per line | Prevents | Price match | S13 |
 | Duplicate invoice | Prevents | Application and unique database index | S17 |
 | Bank account differs from the PSFT master | Prevents | Invoice check | S16 |
 | Tax charged differs from the tax rule | Prevents | Tax check | Automated test |
 | Debits equal credits | Prevents | Database trigger at commit | All |
-| Possible order splitting below the sourcing threshold | Detects | Daily control | Automated test |
+| Possible order splitting below the sourcing threshold or an approval level | Detects | Daily control | Automated test |
 | Contract notice date is near, payment term too long | Detects | Daily control | Demo data |
 | Blocked attempts | Detects | Logged and raised as a finding | S18 |
 | Event log altered | Detects | Daily check and on demand | Audit page |
 
-Tolerances, thresholds and limits are placeholders. They sit in the `policy` table and change without a software release.
+Tolerances and thresholds sit in the `policy` table, approval levels in `approval_level`. Both change without a software release.

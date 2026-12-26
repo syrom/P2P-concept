@@ -694,6 +694,11 @@ class Engine(Buying):
                               WHERE channel = 'ONE_OFF' AND supplier_id IS NOT NULL AND status NOT IN ('REJECTED', 'BUDGET_BLOCKED') AND total_eur < ?
                               AND CAST(created_at AS DATE) >= ? GROUP BY requester_id, supplier_id HAVING COUNT(*) > 1 AND SUM(total_eur) >= ?""", thr, since, thr):
             self.alert("Possible order splitting", "HIGH", r["txn"], f"{self.person(r['requester_id'])['name']}: {r['n']} requisitions with {r['supplier_id']}, together EUR {r['s']:,.2f}, each below the sourcing threshold")
+        for r in self.db.q("""SELECT q.requester_id, q.supplier_id, l.level, l.above_eur, COUNT(*) AS n, SUM(q.total_eur) AS s, MAX(q.txn_id) AS txn
+                              FROM requisition q JOIN approval_level l ON l.ent_code = q.ent_code AND l.valid_from <= ? AND (l.valid_to IS NULL OR l.valid_to >= ?)
+                              WHERE q.supplier_id IS NOT NULL AND q.status NOT IN ('REJECTED', 'BUDGET_BLOCKED') AND q.total_eur <= l.above_eur AND CAST(q.created_at AS DATE) >= ?
+                              GROUP BY 1, 2, 3, 4 HAVING COUNT(*) > 1 AND SUM(q.total_eur) > l.above_eur ORDER BY 1, 2, 3""", today, today, since):
+            self.alert("Possible splitting below an approval level", "HIGH", r["txn"], f"{self.person(r['requester_id'])['name']}: {r['n']} requisitions with {r['supplier_id']}, together EUR {r['s']:,.2f}, each without approval level {r['level']} (above EUR {r['above_eur']:,.0f})")
         for k in self.db.q("SELECT * FROM contract WHERE status = 'ACTIVE'"):
             notice = k["end_date"] - timedelta(days=k["notice_days"])
             if today <= notice <= today + timedelta(days=60):

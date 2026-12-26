@@ -33,9 +33,10 @@ export const whole = (v) => Number(v || 0).toLocaleString("en-GB", { maximumFrac
 export const day = (v) => v ? new Date(v.slice(0, 10) + "T00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "–";
 export const stamp = (v) => v ? `${day(v)}, ${v.slice(11, 16)}` : "–";
 export const nice = (s) => { const t = (s || "").replace(/_/g, " ").toLowerCase(); return t.charAt(0).toUpperCase() + t.slice(1); };
-const WORDS = { DPTMT_HIERARCHY: "Reporting line", PROJECT_OWNER: "Project owner", PROJECT_RUNTIME: "Chosen for this requisition", LIMIT_HOLDER: "Approval limit", BUDGET_OVERRIDE: "Budget overrun", ONE_OFF: "One-off purchase", LONG_TERM: "Long-term contract",
+const WORDS = { DPTMT_HIERARCHY: "Reporting line", PROJECT_OWNER: "Project owner", PROJECT_RUNTIME: "Chosen for this requisition", PROJECT_LEVEL: "Reporting line of the project owner", BUDGET_OVERRIDE: "Budget overrun", ONE_OFF: "One-off purchase", LONG_TERM: "Long-term contract",
   CATALOGUE: "Catalogue order", CARD: "Company card", NO_APPROVAL: "No order", BANK_MISMATCH: "Bank account differs", TAX_REVIEW: "Tax code missing", TAX_MISMATCH: "Tax differs", PSFT: "PSFT", KYRIBA: "KYRIBA", OK: "Within budget", OVER: "Over budget", BLOCKED: "Blocked", NO_BUDGET: "No budget" };
 export const word = (s) => WORDS[s] || nice(s);
+export const why = (s) => word(s.basis) + (s.level ? `, level ${s.level}` : "");
 const TONE = { Complete: "good", Rejected: "bad", Refused: "bad", "Budget blocked": "bad", "Running contract": "good", POSTED: "good", REFUSED: "bad", EXCEPTION: "warn", READY: "open", APPROVED: "good", REJECTED: "bad", PENDING: "open", ACTIVE: "good", HIGH: "bad", MEDIUM: "warn", LOW: "", OPEN: "open", ACCEPTED: "good", PROPOSED: "open", CHANGED: "warn" };
 export const Tag = ({ s, tone }) => html`<span class=${"tag " + (tone ?? TONE[s] ?? "open")}>${/^[A-Z_]+$/.test(s) ? word(s) : s}</span>`;
 export const Panel = ({ title, aside, children, flush }) => html`<section class="panel"><header><h2>${title}</h2>${aside}</header>${flush ? children : html`<div class="body">${children}</div>`}</section>`;

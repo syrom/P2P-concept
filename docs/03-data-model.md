@@ -38,7 +38,7 @@ erDiagram
 - **Closed documents stay closed.** A posted or refused invoice is frozen. Corrections are new documents that point to the old one.
 - **Two accounts on every line.** `group_acct` and `local_acct` are stored together. One group account has one or more local accounts per ENT.
 - **Tax per line and component.** `invoice_tax` holds one row per invoice line and tax type, so one invoice can mix rates and mechanisms.
-- **Dated rules.** Tax rules, approval limits and substitutes have validity dates. Old documents keep the rule that applied then.
+- **Dated rules.** Tax rules, approval levels and substitutes have validity dates. Old documents keep the rule that applied then.
 - **Masters stay where they are.** PSFT owns suppliers and accounts, HRTB owns people and hierarchy. This system keeps read-only copies.
 - **Access by person.** Row-level security on every document table: purchasers and accountants see their ENTs, requesters their own purchases, approvers only what they approve. See [Technical specification](05-technical-specification.md#who-sees-which-rows).
 
@@ -60,7 +60,7 @@ erDiagram
   PERSON ||--o{ PROJECT : ""
   PERSON ||--o{ PROJECT_APPROVER : ""
   PROJECT ||--o{ PROJECT_APPROVER : ""
-  PERSON ||--o{ APPROVAL_LIMIT : ""
+  ENT ||--o{ APPROVAL_LEVEL : ""
   PERSON ||--o{ DELEGATION : ""
   GROUP_ACCT ||--o{ CATEGORY : ""
   ENT {
@@ -97,8 +97,9 @@ erDiagram
     string proj_code PK, FK
     string person_id PK, FK
   }
-  APPROVAL_LIMIT {
-    string person_id PK, FK
+  APPROVAL_LEVEL {
+    string ent_code PK, FK
+    int level PK
     date valid_from PK
   }
   DELEGATION {
@@ -219,14 +220,15 @@ People who may be chosen as approvers for a project at run time.
 | `person_id` | VARCHAR | PK, FK to `person` | Candidate approver, any ENT |
 | `responsibility` | VARCHAR |  | Area covered, for example technical or finance |
 
-### `approval_limit`
+### `approval_level`
 
-Maximum amount a person may approve.
+Amounts from which further managers up the reporting line must approve.
 
 | Column | Type | Key | Meaning |
 | --- | --- | --- | --- |
-| `person_id` | VARCHAR | PK, FK to `person` | Approver |
-| `limit_eur` | DECIMAL(18,2) |  | Limit in EUR |
+| `ent_code` | VARCHAR | PK, FK to `ent` | Entity that buys |
+| `level` | INTEGER | PK | 1 is the direct manager, 2 the next manager up, and so on |
+| `above_eur` | DECIMAL(18,2) |  | Needed when the net total in EUR is higher than this |
 | `valid_from` | DATE | PK | Start of validity |
 | `valid_to` | DATE, optional |  | End of validity |
 
@@ -598,6 +600,7 @@ One decision required in an approval route.
 | `approver_id` | VARCHAR | FK to `person` | Approver by rule |
 | `acting_id` | VARCHAR | FK to `person` | Approver or active substitute |
 | `basis` | VARCHAR |  | Why this person |
+| `level` | INTEGER, optional |  | Approval level this person covers, empty for chosen and budget approvers |
 | `status` | VARCHAR |  | State |
 | `decided_at` | TIMESTAMP, optional |  | Decision time |
 | `comment` | VARCHAR, optional |  | Comment |
