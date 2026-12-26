@@ -225,7 +225,7 @@ class ProcessTest {
     void substituteAcceptsOrDeclines() {
         var pi = start("substitution", Map.of("delegationId", "SB-1", "delegateId", "karen"));
         complete("name_substitute", Map.of());
-        assertEquals("karen", taskService.createTaskQuery().taskDefinitionKey("accept_substitute").singleResult().getAssignee());
+        assertEquals("karen", engine.getTaskService().createTaskQuery().taskDefinitionKey("accept_substitute").singleResult().getAssignee());
         complete("accept_substitute", Map.of("accepted", true));
         assertEquals(List.of("activate"), run(Map.of()));
         assertEnded(pi, "end_active");
