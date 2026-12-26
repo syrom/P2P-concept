@@ -144,7 +144,7 @@ KEYS = dict(txn="txn_id", requisition="pr_id", requisition_line="pr_id", approva
             receipt="receipt_id", receipt_line="receipt_id", contract="contract_id", contract_schedule="contract_id", invoice="invoice_id", invoice_line="invoice_id",
             invoice_tax="invoice_id", invoice_exception="exception_id", posting_line="invoice_id", asset_candidate="asset_id", deferral="invoice_id",
             advance_settlement="final_invoice_id", budget="budget_id", commitment="commitment_id", outbound_message="message_id", event_log="seq", event_text="seq",
-            ledger_anchor="anchor_date", control_alert="alert_id", ai_suggestion="suggestion_id")
+            ledger_anchor="anchor_date", control_alert="alert_id", ai_suggestion="suggestion_id", invoice_reading="reading_id")
 
 
 def expected(src, who):
@@ -176,6 +176,7 @@ def expected(src, who):
     see["ledger_anchor"] = {r["anchor_date"] for r in T["ledger_anchor"] if boss}
     see["control_alert"] = {r["alert_id"] for r in T["control_alert"] if boss}
     see["ai_suggestion"] = {r["suggestion_id"] for r in T["ai_suggestion"] if boss or r["person_id"] == who}
+    see["invoice_reading"] = {r["reading_id"] for r in T["invoice_reading"] if (r["ent_code"] in has("ACCOUNTANT", "SUPERVISOR") if r["ent_code"] else has("ACCOUNTANT", "SUPERVISOR"))}
     see["receipt"] = {r["receipt_id"] for r in T["receipt"] if r["po_id"] in see["purchase_order"]}
     for child, parent, key in [("requisition_line", "requisition", "pr_id"), ("approval_step", "requisition", "pr_id"), ("po_line", "purchase_order", "po_id"), ("receipt_line", "receipt", "receipt_id"),
                                ("contract_schedule", "contract", "contract_id"), ("event_text", "event_log", "seq"), ("commitment", "budget", "budget_id"), ("advance_settlement", "invoice", "final_invoice_id"),
@@ -306,6 +307,43 @@ def test_writing_follows_the_same_borders(demo):
         assert me.changed("UPDATE invoice_exception SET detail = 'x' WHERE invoice_id IN (SELECT invoice_id FROM invoice WHERE ent_code = 'FR01')") == 0
         inv = src.val("SELECT invoice_id FROM invoice WHERE ent_code = 'FR01' LIMIT 1")
         assert me.changed("INSERT INTO invoice_exception VALUES ('E-X', %s, 'AMOUNT', 'x', 'ACCOUNTANT', 'OPEN', NULL, NULL)", inv) is None
+
+
+def test_pages_of_invoices_without_data(demo):
+    pg, src = demo
+    r = src.one("SELECT * FROM invoice_reading WHERE status = 'CONFIRMED' AND ent_code = 'US01'")
+    free = """INSERT INTO invoice_reading (reading_id, source_file, source_sha256, channel, method, proposal, second_person, status, received_at) VALUES ('RD-X', 'x', 'x', 'EMAIL', 'NONE', '{}', false, 'OPEN', now())"""
+    with pg.transaction(force_rollback=True):
+        pg.execute(free)
+        for who, sees in dict(claire=True, nadia=True, camille=False, marc=False).items():
+            with As(pg, who) as me:
+                assert ("RD-X" in me.keys("invoice_reading")) is sees, who
+        with As(pg, "claire") as me:
+            assert me.changed("UPDATE invoice_reading SET status = 'RETURNED' WHERE reading_id = 'RD-X'") == 1
+        with As(pg, "nadia") as me:
+            assert me.changed("UPDATE invoice_reading SET status = 'RETURNED' WHERE reading_id = 'RD-X'") == 0
+        with pytest.raises(psycopg.errors.UniqueViolation), pg.transaction():
+            pg.execute(free.replace("RD-X", "RD-Y"))
+    for sql in ("UPDATE invoice_reading SET confirmed = '{}' WHERE reading_id = %s", "UPDATE invoice_reading SET source_file = 'x' WHERE reading_id = %s", "UPDATE invoice_reading SET second_person = NOT second_person WHERE reading_id = %s",
+                "DELETE FROM invoice_reading WHERE reading_id = %s"):
+        with pytest.raises(psycopg.errors.InsufficientPrivilege, match="is closed"), pg.transaction():
+            pg.execute(sql, (r["reading_id"],))
+
+
+def test_who_typed_an_amount_does_not_release(demo):
+    pg, src = demo
+    r = src.one("SELECT r.*, i.txn_id AS t FROM invoice_reading r JOIN invoice i USING (invoice_id) WHERE r.status = 'CONFIRMED' LIMIT 1")
+    copy = """INSERT INTO invoice (invoice_id,txn_id,doc_type,supplier_invoice_no,ent_code,supplier_id,issue_date,due_date,currency,net_amount,tax_charged,gross_amount,advance_deducted,payable_amount,payment_type,intake_channel,
+              status,received_at,source_format,source_profile,source_file,source_sha256) SELECT 'INV-X',txn_id,doc_type,'NEW-1',ent_code,supplier_id,issue_date,due_date,currency,net_amount,tax_charged,gross_amount,advance_deducted,
+              payable_amount,payment_type,intake_channel,'READY',received_at,source_format,source_profile,source_file,'typed' FROM invoice WHERE invoice_id = %s"""
+    with pg.transaction(force_rollback=True):
+        pg.execute(copy, (r["invoice_id"],))
+        pg.execute("""INSERT INTO invoice_reading (reading_id, source_file, source_sha256, channel, method, proposal, confirmed, second_person, status, received_at, checked_by, checked_at)
+                      VALUES ('RD-X', 'x', 'typed', 'EMAIL', 'NONE', '{}', '{}', true, 'CONFIRMED', now(), 'ryan', now())""")
+        for who in ("ryan", "SYSTEM"):
+            with pytest.raises(psycopg.errors.RaiseException, match="another accountant"), pg.transaction():
+                pg.execute("UPDATE invoice SET posted_by = %s WHERE invoice_id = 'INV-X'", (who,))
+        pg.execute("UPDATE invoice SET posted_by = 'yves' WHERE invoice_id = 'INV-X'")
 
 
 def test_every_table_is_covered(demo):

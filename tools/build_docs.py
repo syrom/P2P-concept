@@ -67,6 +67,11 @@ STEPS = {
         "await_invoice": ("Takes the invoice of this instalment.", "One instalment at a time. An early invoice brings the due date forward, a second one waits."),
         "invoice": ("Processes the instalment invoice.", "Compared with the plan, the agreed range or the index formula, and with the approved maximum. No separate order or receipt."),
     },
+    "paper_intake": {
+        "recognise": ("Reads the words of the page, from the PDF text or with Tesseract, and proposes the invoice fields with a confidence.", "Works inside our own system, no page leaves it. Fields that are not found stay empty. The same file is taken only once."),
+        "check_reading": ("Compares each field with the picture of the page, corrects it, and confirms or returns the page.", "No invoice exists without this step. Whoever types the supplier, the bank account, the currency or an amount by hand cannot release the invoice. The log keeps every corrected header field."),
+        "send_back": ("Tells the supplier what is missing.", "Without a known order the accountant informs the sender by hand."),
+    },
     "substitution": {
         "name_substitute": ("Names a substitute for approvals or for receipts, with first and last day.", "Only the absent person or their direct manager. At most 60 days at a time. The rules are listed under Substitutes."),
         "accept_substitute": ("Accepts or declines.", "Nobody becomes a substitute without agreeing. The rules are checked again."),
@@ -90,8 +95,8 @@ COVERAGE = [
     ("One-off purchase with a single order", "S01 S02 S13"), ("Framework contract with catalogue", "S03 S04 S10 S20 S26"), ("Long-term contract: rent, insurance, leasing", "S05 S06 S07"), ("Long-term contract by use: electricity, telephone", "S29 S30"), ("Long-term contract with an index clause", "S31"), ("Higher maximum for a running contract", "S32"),
     ("Service", "S02 S11 S12 S24"), ("Goods for immediate use, direct P&L", "S01 S04 S13 S21"), ("Asset, capitalised and depreciated", "S03 S09 S15 S26"),
     ("Standard invoice through the pay cycle", "S01 S02"), ("Recurring invoice", "S05"), ("Direct debit", "S07"), ("Credit card", "S08"), ("Advance, one-off", "S09"),
-    ("Advance for staggered service delivery", "S06"), ("Supplier credit note", "S10"), ("EU VAT, domestic", "S01 S09"), ("EU VAT, reverse charge", "S02 S24"), ("Import VAT", "S23"),
-    ("Several VAT treatments on one invoice", "S04"), ("Canadian GST and QST", "S12"), ("US sales tax and use tax", "S08 S20"), ("Rest of the world", "S14"),
+    ("Advance for staggered service delivery", "S06"), ("Supplier credit note", "S10"), ("PDF, scan or photo without embedded data", "S33 S34 S35"), ("EU VAT, domestic", "S01 S09"), ("EU VAT, reverse charge", "S02 S24"), ("Import VAT", "S23"),
+    ("Several VAT treatments on one invoice", "S04"), ("Canadian GST and QST", "S12 S33 S35"), ("US sales tax and use tax", "S08 S20 S34"), ("Rest of the world", "S14"),
     ("DPTMT_CODE approval along the hierarchy", "S01 S02 S03"), ("Approval levels 1, 2 and 3 by amount", "S01 S05 S26"), ("PROJ_CODE approval chosen per requisition, across ENTs", "S11"), ("PROJ_CODE mandatory for one ENT", "S12"),
     ("Local account chosen below one group account", "S01 S08 S17"), ("Budget and commitment check", "S14 S19 S22"), ("Sourcing event", "S15"), ("Segregation of duties", "S18"),
     ("Substitute for approvals, with a second person for the next level", "S20 S27"), ("Substitute for receipts", "S28"), ("Fraud and error checks", "S16 S17 S25"), ("Partial delivery and accrual", "S21"),
@@ -194,7 +199,7 @@ def tests():
 
 def expected(x):
     names = dict(approvers="approvers", levels="approval levels", tax_codes="tax codes", gross="gross", tax="tax", assets="assets", payable_total="payable in total", exceptions="exceptions", refused="refused invoices", blocked="blocked attempts",
-                 accounts="group accounts", deferrals="months of prepaid release", self_assessed="self-assessed tax", posted_by="posted by", received_by="receipt confirmed by", invoices="invoices")
+                 accounts="group accounts", deferrals="months of prepaid release", self_assessed="self-assessed tax", posted_by="posted by", received_by="receipt confirmed by", invoices="invoices", formats="format", checked="pages")
     return x["status"] + "".join(f"; {names[k]}: {', '.join(map(str, v)) if isinstance(v, list) else f'{v:,.2f}' if isinstance(v, float) or k in ('gross', 'payable_total') else v}" for k, v in x.items() if k != "status")
 
 

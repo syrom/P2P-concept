@@ -190,6 +190,18 @@ Executable file: [`long_term_contract.bpmn`](../processes/long_term_contract.bpm
 | Receive instalment invoice | P2P system | External | Takes the invoice of this instalment. | One instalment at a time. An early invoice brings the due date forward, a second one waits. |
 | Process invoice | P2P system | Sub-process | Processes the instalment invoice. | Compared with the plan, the agreed range or the index formula, and with the approved maximum. No separate order or receipt. |
 
+## Invoice without embedded data
+
+![Invoice without embedded data](diagrams/process-paper-intake.svg)
+
+Executable file: [`paper_intake.bpmn`](../processes/paper_intake.bpmn)
+
+| Step | Who | Type | What happens | Control or rule |
+| --- | --- | --- | --- | --- |
+| Read page and propose data | P2P system | Automatic | Reads the words of the page, from the PDF text or with Tesseract, and proposes the invoice fields with a confidence. | Works inside our own system, no page leaves it. Fields that are not found stay empty. The same file is taken only once. |
+| Compare data with the page | AP accountant | Person | Compares each field with the picture of the page, corrects it, and confirms or returns the page. | No invoice exists without this step. Whoever types the supplier, the bank account, the currency or an amount by hand cannot release the invoice. The log keeps every corrected header field. |
+| Send back to supplier | P2P system | Automatic | Tells the supplier what is missing. | Without a known order the accountant informs the sender by hand. |
+
 ## Naming a substitute
 
 ![Naming a substitute](diagrams/process-substitution.svg)
@@ -242,6 +254,7 @@ Executable file: [`finding_review.bpmn`](../processes/finding_review.bpmn)
 | Name a substitute for receipts | For themselves | For themselves and direct staff | For themselves | For themselves | For themselves |
 | Decide on price and quantity differences | No | No | Yes | No | No |
 | Decide on tax, bank account, duplicate, missing order | No | No | No | Yes | No |
+| Compare an invoice page with the proposed values, confirm or return it | No | No | No | Yes, never for purchases they requested or approved | No |
 | Change the local account, release to PSFT | No | No | No | Yes, never for purchases they requested or approved | No |
 | Run controls, review findings, verify the log | No | No | No | No | Yes |
 | Read | Own purchases | Purchases to approve | Assigned ENTs | Assigned ENTs | All ENTs |
@@ -262,6 +275,8 @@ In the prototype every role can read everything, so that testers can follow a pu
 | No receipt, no payment | Prevents | Quantity match | S21 |
 | Price tolerance, 2 % and EUR 50 per line | Prevents | Price match | S13 |
 | Contract invoices never exceed the approved maximum | Prevents | Invoice check and again when accepting | Automated test |
+| Whoever typed the supplier, bank account, currency or an amount from a page cannot release that invoice | Prevents | Application and database trigger | Automated test |
+| A confirmed page and its values never change | Prevents | Database trigger | Automated test |
 | Purchasers cannot record the index values of their contracts | Prevents | Application and row rule in the database | Automated test |
 | Duplicate invoice | Prevents | Application and unique database index | S17 |
 | Bank account differs from the PSFT master | Prevents | Invoice check | S16 |

@@ -247,6 +247,19 @@ class ProcessTest {
     }
 
     @Test
+    void pageIsConfirmedOrReturned() {
+        var pi = start("paper_intake", Map.of("readingId", "RD-1"));
+        assertEquals(List.of("recognise"), run(Map.of()));
+        complete("check_reading", Map.of("confirmed", true));
+        assertEnded(pi, "end_passed");
+        var back = start("paper_intake", Map.of("readingId", "RD-2"));
+        run(Map.of());
+        complete("check_reading", Map.of("confirmed", false));
+        assertEquals(List.of("send_back"), run(Map.of()));
+        assertEnded(back, "end_returned");
+    }
+
+    @Test
     void findingIsReviewed() {
         var pi = start("finding_review", Map.of());
         complete("review_alert", Map.of("confirmed", true));

@@ -9,6 +9,8 @@ from . import einvoice, tax
 from .buying import FND, GENESIS, INV, PAY, PAY_NODE, R2O, RCV, RFQ, SUP, Buying, event_hash, jdump, text_hash
 from .contracts import D0, LTC, number
 from .errors import Denied, Invalid
+from .pagewriter import page, scan
+from .paper import METHOD, PAP, Paper
 from .seed import SENDS
 from .substitutes import SUB
 from .tax import money
@@ -17,14 +19,14 @@ NEVER_ACCEPT = {"DUPLICATE", "BANK_MISMATCH", "NO_APPROVAL"}
 PAY_TEXT = {"pay_standard": "Voucher prepared for the pay cycle", "pay_direct_debit": "Voucher marked as direct debit",
             "pay_card": "Cleared against card account", "pay_advance": "Advance booked for later deduction", "pay_credit": "Credit note offset against payables"}
 STATUS = {"approve": "In approval", "rfq_open": "Sourcing", "rfq_bids": "Sourcing", "rfq_award": "Sourcing", "order": "To order",
-          "receive": "Awaiting receipt", "invoice": "Awaiting invoice", "resolve": "Invoice exception", "post": "Invoice to release", "system": "Being processed"}
+          "receive": "Awaiting receipt", "invoice": "Awaiting invoice", "check": "Invoice to check", "resolve": "Invoice exception", "post": "Invoice to release", "system": "Being processed"}
 
 
 def plain(number):
     return re.sub(r"[^A-Za-z0-9]", "", number or "").upper()
 
 
-class Engine(Buying):
+class Engine(Paper, Buying):
     def caller(self, process, v):
         """The process and step that wait for the end of this process, or None."""
         if process == RFQ:
@@ -36,8 +38,9 @@ class Engine(Buying):
         return None
 
     # ---- supplier side (simulated) -----------------------------------------
-    def supplier_invoice(self, txn, kind="INVOICE", price_factor=1, wrong_iban=False, tax_rate=None, settle=None):
-        """Builds the document a supplier would send, in the format of that supplier, then sends it through the normal intake."""
+    def supplier_invoice(self, txn, kind="INVOICE", price_factor=1, wrong_iban=False, tax_rate=None, settle=None, sends=None, leaves_out=()):
+        """Builds the document a supplier would send, in the format of that supplier, then sends it through the normal intake.
+        sends: PDF or SCAN for an invoice without embedded data. leaves_out: details missing on that page."""
         pr = self.row("requisition", "txn_id", txn)
         po = self.db.one("SELECT * FROM purchase_order WHERE txn_id = ?", txn)
         ent, s = self.row("ent", "ent_code", pr["ent_code"]), self.row("supplier", "supplier_id", pr["supplier_id"])
@@ -93,6 +96,12 @@ class Engine(Buying):
             raise Invalid("Nothing is left to invoice")
         doc.update(lines=lines, net=sum(l["net"] for l in lines), tax=sum(l["tax"] for l in lines))
         card = po and po["payment_type"] == "CARD"
+        if sends in ("PDF", "SCAN") and not card:
+            doc.update(terms=(po or s)["payment_terms_days"], country=s["country"], state=s["state_province"], lines=[dict(l, po_line_no=None) for l in lines])
+            raw = page(doc, leaves_out)
+            truth = {k: doc.get(k) for k in ("doc_type", "number", "issue_date", "currency", "ent_code", "order_ref", "contract_ref", "corrects", "net", "tax")}
+            truth.update(supplier_id=s["supplier_id"], iban=next(iter(doc["ibans"]), None), gross=doc["net"] + doc["tax"], lines=[{k: l[k] for k in ("description", "qty", "unit_price", "net", "rate", "po_line_no")} for l in lines])
+            return self.receive_page(scan(raw, doc["number"]) if sends == "SCAN" else raw, "EMAIL", txn, truth)
         channel = "CARD_FEED" if card else {"FR": "APPROVED_PLATFORM", "DE": "PEPPOL", "ES": "PEPPOL"}.get(ent["country"], "EMAIL")
         return self.intake(einvoice.write(doc, "UBL" if card else SENDS.get(s["supplier_id"], "UBL")), channel, txn)
 
@@ -102,17 +111,17 @@ class Engine(Buying):
         if not first:
             raise Invalid("There is no posted invoice to repeat")
         self.tick(days=1)
-        doc = einvoice.read(first["source_file"])
-        return self.intake(einvoice.write(dict(doc, number=doc["number"].replace("-", " ")), doc["format"]), first["intake_channel"], txn)
+        doc = self.document(first)
+        return self.intake(einvoice.write(dict(doc, number=doc["number"].replace("-", " ")), doc["format"] if doc["format"] in einvoice.FORMATS else "UBL"), first["intake_channel"], txn)
 
     def open_advances(self, txn):
         return self.db.q("""SELECT * FROM invoice i WHERE txn_id = ? AND doc_type = 'ADVANCE' AND status = 'POSTED'
                             AND NOT EXISTS (SELECT 1 FROM advance_settlement a WHERE a.advance_invoice_id = i.invoice_id)""", txn)
 
     # ---- intake and matching -----------------------------------------------
-    def intake(self, raw, channel="EMAIL", txn=None):
-        """Takes in the original bytes of an e-invoice: UBL, CII or a PDF with embedded XML."""
-        d = einvoice.read(raw)
+    def intake(self, raw, channel="EMAIL", txn=None, d=None):
+        """Takes in the original bytes of an e-invoice: UBL, CII or a PDF with embedded XML. d: values of a page, confirmed by an accountant."""
+        d = d or einvoice.read(raw)
         s = self.db.one("SELECT * FROM supplier WHERE tax_id = ?", d["supplier_tax_id"])
         if not s:
             raise Invalid(f"Supplier {d['supplier_name']} ({d['supplier_tax_id']}) is not in the PSFT supplier master")
@@ -149,7 +158,7 @@ class Engine(Buying):
                     issue_date=d["issue_date"], due_date=due, currency=d["currency"], net_amount=sign * d["net"], tax_charged=sign * d["tax"],
                     gross_amount=gross, advance_deducted=-sum((l["net"] for l in d["lines"] if self.deducts(d, l, po)), D0), payable_amount=gross, iban=next((x for x in d["ibans"] if plain(x) == plain(s["iban"])), next(iter(d["ibans"]), None)),
                     payment_type=ptype, intake_channel=channel, status="RECEIVED", posted_by=None, received_at=self.now, source_format=d["format"],
-                    source_profile=d["profile"], source_file=raw, source_sha256=hashlib.sha256(raw).hexdigest())
+                    source_profile=d["profile"] or METHOD[self.db.val("SELECT method FROM invoice_reading WHERE source_sha256 = ? AND status = 'CONFIRMED'", hashlib.sha256(raw).hexdigest())], source_file=raw, source_sha256=hashlib.sha256(raw).hexdigest())
         if inst:
             self.sys("Instalment due", txn, k["contract_id"], LTC, "wait_due", instalment=inst["seq"], due=inst["due_date"])
             self.flow.signal(LTC, "await_invoice", txnId=txn, invoiceId=inv)
@@ -170,7 +179,7 @@ class Engine(Buying):
     def step_read_invoice(self, v):
         """Turns the original document into invoice lines with category and accounts."""
         i = self.row("invoice", "invoice_id", v["invoiceId"])
-        inv, d, doc_type = i["invoice_id"], einvoice.read(i["source_file"]), i["doc_type"]
+        inv, d, doc_type = i["invoice_id"], self.document(i), i["doc_type"]
         po = self.db.one("SELECT * FROM purchase_order WHERE po_id = ?", i["po_id"])
         k = self.db.one("SELECT * FROM contract WHERE contract_id = ?", i["contract_id"])
         sign = -1 if doc_type == "CREDIT_NOTE" else 1
@@ -242,17 +251,17 @@ class Engine(Buying):
         if i["po_id"]:
             found += [f for l in lines for f in self.match_line(i, l)] if i["doc_type"] != "ADVANCE" else []
         elif i["contract_id"]:
-            found += self.match_contract(i, einvoice.read(i["source_file"]))
+            found += self.match_contract(i, self.document(i))
         else:
             found.append(("NO_APPROVAL", "No order or contract covers this invoice.", "ACCOUNTANT"))
             self.alert("Invoice without order", "MEDIUM", txn, f"{inv} from {s['name']} has no order")
-        d = einvoice.read(i["source_file"])
+        d = self.document(i)
         if d["due"] != d["gross"]:
             found.append(("AMOUNT", f"The invoice asks for {d['due']:.2f} of {d['gross']:.2f}. This system pays the full amount. Refuse it if a part is already paid.", "ACCOUNTANT"))
         self.add_exceptions(inv, found)
         open_ = self.open_exceptions(inv)
         self.sys("Matched with contract" if i["contract_id"] else "Matched with order and receipt", txn, inv, INV, "match", exceptions=[x["kind"] for x in open_])
-        auto = not open_ and self.eur(abs(i["gross_amount"]), i["currency"]) <= self.policy("AUTO_POST_EUR")
+        auto = not open_ and not self.typed_by(inv) and self.eur(abs(i["gross_amount"]), i["currency"]) <= self.policy("AUTO_POST_EUR")
         self.db.upd("invoice", dict(invoice_id=inv), status="EXCEPTION" if open_ else "RELEASED" if auto else "READY", posted_by="SYSTEM" if auto else None)
         return dict(exceptions=bool(open_), exceptionOwner=open_[0]["owner_role"] if open_ else None, autoPost=auto, paymentType=self.pay_kind(i))
 
@@ -314,7 +323,7 @@ class Engine(Buying):
             self.db.con.execute("UPDATE invoice_exception SET status = 'REFUSED' WHERE invoice_id = ? AND status = 'OPEN'", [inv])
             self.db.upd("invoice", dict(invoice_id=inv), status="REFUSED")
             return self.flow.complete(INV, node, txnId=txn, invoiceId=inv, accepted=False)
-        same = i["contract_id"] and "AMOUNT" not in {x[0] for x in self.match_contract(i, einvoice.read(i["source_file"]))}  # index recorded or contract changed meanwhile
+        same = i["contract_id"] and "AMOUNT" not in {x[0] for x in self.match_contract(i, self.document(i))}  # index recorded or contract changed meanwhile
         if kinds & {"PRICE", "AMOUNT"} and role == "PURCHASER" and not same:
             self.alert("Price difference accepted", "LOW", txn, f"{inv}: {reason}")
         rest = [e for e in open_ if e["owner_role"] != role]
@@ -360,6 +369,8 @@ class Engine(Buying):
             raise Invalid("The invoice is not ready for posting")
         self.need_role(actor, "ACCOUNTANT", i["ent_code"])
         self.not_involved(i["txn_id"], actor)
+        if self.typed_by(inv) == actor:
+            raise Denied("You typed the supplier, the bank account or an amount of this invoice by hand. Another accountant has to release it")
         self.log(actor, "ACCOUNTANT", "Reviewed and released", i["txn_id"], inv, INV, "review")
         self.db.upd("invoice", dict(invoice_id=inv), status="RELEASED", posted_by=actor)
         self.flow.complete(INV, "review", txnId=i["txn_id"], invoiceId=inv, paymentType=self.pay_kind(i))
@@ -508,6 +519,8 @@ class Engine(Buying):
         if inv:
             owner = self.db.val("SELECT owner_role FROM invoice_exception WHERE invoice_id = ? AND status = 'OPEN' ORDER BY exception_id LIMIT 1", inv["invoice_id"])
             return a("resolve", owner, "Decide on invoice exception", INV, "resolve_ap" if owner == "ACCOUNTANT" else "resolve_buyer", doc=inv["invoice_id"])
+        if r := self.db.one("SELECT reading_id, status FROM invoice_reading WHERE txn_id = ? AND status IN ('RECEIVED', 'OPEN') ORDER BY reading_id LIMIT 1", txn):
+            return a("check", "ACCOUNTANT", "Compare with the page", PAP, "check_reading", doc=r["reading_id"]) if r["status"] == "OPEN" else system(PAP, "recognise", r["reading_id"])
         if not pr or pr["status"] in ("REJECTED", "BUDGET_BLOCKED"):
             return None
         pid, long_term = pr["pr_id"], pr["channel"] == "LONG_TERM"
@@ -564,6 +577,8 @@ class Engine(Buying):
         bad |= {r["p"] for r in self.db.q("SELECT received_by AS p FROM receipt JOIN purchase_order USING (po_id) WHERE txn_id = ?", txn)}
         if nxt["role"] == "ACCOUNTANT":
             bad |= {r["p"] for r in self.db.q("SELECT acting_id AS p FROM approval_step JOIN requisition USING (pr_id) WHERE txn_id = ?", txn)}
+        if nxt["action"] == "post":
+            bad.add(self.typed_by(nxt["doc"]))
         return [r["person_id"] for r in self.db.q("SELECT person_id FROM role_assignment WHERE role = ? AND ent_code = ? ORDER BY person_id", nxt["role"], ent) if r["person_id"] not in bad]
 
     def perform(self, txn, actor, action, p):
@@ -596,7 +611,8 @@ class Engine(Buying):
             "rfq_award": lambda: self.rfq_award(actor, txn, p.get("supplier_id"), p.get("reason")),
             "order": lambda: self.place_order(actor, txn),
             "receive": lambda: self.receive(actor, txn, p.get("qtys"), p.get("share"), p.get("note")),
-            "invoice": lambda: self.supplier_invoice(txn, nxt.get("kind", "INVOICE"), p.get("price_factor", 1), bool(p.get("wrong_iban")), p.get("tax_rate")),
+            "invoice": lambda: self.supplier_invoice(txn, nxt.get("kind", "INVOICE"), p.get("price_factor", 1), bool(p.get("wrong_iban")), p.get("tax_rate"), sends=p.get("sends"), leaves_out=p.get("leaves_out") or ()),
+            "check": lambda: self.check_page(actor, nxt["doc"], p),
             "resolve": lambda: self.resolve(actor, nxt["doc"], bool(p.get("accept")), p.get("reason", ""), p.get("rule_id")),
             "post": lambda: self.post(actor, nxt["doc"]),
         }
@@ -731,6 +747,7 @@ class Engine(Buying):
         for r in q("SELECT invoice_id, status FROM invoice WHERE status IN ('READY', 'EXCEPTION')"):
             node = "review" if r["status"] == "READY" else "resolve_ap" if self.open_exceptions(r["invoice_id"])[0]["owner_role"] == "ACCOUNTANT" else "resolve_buyer"
             out.add((INV, node, r["invoice_id"]))
+        out |= {(PAP, "check_reading", r["reading_id"]) for r in q("SELECT reading_id FROM invoice_reading WHERE status = 'OPEN'")}
         out |= {(SUB, "accept_substitute", r["delegation_id"]) for r in q("SELECT delegation_id FROM delegation WHERE status = 'PROPOSED'")}
         return out | {(FND, "review_alert", r["alert_id"]) for r in q("SELECT alert_id FROM control_alert WHERE status = 'OPEN'")}
 
@@ -740,7 +757,7 @@ class Engine(Buying):
             return
         (seq, there), here = self.flow.waiting, self.open_steps()
         moved = {r["k"] for r in self.db.q("SELECT txn_id AS k FROM event_log WHERE seq > ? UNION SELECT business_key FROM process_command WHERE status = 'QUEUED'", seq)}
-        moved |= {r["doc_id"] for r in self.db.q("SELECT doc_id FROM event_log WHERE seq > ? AND process_id = ?", seq, SUB)}
+        moved |= {r["doc_id"] for r in self.db.q("SELECT doc_id FROM event_log WHERE seq > ? AND process_id IN (?, ?)", seq, SUB, PAP)}
         moved |= {r["alert_id"] for r in self.db.q("SELECT alert_id FROM control_alert a WHERE txn_id IN (SELECT txn_id FROM event_log WHERE seq > ?)", seq)}
         for place in sorted(here ^ there, key=str):
             process, node, key = place

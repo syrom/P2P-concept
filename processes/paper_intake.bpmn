@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:flowable="http://flowable.org/bpmn" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:omgdc="http://www.omg.org/spec/DD/20100524/DC" xmlns:omgdi="http://www.omg.org/spec/DD/20100524/DI" targetNamespace="https://comp.example/p2p">
+<collaboration id="collab_paper_intake"><participant id="pool_paper_intake" name="Invoice without embedded data" processRef="paper_intake"/></collaboration>
+<process id="paper_intake" name="Invoice without embedded data" isExecutable="true">
+<laneSet>
+<lane id="lane_paper_intake_0" name="Supplier"><flowNodeRef>start_page</flowNodeRef><flowNodeRef>end_returned</flowNodeRef></lane>
+<lane id="lane_paper_intake_1" name="AP accountant"><flowNodeRef>check_reading</flowNodeRef><flowNodeRef>gw_page</flowNodeRef><flowNodeRef>end_passed</flowNodeRef></lane>
+<lane id="lane_paper_intake_2" name="P2P system"><flowNodeRef>recognise</flowNodeRef><flowNodeRef>send_back</flowNodeRef></lane>
+</laneSet>
+<startEvent id="start_page" name="PDF or scan arrives"/>
+<serviceTask id="recognise" name="Read page and propose data" flowable:type="external-worker" flowable:topic="paper_intake.recognise"/>
+<userTask id="check_reading" name="Compare data with the page" flowable:candidateGroups="ACCOUNTANT"/>
+<exclusiveGateway id="gw_page" name="Page complete?"/>
+<endEvent id="end_passed" name="Passed on as invoice"/>
+<serviceTask id="send_back" name="Send back to supplier" flowable:type="external-worker" flowable:topic="paper_intake.send_back"/>
+<endEvent id="end_returned" name="Returned"/>
+<sequenceFlow id="f_paper_intake_0" sourceRef="start_page" targetRef="recognise"></sequenceFlow>
+<sequenceFlow id="f_paper_intake_1" sourceRef="recognise" targetRef="check_reading"></sequenceFlow>
+<sequenceFlow id="f_paper_intake_2" sourceRef="check_reading" targetRef="gw_page"></sequenceFlow>
+<sequenceFlow id="f_paper_intake_3" sourceRef="gw_page" targetRef="end_passed" name="Yes"><conditionExpression xsi:type="tFormalExpression">${confirmed == true}</conditionExpression></sequenceFlow>
+<sequenceFlow id="f_paper_intake_4" sourceRef="gw_page" targetRef="send_back" name="No"><conditionExpression xsi:type="tFormalExpression">${confirmed == false}</conditionExpression></sequenceFlow>
+<sequenceFlow id="f_paper_intake_5" sourceRef="send_back" targetRef="end_returned"></sequenceFlow>
+</process>
+<bpmndi:BPMNDiagram id="dia_paper_intake"><bpmndi:BPMNPlane id="plane_paper_intake" bpmnElement="collab_paper_intake">
+<bpmndi:BPMNShape id="s_pool_paper_intake" bpmnElement="pool_paper_intake" isHorizontal="true"><omgdc:Bounds x="72" y="48" width="1078" height="348"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_lane_paper_intake_0" bpmnElement="lane_paper_intake_0" isHorizontal="true"><omgdc:Bounds x="102" y="48" width="1048" height="116"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_lane_paper_intake_1" bpmnElement="lane_paper_intake_1" isHorizontal="true"><omgdc:Bounds x="102" y="164" width="1048" height="116"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_lane_paper_intake_2" bpmnElement="lane_paper_intake_2" isHorizontal="true"><omgdc:Bounds x="102" y="280" width="1048" height="116"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_start_page" bpmnElement="start_page"><omgdc:Bounds x="208.0" y="88.0" width="36" height="36"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_recognise" bpmnElement="recognise"><omgdc:Bounds x="329.0" y="307.0" width="130" height="62"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_check_reading" bpmnElement="check_reading"><omgdc:Bounds x="497.0" y="191.0" width="130" height="62"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_gw_page" bpmnElement="gw_page"><omgdc:Bounds x="708.0" y="200.0" width="44" height="44"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_end_passed" bpmnElement="end_passed"><omgdc:Bounds x="880.0" y="204.0" width="36" height="36"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_send_back" bpmnElement="send_back"><omgdc:Bounds x="833.0" y="307.0" width="130" height="62"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_end_returned" bpmnElement="end_returned"><omgdc:Bounds x="1048.0" y="88.0" width="36" height="36"/></bpmndi:BPMNShape>
+<bpmndi:BPMNEdge id="e_paper_intake_0" bpmnElement="f_paper_intake_0"><omgdi:waypoint x="226.0" y="124.0"/><omgdi:waypoint x="226.0" y="338.0"/><omgdi:waypoint x="329.0" y="338.0"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="e_paper_intake_1" bpmnElement="f_paper_intake_1"><omgdi:waypoint x="459.0" y="338.0"/><omgdi:waypoint x="562.0" y="338.0"/><omgdi:waypoint x="562.0" y="253.0"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="e_paper_intake_2" bpmnElement="f_paper_intake_2"><omgdi:waypoint x="627.0" y="222.0"/><omgdi:waypoint x="708.0" y="222.0"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="e_paper_intake_3" bpmnElement="f_paper_intake_3"><omgdi:waypoint x="752.0" y="222.0"/><omgdi:waypoint x="880.0" y="222.0"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="e_paper_intake_4" bpmnElement="f_paper_intake_4"><omgdi:waypoint x="730.0" y="244.0"/><omgdi:waypoint x="730.0" y="338.0"/><omgdi:waypoint x="833.0" y="338.0"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="e_paper_intake_5" bpmnElement="f_paper_intake_5"><omgdi:waypoint x="963.0" y="338.0"/><omgdi:waypoint x="1066.0" y="338.0"/><omgdi:waypoint x="1066.0" y="124.0"/></bpmndi:BPMNEdge>
+</bpmndi:BPMNPlane></bpmndi:BPMNDiagram></definitions>

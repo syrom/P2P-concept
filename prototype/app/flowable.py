@@ -21,7 +21,7 @@ from .flow import KEYS, BuiltIn
 log = logging.getLogger("p2p.flowable")
 WORKER, RECEIVE, TIMERS = "p2p-service", ("submit_bid", "deliver", "await_invoice"), "wait_due"
 LOST_AFTER, SETTLE_LIMIT, JOB_LOCK, CATCH_UP = 60, 10, 60, 1  # seconds
-IN_MOTION = """SELECT txn_id FROM requisition WHERE status IN ('SUBMITTED', 'AWARDED', 'ORDERING') UNION SELECT txn_id FROM invoice WHERE status IN ('RECEIVED', 'RELEASED')
+IN_MOTION = """SELECT txn_id FROM requisition WHERE status IN ('SUBMITTED', 'AWARDED', 'ORDERING') UNION SELECT txn_id FROM invoice WHERE status IN ('RECEIVED', 'RELEASED') UNION SELECT reading_id FROM invoice_reading WHERE status = 'RECEIVED'
                UNION SELECT txn_id FROM requisition JOIN rfq USING (pr_id) WHERE rfq.status = 'PREPARED'
                UNION SELECT delegation_id FROM delegation WHERE status = 'ACCEPTED'"""
 
@@ -72,7 +72,7 @@ class Flowable(BuiltIn):
     # ---- called by the business rules, inside their transaction ---------------
     def queue(self, action, process, node, v, assignee=None):
         db = self.e.db
-        db.ins("process_command", seq=(db.val("SELECT MAX(seq) FROM process_command") or 0) + 1, business_key=v.get("txnId") or v.get("alertId") or v.get("delegationId") or process, action=action,
+        db.ins("process_command", seq=(db.val("SELECT MAX(seq) FROM process_command") or 0) + 1, business_key=v.get("txnId") or v.get("alertId") or v.get("delegationId") or v.get("readingId") or process, action=action,
                process_id=process, node_id=node, assignee_id=assignee, variables=json.dumps(v), target_id=None, status="QUEUED", created_at=self.e.now)
         self.dirty = True
         self.controls = self.controls or process == "supervision"

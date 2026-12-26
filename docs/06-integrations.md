@@ -111,7 +111,7 @@ The internal format follows the European standard EN 16931. All channels lead in
 | French approved platform | UBL, CII or Factur-X | All three |
 | German suppliers | XRechnung, ZUGFeRD | XRechnung in UBL and CII, ZUGFeRD from version 2 |
 | Peppol | UBL | Yes |
-| Canada, USA, others | PDF or supplier portal | Target: AI reads the PDF, a person confirms ([issue 21](https://github.com/syrom/P2P-concept/issues/21)) |
+| Canada, USA, others | PDF or supplier portal | PDF, scan or photo. The system proposes the values, an accountant confirms them |
 
 ### How a file is read
 
@@ -125,12 +125,33 @@ The internal format follows the European standard EN 16931. All channels lead in
 | --- | --- |
 | Profiles MINIMUM and BASIC WL | They carry no invoice lines. Germany does not accept them as e-invoices ([BMF, 15 October 2025](https://www.bundesfinanzministerium.de/Content/DE/Downloads/BMF_Schreiben/Steuerarten/Umsatzsteuer/Umsatzsteuer-Anwendungserlass/2025-10-15-einfuehrung-obligatorische-e-rechnung.pdf?__blob=publicationFile&v=5)) |
 | ZUGFeRD 1.0 | Older than the European standard |
-| PDF without XML, password, or more than one invoice inside | Not readable or not clear |
+| PDF with a password, or with more than one invoice file inside | Not readable or not clear |
 | Self-billed invoices | The buyer writes them. They are not part of the scope |
 | Files above 5 MB, XML with a DOCTYPE | Protection against attacks |
 
 An invoice that says a part is already paid stops for the accountant, because this system pays the full amount. A discount on the whole invoice becomes an own line. Without a reference to an order line, the purchaser decides.
 
 The prototype checks the sums, not every rule of the standard. In operation, the open-source validator of KoSIT ([GitHub](https://github.com/itplr-kosit/validator)) runs before this step and checks all of them. Generated demo invoices pass it. The PDFs of the demo suppliers carry the data correctly, but are not complete PDF/A-3 files.
+
+### Invoices without embedded data
+
+Canada and the USA have no general duty to send e-invoices, so many invoices arrive as a plain PDF, a scan or a photo. They take one more process, [Invoice without embedded data](04-processes-and-roles.md#invoice-without-embedded-data), before the normal invoice check.
+
+1. The system reads the words. A PDF usually contains its text. For a scan or photo, the system first removes grain and shadows, then Tesseract recognises the text. No page leaves the system.
+2. It proposes number, date, supplier, order, amounts, tax and lines. Each value has a confidence and a place on the page. What was not found stays empty.
+3. An accountant sees the page beside the values, with uncertain ones marked, corrects them and confirms. Or the page goes back to the supplier with a reason. **No invoice exists before this step.**
+4. The confirmed values then pass the same checks as an e-invoice: sums, duplicate, bank account, order, receipt and tax.
+
+| Control | Rule |
+| --- | --- |
+| Typed amounts | If the accountant changes the supplier, bank account, currency, net, tax or total, **another accountant** releases the invoice. It is never released automatically |
+| Same file | Accepted once. Again only after it was returned |
+| Bank account | Compared with the supplier master as always. If the page mentions an account that was not read, a hint appears |
+| Page without a known order | Every accountant sees it, because no ENT is known yet |
+| Evidence | The original file, the proposal and the confirmed values stay unchanged. The log names each corrected field, of a bank account only the last four characters |
+| Canada | A hint appears when the supplier's GST or QST number is missing from CAD 100. From CAD 500 the accountant is asked to check our name, terms and description ([SOR/91-45](https://laws-lois.justice.gc.ca/eng/regulations/SOR-91-45/FullText.html), [Revenu Québec](https://www.revenuquebec.ca/en/businesses/consumption-taxes/gsthst-and-qst/collecting-gst-and-qst/preparing-invoices/)) |
+| Germany and France | A hint asks for an e-invoice when both sides are in the same country |
+
+Limits: 5 MB and 20 pages per file. The choice of Tesseract and the measured results are in the [Framework evaluation](02-framework-evaluation.md#text-recognition).
 
 Oracle offers its own French e-invoicing functions in PeopleSoft ([Oracle blog](https://blogs.oracle.com/peoplesoft/managing-france-e-invoicing-in-peoplesoft)). Decide on one entry point. The recommendation is that the platform delivers to the P2P system, because the check against order and receipt happens here. PSFT then only receives checked vouchers.

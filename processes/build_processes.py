@@ -164,6 +164,19 @@ PROCESSES = {
                ("plan", "gw_change"), ("gw_change", "end_changed", "No, a change", "amendment == true"), ("gw_change", "wait_due", "Yes", "amendment == false"),
                ("wait_due", "await_invoice"), ("await_invoice", "invoice"), ("invoice", "gw_more"),
                ("gw_more", "wait_due", "Yes", "moreInstalments == true"), ("gw_more", "end_contract", "No", "moreInstalments == false")]),
+    "paper_intake": dict(
+        name="Invoice without embedded data", lanes=[EXT, ACC, SYS],
+        nodes={
+            "start_page": ("start", "PDF or scan arrives", EXT, 0),
+            "recognise": ("service", "Read page and propose data", SYS, 1),
+            "check_reading": ("user", "Compare data with the page", ACC, 2),
+            "gw_page": ("gw", "Page complete?", ACC, 3),
+            "end_passed": ("end", "Passed on as invoice", ACC, 4),
+            "send_back": ("service", "Send back to supplier", SYS, 4),
+            "end_returned": ("end", "Returned", EXT, 5),
+        },
+        flows=[("start_page", "recognise"), ("recognise", "check_reading"), ("check_reading", "gw_page"), ("gw_page", "end_passed", "Yes", "confirmed == true"),
+               ("gw_page", "send_back", "No", "confirmed == false"), ("send_back", "end_returned")]),
     "substitution": dict(
         name="Naming a substitute", lanes=[AWAY, STAND, SYS],
         nodes={

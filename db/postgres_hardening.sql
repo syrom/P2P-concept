@@ -87,6 +87,18 @@ BEGIN
 END $$;
 CREATE TRIGGER freeze_closed BEFORE UPDATE OR DELETE ON invoice FOR EACH ROW EXECUTE FUNCTION freeze_closed_invoice();
 
+-- What an accountant confirmed on a page is the content of the invoice. It never changes afterwards, nor does the file.
+CREATE FUNCTION freeze_reading() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF TG_OP = 'DELETE' OR NEW.source_file <> OLD.source_file OR NEW.source_sha256 <> OLD.source_sha256
+     OR OLD.status IN ('CONFIRMED','RETURNED') AND (NEW.confirmed, NEW.proposal, NEW.second_person, NEW.status, NEW.checked_by, NEW.checked_at)
+        IS DISTINCT FROM (OLD.confirmed, OLD.proposal, OLD.second_person, OLD.status, OLD.checked_by, OLD.checked_at) THEN
+    RAISE EXCEPTION 'page % is closed', OLD.reading_id USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER freeze_reading BEFORE UPDATE OR DELETE ON invoice_reading FOR EACH ROW EXECUTE FUNCTION freeze_reading();
+
 -- 3. Debits must equal credits at commit -------------------------------------
 CREATE FUNCTION check_posting_balance() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE v NUMERIC;
@@ -119,9 +131,15 @@ BEGIN
                AND NEW.received_by IN (s.approver_id, s.acting_id)) THEN
       RAISE EXCEPTION 'SoD: an approver cannot confirm the receipt for %', NEW.po_id;
     END IF;
+  ELSIF TG_TABLE_NAME = 'invoice' THEN
+    IF NEW.posted_by IS NOT NULL AND EXISTS (SELECT 1 FROM invoice_reading r WHERE r.source_sha256 = NEW.source_sha256 AND r.status = 'CONFIRMED' AND r.second_person
+                                             AND NEW.posted_by IN (r.checked_by, 'SYSTEM')) THEN
+      RAISE EXCEPTION 'SoD: % needs release by another accountant', NEW.invoice_id;
+    END IF;
   END IF;
   RETURN NEW;
 END $$;
+CREATE TRIGGER sod BEFORE UPDATE ON invoice FOR EACH ROW EXECUTE FUNCTION check_sod();
 CREATE TRIGGER sod BEFORE INSERT OR UPDATE ON approval_step FOR EACH ROW EXECUTE FUNCTION check_sod();
 CREATE TRIGGER sod BEFORE INSERT OR UPDATE ON purchase_order FOR EACH ROW EXECUTE FUNCTION check_sod();
 CREATE TRIGGER sod BEFORE INSERT ON receipt FOR EACH ROW EXECUTE FUNCTION check_sod();
@@ -129,7 +147,7 @@ CREATE TRIGGER sod BEFORE INSERT ON receipt FOR EACH ROW EXECUTE FUNCTION check_
 -- The event log refers to people by their pseudonym, so HRTB can never change it.
 CREATE FUNCTION keep_log_id() RETURNS TRIGGER LANGUAGE plpgsql AS $$
 BEGIN
-  RAISE EXCEPTION 'The pseudonym of % cannot change', OLD.person_id;
+  RAISE EXCEPTION 'The pseudonym of % cannot change', OLD.person_id USING ERRCODE = 'insufficient_privilege';
 END $$;
 CREATE TRIGGER keep_log_id BEFORE UPDATE ON person FOR EACH ROW WHEN (NEW.log_id IS DISTINCT FROM OLD.log_id) EXECUTE FUNCTION keep_log_id();
 
@@ -151,7 +169,7 @@ GRANT SELECT ON ALL TABLES IN SCHEMA public TO p2p_app, p2p_audit;
 GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA public TO p2p_worker;
 -- Persons change documents, their own substitutes and the catalogue. Master data, roles, limits and rules stay read only.
 GRANT INSERT, UPDATE ON txn, requisition, requisition_line, approval_step, rfq, rfq_bid, purchase_order, po_line, contract, contract_schedule,
-                        invoice, invoice_line, invoice_exception, asset_candidate, outbound_message, control_alert, ai_suggestion,
+                        invoice, invoice_reading, invoice_line, invoice_exception, asset_candidate, outbound_message, control_alert, ai_suggestion,
                         delegation, catalogue, catalogue_item, catalogue_change TO p2p_app;
 GRANT INSERT ON commitment, receipt, receipt_line, invoice_tax, advance_settlement, posting_line, deferral, process_command, index_value, event_text TO p2p_app;
 GRANT DELETE ON event_text TO p2p_worker;             -- the trigger allows it only after the period
@@ -228,6 +246,8 @@ BEGIN
     -- Published index values: accountants add them, nobody changes them. Purchasers own the contracts and cannot add any.
     ('index_value', 'true', 'recorded_by = {ME} AND EXISTS (SELECT p2p_ents(''ACCOUNTANT''))', NULL),
     ('invoice', 'ent_code IN {ALL} OR txn_id IN (SELECT p2p_txns(false))', 'ent_code IN {ACT}', NULL),
+    -- A page shows bank accounts and prices. Without a known order every accountant can take it.
+    ('invoice_reading', 'ent_code IN {AP} OR ent_code IS NULL AND EXISTS (SELECT p2p_ents(''ACCOUNTANT'', ''SUPERVISOR''))', 'ent_code IN {ACC} OR ent_code IS NULL AND EXISTS (SELECT p2p_ents(''ACCOUNTANT''))', NULL),
     ('invoice_line', '{INV}', '{INV_ACT}', NULL), ('invoice_tax', '{INV}', '{INV_ACT}', NULL), ('invoice_exception', '{INV}', '{INV_ACT}', NULL),
     ('posting_line', '{INV}', '{INV_ACT}', NULL), ('asset_candidate', '{INV}', '{INV_ACT}', NULL), ('deferral', '{INV}', '{INV_ACT}', NULL),
     ('advance_settlement', 'EXISTS (SELECT 1 FROM invoice x WHERE x.invoice_id = {T}.final_invoice_id)',
@@ -261,6 +281,7 @@ BEGIN
       '{BOSS}>EXISTS (SELECT 1 FROM person x WHERE x.person_id = {T}.delegator_id AND x.manager_id = {ME})',
       '{SUP}>EXISTS (SELECT p2p_ents(''SUPERVISOR''))', '{BUY}>EXISTS (SELECT p2p_ents(''PURCHASER''))',
       '{ALL}>(SELECT p2p_ents(''PURCHASER'', ''ACCOUNTANT'', ''SUPERVISOR''))', '{ACT}>(SELECT p2p_ents(''PURCHASER'', ''ACCOUNTANT''))',
+      '{AP}>(SELECT p2p_ents(''ACCOUNTANT'', ''SUPERVISOR''))', '{ACC}>(SELECT p2p_ents(''ACCOUNTANT''))',
       '{REQ}>(SELECT p2p_ents(''REQUESTER''))', '{OWN}>(SELECT p2p_own())', '{APPR}>(SELECT p2p_to_approve())', '{GET}>(SELECT p2p_receives())', '{ME}>(SELECT p2p_me())', '{LOG}>(SELECT p2p_my_log_id())', '{T}>' || p.t] LOOP
       k := split_part(r, '>', 1);
       v := substr(r, length(k) + 2);
@@ -286,6 +307,8 @@ CREATE INDEX ix_po_status ON purchase_order (ent_code, status);
 CREATE INDEX ix_inv_status ON invoice (ent_code, status, due_date);
 CREATE UNIQUE INDEX ux_inv_duplicate ON invoice (supplier_id, upper(regexp_replace(supplier_invoice_no, '[^A-Za-z0-9]', '', 'g')))
   WHERE status = 'POSTED';  -- a duplicate may be received and refused, never posted twice
+CREATE UNIQUE INDEX ux_reading_file ON invoice_reading (source_sha256) WHERE status <> 'RETURNED';
+CREATE INDEX ix_reading_open ON invoice_reading (ent_code) WHERE status = 'OPEN';
 CREATE INDEX ix_commitment_budget ON commitment (budget_id, kind);
 CREATE INDEX ix_event_txn ON event_log (txn_id, seq);
 CREATE INDEX ix_outbox_open ON outbound_message (created_at) WHERE status = 'QUEUED';

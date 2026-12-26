@@ -30,6 +30,7 @@ def test_scenario(full, code):
         posted_by=ok[0]["posted_by"] if ok else None, refused=sum(i["status"] == "REFUSED" for i in inv),
         assets=len(col("SELECT asset_id AS v FROM asset_candidate WHERE invoice_id IN $I")), deferrals=len(col("SELECT period AS v FROM deferral WHERE invoice_id IN $I")),
         exceptions=col("SELECT DISTINCT kind AS v FROM invoice_exception JOIN invoice USING (invoice_id) WHERE txn_id = ? ORDER BY 1"),
+        formats=col("SELECT DISTINCT source_format AS v FROM invoice WHERE txn_id = ? ORDER BY 1"), checked=col("SELECT status AS v FROM invoice_reading WHERE txn_id = ? ORDER BY reading_id"),
         blocked=len(col("SELECT alert_id AS v FROM control_alert WHERE rule = 'Blocked attempt' AND txn_id = ?")),
     )
     accounts = set(col("SELECT group_acct AS v FROM posting_line WHERE invoice_id IN $I"))

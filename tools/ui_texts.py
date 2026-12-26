@@ -10,12 +10,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 STATIC, APP = ROOT / "prototype" / "static", ROOT / "prototype" / "app"
 FR = STATIC / "fr.json"
+MODULES = ("engine", "buying", "contracts", "substitutes", "paper", "pdfread", "hrtb", "einvoice", "ai", "main", "flow")
 SHOWN = re.compile(r"[A-Z][a-z]")  # interface texts start with a capital letter; class names, keys and SQL do not
 LETTERS = re.compile(r"[A-Za-z]{2,}")
 EDGE = re.compile(r"^[\s,.:;×/]+|[\s,.:;×/]+$")
 MARKUP = re.compile(r"[a-z][A-Z]")  # names in invoice files such as TaxAmount
 NOT_SHOWN = re.compile(r"^(NaN|Bearer|Authorization|Content-Type|Extract a purchase|Invoice data|Extension|To \{\} \{\}|Date \{\}|Net \{\} Tax|Not stated|Peppol BIS|Accounts receivable"
-                       r"|Intra-Community|Export outside|Exempt from tax|Lille|Sevilla|Montréal|Dallas|Singapore|London|Allowance|Charge$|Refusée|Flowable$|Entry \{\}, |English$|Français$|\{\} x \{\} \{\})")
+                       r"|Intra-Community|Export outside|Exempt from tax|Lille|Sevilla|Montréal|Dallas|Singapore|London|Allowance|Charge$|Refusée|Flowable$|Word$|Entry \{\}, |English$|Français$|\{\} x \{\} \{\})")
 
 
 def clean(text):
@@ -110,7 +111,7 @@ def texts():
     for f in sorted(STATIC.glob("*.js")):
         for t in javascript(f.read_text(encoding="utf-8")):
             found.setdefault(clean(t), f.name)
-    for name in ("engine", "buying", "contracts", "substitutes", "einvoice", "ai", "main", "flow"):
+    for name in MODULES:
         for t in python(APP / f"{name}.py"):
             found.setdefault(clean(t), name + ".py")
     sys.path[:0] = [str(ROOT / "processes"), str(ROOT / "prototype")]

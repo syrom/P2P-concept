@@ -13,6 +13,7 @@
 | Name a substitute for receipts | For themselves | For themselves and direct staff | For themselves | For themselves | For themselves |
 | Decide on price and quantity differences | No | No | Yes | No | No |
 | Decide on tax, bank account, duplicate, missing order | No | No | No | Yes | No |
+| Compare an invoice page with the proposed values, confirm or return it | No | No | No | Yes, never for purchases they requested or approved | No |
 | Change the local account, release to PSFT | No | No | No | Yes, never for purchases they requested or approved | No |
 | Run controls, review findings, verify the log | No | No | No | No | Yes |
 | Read | Own purchases | Purchases to approve | Assigned ENTs | Assigned ENTs | All ENTs |
@@ -33,6 +34,8 @@ In the prototype every role can read everything, so that testers can follow a pu
 | No receipt, no payment | Prevents | Quantity match | S21 |
 | Price tolerance, 2 % and EUR 50 per line | Prevents | Price match | S13 |
 | Contract invoices never exceed the approved maximum | Prevents | Invoice check and again when accepting | Automated test |
+| Whoever typed the supplier, bank account, currency or an amount from a page cannot release that invoice | Prevents | Application and database trigger | Automated test |
+| A confirmed page and its values never change | Prevents | Database trigger | Automated test |
 | Purchasers cannot record the index values of their contracts | Prevents | Application and row rule in the database | Automated test |
 | Duplicate invoice | Prevents | Application and unique database index | S17 |
 | Bank account differs from the PSFT master | Prevents | Invoice check | S16 |

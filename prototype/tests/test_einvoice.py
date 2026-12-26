@@ -116,7 +116,7 @@ def test_pdf_without_data_is_refused():
 
 
 def test_all_formats_arrive_in_the_process(full):
-    rows = full.db.q("SELECT source_format, source_file, source_sha256, net_amount, tax_charged FROM invoice")
+    rows = full.db.q("SELECT source_format, source_file, source_sha256, net_amount, tax_charged FROM invoice WHERE source_format <> 'PAGE'")  # pages without data: test_paper.py
     assert {r["source_format"] for r in rows} == set(einvoice.FORMATS)
     for r in rows:
         d = einvoice.read(r["source_file"])

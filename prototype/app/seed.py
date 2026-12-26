@@ -50,6 +50,7 @@ PEOPLE = [
     ("sofia", "Sofia Benali", "FR01", "FR-PUR", "philippe", "Senior purchaser", ["PURCHASER"]),
     ("marc", "Marc Petit", "FR01", "FR-PUR", "philippe", "Purchaser", ["PURCHASER"]),
     ("claire", "Claire Dubois", "FR01", "FR-FIN", "luc", "AP accountant EU and Asia", ["ACCOUNTANT"]),
+    ("yves", "Yves Morel", "FR01", "FR-FIN", "luc", "Head of accounts payable", ["ACCOUNTANT"]),
     ("nadia", "Nadia Fournier", "FR01", "FR-AUD", "philippe", "Head of internal audit", ["SUPERVISOR"]),
     ("karl", "Karl Brandt", "DE01", "DE-OPS", "philippe", "Managing director Germany", ["APPROVER"]),
     ("anna", "Anna Schmidt", "DE01", "DE-OPS", "karl", "Plant manager", ["APPROVER"]),
@@ -68,7 +69,7 @@ PEOPLE = [
 ]
 # Pseudonyms from HRTB for the event log: they never change and are never used for another person.
 LOG_IDS = {"philippe": "HR-CD5B7D", "isabelle": "HR-MRVQPG", "hugo": "HR-AZ4TKF", "camille": "HR-4J9XQJ", "luc": "HR-68TVYS", "sofia": "HR-YVAT65",
-           "marc": "HR-5266Z2", "claire": "HR-2WZXYY", "nadia": "HR-TM9EDJ", "karl": "HR-MDZXYY", "anna": "HR-YCVQW8", "jonas": "HR-VA2DHN",
+           "marc": "HR-5266Z2", "claire": "HR-2WZXYY", "nadia": "HR-TM9EDJ", "yves": "HR-9KDT4W", "karl": "HR-MDZXYY", "anna": "HR-YCVQW8", "jonas": "HR-VA2DHN",
            "lena": "HR-T8W5HT", "javier": "HR-2ZGK5F", "lucia": "HR-7GXM3K", "olivier": "HR-32RW7H", "emilie": "HR-D263D2", "karen": "HR-Z2KPMZ",
            "david": "HR-5MK83X", "mia": "HR-YRWTB2", "ryan": "HR-49ZJ6A", "priya": "HR-8ABR6P", "wei": "HR-ZDERKA"}
 ACCOUNTANT_ENTS = {"claire": ["FR01", "DE01", "ES01", "SG01"], "ryan": ["CA01", "US01"]}

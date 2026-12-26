@@ -59,17 +59,26 @@ class Paths:
         freight=_S + "SpecifiedLogisticsServiceCharge")
 
 
-def embedded_xml(raw: bytes) -> bytes:
-    """The XML inside a PDF. It is the invoice in the legal sense, the page is only a picture of it."""
+def attached(raw: bytes) -> list:
+    """The invoice files inside a PDF."""
     try:
         pdf = PdfReader(io.BytesIO(raw))
         if pdf.is_encrypted:
             raise ValueError("The PDF is protected by a password")
-        found = [a.content for a in pdf.attachment_list if a.name.lower() in EMBEDDED]
+        return [a.content for a in pdf.attachment_list if a.name.lower() in EMBEDDED]
     except ValueError:
         raise
     except Exception as e:  # pypdf raises many types on damaged files
         raise ValueError("The PDF is damaged") from e
+
+
+def has_data(raw: bytes) -> bool:
+    return bool(attached(raw))
+
+
+def embedded_xml(raw: bytes) -> bytes:
+    """The XML inside a PDF. It is the invoice in the legal sense, the page is only a picture of it."""
+    found = attached(raw)
     if not found:
         raise ValueError("This PDF contains no structured invoice. Ask the supplier for an e-invoice")
     if len(found) > 1:
@@ -196,7 +205,7 @@ def check_sums(d, rates):
         if abs(a - b) > tolerance:
             raise ValueError(f"The invoice does not add up: {what} give {a:.2f}, stated are {b:.2f}")
     same(sum(l["net"] for l in d["lines"]), d["net"], "lines, allowances and charges")
-    same(d["net"] + d["tax"], d["gross"], "net amount and tax")
+    same(d["net"] + d["tax"], d["gross"], "net amount and tax", CENT / 2)  # rule BR-CO-15 knows no tolerance
     if rates:
         same(sum(r[2] for r in rates), d["tax"], "tax amounts per rate")
         same(sum(r[1] for r in rates), d["net"], "net amounts per rate")

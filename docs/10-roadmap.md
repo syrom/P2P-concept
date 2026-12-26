@@ -7,7 +7,7 @@ The order matters more than dates. A schedule needs the team size and PSFT's rel
 | Step | Content | Finished when |
 | --- | --- | --- |
 | 0. Decide | Open points below, e-invoicing platform, test load into PSFT, comparison with PeopleSoft eProcurement | One voucher of each payment type is in the PSFT test system. Decision to build confirmed |
-| 1. Foundation | PostgreSQL, Flowable, sign-in, rights, interfaces HRTB and PSFT, automated builds | All 32 test cases run on the target platform |
+| 1. Foundation | PostgreSQL, Flowable, sign-in, rights, interfaces HRTB and PSFT, automated builds | All 35 test cases run on the target platform |
 | 2. Pilot | MOTHER, one department, catalogue and one-off purchases, standard payment | One full month closed. Internal audit has checked the evidence |
 | 3. Full scope in France | Long-term contracts, sourcing, advances, direct debit, card, assets | All payment types in live use |
 | 4. EU ENTs | Country by country, with tax rules, accounts, languages, works councils | Country checklist signed by tax and legal |
@@ -41,7 +41,8 @@ Answered on 26 December 2026.
 
 - No real sign-in. Everyone can read everything. The reading rights exist and are tested in the target database, PostgreSQL.
 - PSFT, KYRIBA and the supplier side are simulated.
-- E-invoices are checked for correct sums, not for every rule of the standard. PDFs without embedded data cannot be read ([issue 21](https://github.com/syrom/P2P-concept/issues/21)). PunchOut is missing.
+- E-invoices are checked for correct sums, not for every rule of the standard. PunchOut is missing.
+- Reading of PDFs and scans was measured on 31 public sample invoices, mostly German. Canadian and US layouts were only tested on pages made by the prototype itself. Handwriting is not supported. It needs a test with real supplier invoices before the pilot.
 - An invoice line without a reference to the order line is not matched automatically. The purchaser decides.
 - Contracts by use compare amounts, not meter readings or unit prices. All instalments of a contract have the same expected amount, also for heating in winter.
 - Index clauses use one index with a yearly adjustment. Quarterly adjustment, minimum thresholds and mixed formulas are missing. Index values are typed in, not fetched.

@@ -423,12 +423,29 @@ CREATE TABLE invoice (
   status VARCHAR NOT NULL, -- RECEIVED, EXCEPTION, READY, RELEASED, POSTED, REFUSED
   posted_by VARCHAR, -- Accountant or SYSTEM for automatic posting
   received_at TIMESTAMP NOT NULL, -- Arrival
-  source_format VARCHAR NOT NULL CHECK (source_format IN ('UBL','CII','HYBRID_PDF')), -- XML language, or a PDF with embedded XML
-  source_profile VARCHAR NOT NULL, -- Rule set named by the supplier, such as XRechnung 3.0
+  source_format VARCHAR NOT NULL CHECK (source_format IN ('UBL','CII','HYBRID_PDF','PAGE')), -- XML language, a PDF with embedded XML, or PAGE for a PDF, scan or photo without data
+  source_profile VARCHAR NOT NULL, -- Rule set named by the supplier, such as XRechnung 3.0. For PAGE: how the page was read
   source_file BYTEA NOT NULL, -- Original file, byte for byte
   source_sha256 VARCHAR NOT NULL -- Fingerprint of the original
 );
 -- @table invoice_line | Invoice line, coded and matched on its own
+CREATE TABLE invoice_reading (
+  reading_id VARCHAR PRIMARY KEY, -- Internal number of the page or file
+  txn_id VARCHAR REFERENCES txn(txn_id), -- Transaction, once an order or contract is known
+  ent_code VARCHAR REFERENCES ent(ent_code), -- Entity of the transaction. Empty: all accountants see the page
+  source_file BYTEA NOT NULL, -- Original file, byte for byte
+  source_sha256 VARCHAR NOT NULL, -- Fingerprint of the original. The same file is accepted only once unless it was returned
+  channel VARCHAR NOT NULL, -- How it arrived, for example EMAIL
+  method VARCHAR NOT NULL CHECK (method IN ('TEXT','OCR','NONE')), -- Text in the PDF, text recognition, or nothing readable
+  proposal VARCHAR NOT NULL, -- JSON: value, confidence and place on the page for each field
+  confirmed VARCHAR, -- JSON: values confirmed by the accountant. They count as the content of the invoice
+  second_person BOOLEAN NOT NULL, -- True when the accountant typed the supplier, the bank account, the currency or an amount. Another accountant then releases the invoice
+  status VARCHAR NOT NULL CHECK (status IN ('RECEIVED','OPEN','CONFIRMED','RETURNED')), -- Progress
+  invoice_id VARCHAR REFERENCES invoice(invoice_id), -- Resulting invoice
+  received_at TIMESTAMP NOT NULL, -- Arrival
+  checked_by VARCHAR REFERENCES person(person_id), -- Accountant who compared the page
+  checked_at TIMESTAMP -- Time of the comparison
+);
 CREATE TABLE invoice_line (
   invoice_id VARCHAR NOT NULL REFERENCES invoice(invoice_id), -- Invoice
   line_no INTEGER NOT NULL, -- Line
