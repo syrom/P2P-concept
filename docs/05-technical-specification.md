@@ -201,7 +201,7 @@ All ENTs share one installation. For the group's data volume, one cluster is eno
 
 | Test | Result |
 | --- | --- |
-| BPMN and DMN files on the Flowable 8.0.0 engine | 13 of 13 passed |
+| BPMN and DMN files on the Flowable 8.0.0 engine | 14 of 14 passed |
 | Business rules driven by a Flowable 8.0.0 server: all 32 cases equal to the built-in mode, early and second contract invoice, substitutes for running approvals, lost process, broken connections | 5 of 5 passed |
 | SQL model, triggers, reading and writing rights of every person, full demo data on PostgreSQL 19 | 19 of 19 passed |
 | Prototype functions | All passed, see [Test cases](09-test-cases.md) |

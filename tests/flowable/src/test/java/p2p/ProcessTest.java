@@ -194,10 +194,21 @@ class ProcessTest {
             complete("approve_contract", Map.of("approved", true));
         }
         var results = new HashMap<>(noInvoiceIssues());
-        results.put("plan", Map.of("nextDueDate", "2020-01-01T00:00:00Z", "moreInstalments", false));
+        results.put("plan", Map.of("amendment", false, "nextDueDate", "2020-01-01T00:00:00Z", "moreInstalments", false));
         var done = run(results);
         assertTrue(done.containsAll(List.of("timer", "await_invoice", "send_psft")), done.toString());
         assertEnded(pi, "end_contract");
+    }
+
+    @Test
+    void contractChangeEndsAfterItsApproval() {
+        var pi = start("long_term_contract", Map.of());
+        complete("draft_contract", Map.of());
+        run(Map.of("check_contract", Map.of("budgetResult", "OK", "approvers", route("A"))));
+        complete("approve_contract", Map.of("approved", true));
+        var done = run(Map.of("plan", Map.of("amendment", true)));
+        assertFalse(done.contains("await_invoice"), done.toString());
+        assertEnded(pi, "end_changed");
     }
 
     @Test
