@@ -37,19 +37,22 @@ The rule is a decision table that the business can read and change: [`purchase_c
 ```mermaid
 flowchart TD
   A{Approval basis?} -- DPTMT_CODE --> B[Department manager from HRTB]
-  B --> C{Limit high enough?}
-  C -- No --> D[Add the next manager up] --> C
-  C -- Yes --> O
-  A -- PROJ_CODE --> P[Project owner]
+  B --> C{Net total above EUR 25,000?}
+  C -- Yes --> D[Add level 2, the next manager up] --> E{Above EUR 100,000?}
+  E -- Yes --> F[Add level 3, the next manager up] --> O
+  C -- No --> O
+  E -- No --> O
+  A -- PROJ_CODE --> P[Project owner, level 1]
   P --> Q[Add people chosen for this requisition, any ENT]
-  Q --> L{Anyone with a sufficient limit?}
-  L -- No --> M[Add the first manager with a sufficient limit] --> O
-  L -- Yes --> O{Over budget?}
+  Q --> L[Add levels 2 and 3 above the owner, by the same amounts] --> O{Over budget?}
   O -- Yes --> K[Add the group controller] --> Z
   O -- No --> Z[Remove the requester and duplicates, apply substitutes]
 ```
 
-- **DPTMT_CODE:** the route follows the reporting line in HRTB until someone has a sufficient limit. Everybody on the way approves.
-- **PROJ_CODE:** the requester picks approvers for each requisition from the people allowed for that project. They may work in any ENT. The project owner is always included.
+- **Levels:** they add up. The direct manager approves every purchase, also below EUR 5,000. Level 2 joins above EUR 25,000, level 3 above EUR 100,000. Exactly EUR 25,000 still needs level 1 only. The net total counts, converted to EUR. The amounts sit in `approval_level`, per ENT and with validity dates.
+- **DPTMT_CODE:** the route follows the reporting line in HRTB, starting with the manager of the department. If the requester is part of this line, it starts above the requester.
+- **PROJ_CODE:** the requester picks approvers for each requisition from the people allowed for that project. They may work in any ENT. The project owner is always included. Levels 2 and 3 are the managers above the owner.
+- **Short reporting line:** if there are fewer managers than levels, the top manager is the last approver.
+- **Substitute:** if the substitute is also the next manager up, one decision covers both levels.
 - **Engine:** the approval route is built by an automatic step. Flowable receives the finished list and creates one task per person. This is why the route can differ for every requisition without changing the process.
 - **Higher award:** if a sourcing event ends above the approved amount, a new round of approvals starts.

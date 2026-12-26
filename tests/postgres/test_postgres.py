@@ -67,10 +67,10 @@ def test_tampering_by_a_dba_is_detected(con):
 
 def test_requester_cannot_approve_or_order(con):
     with pytest.raises(psycopg.errors.RaiseException, match="SoD"):
-        con.execute("INSERT INTO approval_step VALUES ('A1','R1',1,1,'P2','P1','DPTMT_HIERARCHY','APPROVED',now(),NULL)")
+        con.execute("INSERT INTO approval_step (step_id,pr_id,round,seq,approver_id,acting_id,basis,status,decided_at,comment) VALUES ('A1','R1',1,1,'P2','P1','DPTMT_HIERARCHY','APPROVED',now(),NULL)")
     with pytest.raises(psycopg.errors.RaiseException, match="SoD"):
         con.execute("INSERT INTO purchase_order VALUES ('PO1','T1','R1','FR01','S1','P1','EUR',10,'STANDARD',30,0,'SENT',now())")
-    con.execute("INSERT INTO approval_step VALUES ('A2','R1',1,1,'P2','P2','DPTMT_HIERARCHY','APPROVED',now(),NULL)")
+    con.execute("INSERT INTO approval_step (step_id,pr_id,round,seq,approver_id,acting_id,basis,status,decided_at,comment) VALUES ('A2','R1',1,1,'P2','P2','DPTMT_HIERARCHY','APPROVED',now(),NULL)")
 
 
 def test_postings_must_balance_and_closed_invoices_freeze(con):
@@ -104,7 +104,7 @@ def test_only_the_function_writes_the_log(con):
 
 @pytest.fixture(scope="module")
 def demo(con):
-    """All 25 played scenarios in PostgreSQL. Loading them already proves foreign keys and checks."""
+    """All 26 played scenarios in PostgreSQL. Loading them already proves foreign keys and checks."""
     pytest.importorskip("duckdb")
     import re
     import sys
@@ -251,7 +251,7 @@ def test_writing_follows_the_same_borders(demo):
         assert me.changed(new, "FR01", "hugo", pr["pr_id"]) is None  # in the name of somebody else
         assert me.changed("UPDATE requisition SET title = 'x' WHERE requester_id <> 'camille'") == 0
         assert me.changed("INSERT INTO role_assignment VALUES ('camille', 'ACCOUNTANT', 'FR01')") is None
-        assert me.changed("UPDATE approval_limit SET limit_eur = 1") is None
+        assert me.changed("UPDATE approval_level SET above_eur = 1") is None
         assert me.changed("INSERT INTO delegation VALUES ('hugo', 'camille', current_date, current_date)") is None
         assert me.changed("INSERT INTO control_alert VALUES ('A-X', 'Blocked attempt', 'LOW', NULL, 'x', 'OPEN', NULL, NULL, now())") == 1
         assert me.changed("UPDATE catalogue_item SET price = 1") == 0
@@ -272,7 +272,7 @@ def test_every_table_is_covered(demo):
     """A new table must be placed on purpose: with row rules, or in this list of data everybody may read."""
     pg, _ = demo
     free = {r[0] for r in pg.execute("SELECT relname FROM pg_class WHERE relkind = 'r' AND relnamespace = 'public'::regnamespace AND NOT relrowsecurity")}
-    assert free == {"ent", "group_acct", "local_acct", "person", "role_assignment", "dptmt", "project", "project_approver", "approval_limit", "fx_rate", "supplier", "category", "tax_rule", "policy"}
+    assert free == {"ent", "group_acct", "local_acct", "person", "role_assignment", "dptmt", "project", "project_approver", "approval_level", "fx_rate", "supplier", "category", "tax_rule", "policy"}
 
 
 def test_cancelled_step_gives_no_access(demo):

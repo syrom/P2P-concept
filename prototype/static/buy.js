@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "preact/hooks";
-import { call, Field, Head, html, money, nice, Panel, Tag, useApp, useData, Wait, word } from "./lib.js";
+import { call, Field, Head, html, money, nice, Panel, Tag, useApp, useData, Wait, why, word } from "./lib.js";
 
 const blank = () => ({ description: "", category_code: "", qty: 1, unit_price: "" });
 const PAY = [["STANDARD", "Invoice, paid in the ERP pay cycle"], ["CARD", "Company card"], ["DIRECT_DEBIT", "Direct debit"], ["RECURRING", "Recurring invoice"]];
@@ -78,7 +78,7 @@ export function Buy() {
     <aside class="side"><${Panel} title="What will happen">${check.error ? html`<p class="note warn" role="status">${check.error}</p>` : !p ? html`<${Wait} />` : html`
       <dl class="facts"><div><dt>Total, net</dt><dd><strong>${money(h.total_net, h.currency)}</strong>${h.currency !== "EUR" ? html`<br /><span class="small muted">${money(h.total_eur, "EUR")}</span>` : null}</dd></div><div><dt>Budget</dt><dd><${Tag} s=${h.budget_result} tone=${{ OK: "good", BLOCKED: "bad" }[h.budget_result] || "warn"} />${p.budget && html`<br /><span class="small muted">${money(p.budget.available, "EUR")} free</span>`}</dd></div></dl>
       ${p.needs_rfq && html`<p class="note small">Above the sourcing threshold. After approval, the purchaser asks several suppliers for offers.</p>`}
-      <div><h3>Approval route</h3>${p.steps.length ? html`<ol class="route" style="margin-top:.75rem">${p.steps.map((s, i) => html`<li><span class="dot">${i + 1}</span><div>${name(s.acting_id)}<div class="small muted">${word(s.basis)}${s.acting_id !== s.approver_id ? `, substitute for ${name(s.approver_id)}` : ""}</div></div></li>`)}</ol>` : html`<p class="note bad small">The budget of this department blocks the purchase.</p>`}</div>
+      <div><h3>Approval route</h3>${p.steps.length ? html`<ol class="route" style="margin-top:.75rem">${p.steps.map((s, i) => html`<li><span class="dot">${i + 1}</span><div>${name(s.acting_id)}<div class="small muted">${why(s)}${s.acting_id !== s.approver_id ? `, substitute for ${name(s.approver_id)}` : ""}</div></div></li>`)}</ol>` : html`<p class="note bad small">The budget of this department blocks the purchase.</p>`}</div>
       <div><h3>Accounts</h3><ul class="small">${p.lines.map((l) => html`<li>${l.local_acct} local, ${l.group_acct} group${meta.group_accts.find((g) => g.group_acct === l.group_acct)?.acct_type === "ASSET" ? ", asset" : ""}</li>`)}</ul></div>`}
       <button class="btn main" disabled=${busy || !p}>Submit requisition</button></${Panel}></aside></form>`;
 }

@@ -19,7 +19,7 @@ STEPS = {
     "requisition_to_order": {
         "capture": ("Describes the need in words or picks catalogue items. Adds reason, DPTMT_CODE, PROJ_CODE, payment type.", "Accounts, budget and approvers are shown before submission. PROJ_CODE is enforced where the ENT requires it."),
         "check_budget": ("Compares the net amount in EUR with the free budget and reserves it.", "Over budget: extra approval or hard stop, set per budget."),
-        "build_route": ("Builds the list of approvers from HRTB hierarchy or project.", "Never contains the requester. Applies limits and substitutes."),
+        "build_route": ("Builds the list of approvers from HRTB hierarchy or project.", "Never contains the requester. Applies approval levels and substitutes."),
         "approve": ("Approves or rejects, one person after the other.", "Only the named person or the active substitute. A rejection needs a reason."),
         "release": ("Frees the reserved budget and informs the requester.", "Runs on every rejection."),
         "sourcing": ("Starts the sourcing event.", "Required from the sourcing threshold when no contract covers the need."),
@@ -60,7 +60,7 @@ STEPS = {
     "long_term_contract": {
         "draft_contract": ("Records terms, notice period, instalments, mandate and lease flag.", "Leases are marked for IFRS 16 review."),
         "check_contract": ("Checks the budget of the first year and builds the approval route.", "A contract over a blocked budget ends here."),
-        "approve_contract": ("Approves the full contract value.", "The limit is checked against the total, not one instalment."),
+        "approve_contract": ("Approves the full contract value.", "The approval level follows from the total, not one instalment."),
         "release_contract": ("Gives the reserved budget back after a refusal.", ""),
         "plan": ("Creates the instalment plan and commits budget year by year.", "Later years are charged to their own budget."),
         "wait_due": ("Waits for the next due date.", "A missing invoice becomes visible."),
@@ -81,12 +81,12 @@ STEPS = {
 
 # Requirement of the brief -> scenarios that show it
 COVERAGE = [
-    ("One-off purchase with a single order", "S01 S02 S13"), ("Framework contract with catalogue", "S03 S04 S10 S20"), ("Long-term contract: rent, insurance, leasing", "S05 S06 S07"),
-    ("Service", "S02 S11 S12 S24"), ("Goods for immediate use, direct P&L", "S01 S04 S13 S21"), ("Asset, capitalised and depreciated", "S03 S09 S15"),
+    ("One-off purchase with a single order", "S01 S02 S13"), ("Framework contract with catalogue", "S03 S04 S10 S20 S26"), ("Long-term contract: rent, insurance, leasing", "S05 S06 S07"),
+    ("Service", "S02 S11 S12 S24"), ("Goods for immediate use, direct P&L", "S01 S04 S13 S21"), ("Asset, capitalised and depreciated", "S03 S09 S15 S26"),
     ("Standard invoice through the pay cycle", "S01 S02"), ("Recurring invoice", "S05"), ("Direct debit", "S07"), ("Credit card", "S08"), ("Advance, one-off", "S09"),
     ("Advance for staggered service delivery", "S06"), ("Supplier credit note", "S10"), ("EU VAT, domestic", "S01 S09"), ("EU VAT, reverse charge", "S02 S24"), ("Import VAT", "S23"),
     ("Several VAT treatments on one invoice", "S04"), ("Canadian GST and QST", "S12"), ("US sales tax and use tax", "S08 S20"), ("Rest of the world", "S14"),
-    ("DPTMT_CODE approval along the hierarchy", "S01 S02 S03"), ("PROJ_CODE approval chosen per requisition, across ENTs", "S11"), ("PROJ_CODE mandatory for one ENT", "S12"),
+    ("DPTMT_CODE approval along the hierarchy", "S01 S02 S03"), ("Approval levels 1, 2 and 3 by amount", "S01 S05 S26"), ("PROJ_CODE approval chosen per requisition, across ENTs", "S11"), ("PROJ_CODE mandatory for one ENT", "S12"),
     ("Local account chosen below one group account", "S01 S08 S17"), ("Budget and commitment check", "S14 S19 S22"), ("Sourcing event", "S15"), ("Segregation of duties", "S18"),
     ("Substitute", "S20"), ("Fraud and error checks", "S16 S17 S25"), ("Partial delivery and accrual", "S21"),
 ]
@@ -148,7 +148,7 @@ def data_model():
          "- **Closed documents stay closed.** A posted or refused invoice is frozen. Corrections are new documents that point to the old one.",
          "- **Two accounts on every line.** `group_acct` and `local_acct` are stored together. One group account has one or more local accounts per ENT.",
          "- **Tax per line and component.** `invoice_tax` holds one row per invoice line and tax type, so one invoice can mix rates and mechanisms.",
-         "- **Dated rules.** Tax rules, approval limits and substitutes have validity dates. Old documents keep the rule that applied then.",
+         "- **Dated rules.** Tax rules, approval levels and substitutes have validity dates. Old documents keep the rule that applied then.",
          "- **Masters stay where they are.** PSFT owns suppliers and accounts, HRTB owns people and hierarchy. This system keeps read-only copies.",
          "- **Access by person.** Row-level security on every document table: purchasers and accountants see their ENTs, requesters their own purchases, approvers only what they approve. See [Technical specification](05-technical-specification.md#who-sees-which-rows).", ""]
     for i, (dom, tables) in enumerate(doms):
@@ -187,7 +187,7 @@ def tests():
 
 
 def expected(x):
-    names = dict(approvers="approvers", tax_codes="tax codes", gross="gross", tax="tax", assets="assets", payable_total="payable in total", exceptions="exceptions", refused="refused invoices", blocked="blocked attempts",
+    names = dict(approvers="approvers", levels="approval levels", tax_codes="tax codes", gross="gross", tax="tax", assets="assets", payable_total="payable in total", exceptions="exceptions", refused="refused invoices", blocked="blocked attempts",
                  accounts="group accounts", deferrals="months of prepaid release", self_assessed="self-assessed tax", posted_by="posted by", invoices="invoices")
     return x["status"] + "".join(f"; {names[k]}: {', '.join(map(str, v)) if isinstance(v, list) else f'{v:,.2f}' if isinstance(v, float) or k in ('gross', 'payable_total') else v}" for k, v in x.items() if k != "status")
 

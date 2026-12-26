@@ -7,7 +7,7 @@ The order matters more than dates. A schedule needs the team size and PSFT's rel
 | Step | Content | Finished when |
 | --- | --- | --- |
 | 0. Decide | Open points below, e-invoicing platform, test load into PSFT, comparison with PeopleSoft eProcurement | One voucher of each payment type is in the PSFT test system. Decision to build confirmed |
-| 1. Foundation | PostgreSQL, Flowable, sign-in, rights, interfaces HRTB and PSFT, automated builds | All 25 test cases run on the target platform |
+| 1. Foundation | PostgreSQL, Flowable, sign-in, rights, interfaces HRTB and PSFT, automated builds | All 26 test cases run on the target platform |
 | 2. Pilot | MOTHER, one department, catalogue and one-off purchases, standard payment | One full month closed. Internal audit has checked the evidence |
 | 3. Full scope in France | Long-term contracts, sourcing, advances, direct debit, card, assets | All payment types in live use |
 | 4. EU ENTs | Country by country, with tax rules, accounts, languages, works councils | Country checklist signed by tax and legal |
@@ -18,15 +18,15 @@ The AI functions beyond intake start after step 2. They need real data for testi
 
 ## Decisions by COMP
 
-Answered on 26 December 2026. This repository is public: the name of the platform, the country list, the invoice volumes and the approval amounts are therefore not written here.
+Answered on 26 December 2026.
 
 | No. | Question | Decision |
 | --- | --- | --- |
-| 1 | Approved e-invoicing platform? | Yes, one is chosen. Its interface has to be connected ([issue 2](https://github.com/syrom/P2P-concept/issues/2)) |
+| 1 | Approved e-invoicing platform? | GENERIX. Its interface has to be connected ([issue 2](https://github.com/syrom/P2P-concept/issues/2)) |
 | 2 | Who reserves budgets? | Only the P2P system. PSFT receives results |
 | 3 | Main account in PSFT? | The local account |
-| 4 | Thresholds and approval limits? | Three approval levels by amount. Sourcing threshold, tolerances and automatic posting limit stay as assumed. Open: the smallest purchases ([issue 4](https://github.com/syrom/P2P-concept/issues/4)) |
-| 5 | Which countries? | List and volumes received |
+| 4 | Thresholds and approval limits? | Direct manager for every purchase, level 2 in addition above EUR 25,000, level 3 in addition above EUR 100,000. Sourcing event from EUR 50,000, tolerance 2 % and EUR 50 per line, automatic posting up to EUR 2,000 |
+| 5 | Which countries? | FRA, GBR, SWE, GER, RUM, BUL, ESP, ITA, UKR, POL, JPN, AUS, CHN, USA, CAN, MAR, VIE, SGP, IND, BRA. Smaller ENTs receive 2,000 to 5,000 invoices per year, a few large ones 25,000 to 30,000, mainly in FRA and CAN. Planning value for the group: 250,000 per year, an estimate |
 | 6 | Canada: store abroad or a copy? | Copy in Canada |
 | 7 | Energy, telephone and similar? | Long-term contracts with a variable amount |
 | 8 | Who confirms receipt when the requester is absent? | A named substitute, never the approver. A process for delegating approvals is added |

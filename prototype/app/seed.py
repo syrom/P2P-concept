@@ -36,30 +36,30 @@ ACCTS = {
     "447100": ("Use tax payable", "TAX", dict(X=[("2320", "Use tax payable")])),
 }
 
-# id, name, ent, dept, manager, title, roles beyond requester, approval limit
+# id, name, ent, dept, manager, title, roles beyond requester
 PEOPLE = [
-    ("philippe", "Philippe Garnier", "FR01", "FR-FIN", None, "Group CFO", ["APPROVER"], 2000000),
-    ("isabelle", "Isabelle Roux", "FR01", "FR-OPS", "philippe", "Operations director", ["APPROVER"], 100000),
-    ("hugo", "Hugo Martin", "FR01", "FR-OPS", "isabelle", "Operations manager", ["APPROVER"], 10000),
-    ("camille", "Camille Laurent", "FR01", "FR-OPS", "hugo", "Site coordinator", [], None),
-    ("luc", "Luc Moreau", "FR01", "FR-FIN", "philippe", "Group controller", ["APPROVER"], 250000),
-    ("sofia", "Sofia Benali", "FR01", "FR-PUR", "philippe", "Senior purchaser", ["PURCHASER"], None),
-    ("marc", "Marc Petit", "FR01", "FR-PUR", "philippe", "Purchaser", ["PURCHASER"], None),
-    ("claire", "Claire Dubois", "FR01", "FR-FIN", "luc", "AP accountant, EU and Asia", ["ACCOUNTANT"], None),
-    ("nadia", "Nadia Fournier", "FR01", "FR-AUD", "philippe", "Head of internal audit", ["SUPERVISOR"], None),
-    ("karl", "Karl Brandt", "DE01", "DE-OPS", "philippe", "Managing director Germany", ["APPROVER"], 150000),
-    ("anna", "Anna Schmidt", "DE01", "DE-OPS", "karl", "Plant manager", ["APPROVER"], 15000),
-    ("jonas", "Jonas Weber", "DE01", "DE-OPS", "anna", "Production engineer", [], None),
-    ("javier", "Javier Ruiz", "ES01", "ES-OPS", "philippe", "Country manager Spain", ["APPROVER"], 75000),
-    ("lucia", "Lucía Torres", "ES01", "ES-OPS", "javier", "Workshop lead", [], None),
-    ("olivier", "Olivier Gagnon", "CA01", "CA-MKT", "philippe", "General manager Canada", ["APPROVER"], 50000),
-    ("emilie", "Émilie Tremblay", "CA01", "CA-MKT", "olivier", "Marketing specialist", [], None),
-    ("karen", "Karen Lee", "US01", "US-OPS", "philippe", "President North America", ["APPROVER"], 150000),
-    ("david", "David Clark", "US01", "US-OPS", "karen", "Facility manager", ["APPROVER"], 15000),
-    ("mia", "Mia Johnson", "US01", "US-OPS", "david", "Facility assistant", [], None),
-    ("ryan", "Ryan Cooper", "US01", "US-OPS", "karen", "AP accountant, North America", ["ACCOUNTANT"], None),
-    ("priya", "Priya Nair", "SG01", "SG-OPS", "philippe", "Country manager Singapore", ["APPROVER"], 50000),
-    ("wei", "Wei Tan", "SG01", "SG-OPS", "priya", "Office manager", [], None),
+    ("philippe", "Philippe Garnier", "FR01", "FR-FIN", None, "Group CFO", ["APPROVER"]),
+    ("isabelle", "Isabelle Roux", "FR01", "FR-OPS", "philippe", "Operations director", ["APPROVER"]),
+    ("hugo", "Hugo Martin", "FR01", "FR-OPS", "isabelle", "Operations manager", ["APPROVER"]),
+    ("camille", "Camille Laurent", "FR01", "FR-OPS", "hugo", "Site coordinator", []),
+    ("luc", "Luc Moreau", "FR01", "FR-FIN", "philippe", "Group controller", ["APPROVER"]),
+    ("sofia", "Sofia Benali", "FR01", "FR-PUR", "philippe", "Senior purchaser", ["PURCHASER"]),
+    ("marc", "Marc Petit", "FR01", "FR-PUR", "philippe", "Purchaser", ["PURCHASER"]),
+    ("claire", "Claire Dubois", "FR01", "FR-FIN", "luc", "AP accountant, EU and Asia", ["ACCOUNTANT"]),
+    ("nadia", "Nadia Fournier", "FR01", "FR-AUD", "philippe", "Head of internal audit", ["SUPERVISOR"]),
+    ("karl", "Karl Brandt", "DE01", "DE-OPS", "philippe", "Managing director Germany", ["APPROVER"]),
+    ("anna", "Anna Schmidt", "DE01", "DE-OPS", "karl", "Plant manager", ["APPROVER"]),
+    ("jonas", "Jonas Weber", "DE01", "DE-OPS", "anna", "Production engineer", []),
+    ("javier", "Javier Ruiz", "ES01", "ES-OPS", "philippe", "Country manager Spain", ["APPROVER"]),
+    ("lucia", "Lucía Torres", "ES01", "ES-OPS", "javier", "Workshop lead", []),
+    ("olivier", "Olivier Gagnon", "CA01", "CA-MKT", "philippe", "General manager Canada", ["APPROVER"]),
+    ("emilie", "Émilie Tremblay", "CA01", "CA-MKT", "olivier", "Marketing specialist", []),
+    ("karen", "Karen Lee", "US01", "US-OPS", "philippe", "President North America", ["APPROVER"]),
+    ("david", "David Clark", "US01", "US-OPS", "karen", "Facility manager", ["APPROVER"]),
+    ("mia", "Mia Johnson", "US01", "US-OPS", "david", "Facility assistant", []),
+    ("ryan", "Ryan Cooper", "US01", "US-OPS", "karen", "AP accountant, North America", ["ACCOUNTANT"]),
+    ("priya", "Priya Nair", "SG01", "SG-OPS", "philippe", "Country manager Singapore", ["APPROVER"]),
+    ("wei", "Wei Tan", "SG01", "SG-OPS", "priya", "Office manager", []),
 ]
 ACCOUNTANT_ENTS = {"claire": ["FR01", "DE01", "ES01", "SG01"], "ryan": ["CA01", "US01"]}
 DEPTS = [("FR-OPS", "Operations France", "FR01", "hugo"), ("FR-FIN", "Finance", "FR01", "philippe"), ("FR-PUR", "Purchasing", "FR01", "philippe"), ("FR-AUD", "Internal audit", "FR01", "philippe"),
@@ -125,6 +125,8 @@ POLICIES = [("RFQ_THRESHOLD_EUR", 50000, "Sourcing event needed from this net am
             ("PRICE_TOL_EUR", 50, "Accepted price difference per line in EUR"), ("AUTO_POST_EUR", 2000, "Clean invoices up to this gross amount in EUR post without review"),
             ("ASSET_MIN_EUR", 500, "Unit price in EUR below which an asset category is expensed"), ("CATALOGUE_TOL_PCT", 3, "Supplier price changes up to this percentage are accepted automatically"),
             ("TERMS_MAX_DAYS", 60, "Longest payment term before an alert is raised"), ("SPLIT_WINDOW_DAYS", 30, "Window for the order-splitting control in days")]
+# level, needed above this net total in EUR; the same for every entity at the start
+LEVELS = [(1, 0), (2, 25000), (3, 100000)]
 BUDGETS = [("FR01", "DPTMT", "FR-OPS", 900000, "OVERRIDE"), ("FR01", "DPTMT", "FR-FIN", 200000, "OVERRIDE"), ("FR01", "DPTMT", "FR-PUR", 60000, "OVERRIDE"), ("FR01", "DPTMT", "FR-AUD", 40000, "OVERRIDE"),
            ("DE01", "DPTMT", "DE-OPS", 90000, "BLOCK"), ("ES01", "DPTMT", "ES-OPS", 60000, "OVERRIDE"), ("CA01", "DPTMT", "CA-MKT", 40000, "OVERRIDE"),
            ("US01", "DPTMT", "US-OPS", 30000, "OVERRIDE"), ("SG01", "DPTMT", "SG-OPS", 25000, "OVERRIDE"), ("FR01", "PROJ", "P-ATLAS", 150000, "OVERRIDE"), ("CA01", "PROJ", "P-NORTH", 60000, "OVERRIDE")]
@@ -143,15 +145,16 @@ def load(db):
             for i, (la, ln) in enumerate(rows):
                 db.ins("local_acct", ent_code=e[0], local_acct=la, name=ln, group_acct=ga, is_default=i == 0)
     all_ents = [e[0] for e in ENTS]
-    for pid, name, ent, dept, mgr, title, roles, limit in PEOPLE:
+    for e in all_ents:
+        for n, above in LEVELS:
+            db.ins("approval_level", ent_code=e, level=n, above_eur=D(above), valid_from=D0, valid_to=None)
+    for pid, name, ent, dept, mgr, title, roles in PEOPLE:
         db.ins("person", person_id=pid, name=name, ent_code=ent, dptmt_code=dept, manager_id=mgr, job_title=title, active=True)
         db.ins("role_assignment", person_id=pid, role="REQUESTER", ent_code=ent)
         for r in roles:
             scope = {"ACCOUNTANT": ACCOUNTANT_ENTS.get(pid), "APPROVER": [ent]}.get(r) or all_ents
             for e in scope:
                 db.ins("role_assignment", person_id=pid, role=r, ent_code=e)
-        if limit:
-            db.ins("approval_limit", person_id=pid, limit_eur=D(limit), valid_from=D0, valid_to=None)
     for d in DEPTS:
         db.ins("dptmt", **dict(zip("dptmt_code name ent_code manager_id".split(), d)))
     for code, name, owner, approvers in PROJECTS:

@@ -9,9 +9,9 @@
 - `db/core.sql` must run on PostgreSQL and DuckDB. PostgreSQL-only parts belong in `db/postgres_hardening.sql`.
 - Business rules live in Python (`prototype/app/buying.py`, `engine.py`), not in process files or web pages.
 - Money is `Decimal`, never float. Every action writes an event with process and step.
-- Amounts, thresholds, people, accounts and tax IDs are invented. Never add real company data.
+- COMP is an invented company. People, accounts and tax IDs are invented too. Do not add data of real companies or people.
 - Legal statements need an official source with a link and are confirmed by tax or legal.
 - Automatic steps are methods `step_<node>`. They run in both modes, built-in and Flowable, and must not talk to the engine themselves.
 - A new table needs a line in section 6 of `db/postgres_hardening.sql`, or a place in the list of free tables in `tests/postgres/test_postgres.py`.
-- The repository is public: no names of providers, countries, volumes or limits of the real company.
+- The repository is public on purpose. The decisions and figures of COMP belong in `docs/10-roadmap.md`.
 - Run before a pull request: `cd prototype && python -m pytest tests`. GitHub runs all suites.

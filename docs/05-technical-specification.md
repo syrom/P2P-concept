@@ -86,7 +86,7 @@ stateDiagram-v2
 - **Commands wait in the database.** A decision and its message to Flowable (`process_command`) are stored in one transaction. The worker sends it afterwards. If Flowable is down, nothing is lost: the decision is saved and the next steps follow when it is back.
 - **Tasks can repeat.** A worker may receive a task twice. The result of every task is stored with its job number (`process_step`), so a repeat returns the stored result and has no second effect.
 - **One instalment at a time.** A contract waits for the due date and then for the invoice. An early invoice brings the date forward. A second one, while the first is open, needs a decision by accounting.
-- **One set of files.** The prototype follows the same BPMN files in its built-in mode. A test plays all 25 cases both ways and compares every step.
+- **One set of files.** The prototype follows the same BPMN files in its built-in mode. A test plays all 26 cases both ways and compares every step.
 - **Asynchronous executor must be on.** A finished external task only queues the next step. Without the executor, processes stand still.
 - **Versions.** A new process version applies to new purchases. Running ones finish on their old version, except when a legal change requires migration.
 - **Drift check.** The daily control run compares the open steps in Flowable with those of the documents and raises the finding "Process out of step" when they differ.
@@ -162,7 +162,7 @@ These are design targets. A load test must confirm them.
 
 ## Sizing
 
-Example load, not the figures of COMP: 60,000 requisitions, 120,000 invoices and about 2 million log entries per year. This is around 500 invoices per working day. The load test uses the real volumes, which are kept outside this repository.
+Planning load, estimated from the volumes per ENT in the [roadmap](10-roadmap.md): 250,000 invoices, 120,000 requisitions and about 4 million log entries per year. This is around 1,000 invoices per working day.
 
 | Part | Start value per instance | Instances |
 | --- | --- | --- |
@@ -198,7 +198,7 @@ All ENTs share one installation. For the group's data volume, one cluster is eno
 | Test | Result |
 | --- | --- |
 | BPMN and DMN files on the Flowable 8.0.0 engine | 12 of 12 passed |
-| Business rules driven by a Flowable 8.0.0 server: all 25 cases equal to the built-in mode, early and second contract invoice, lost process, broken connections | 4 of 4 passed |
+| Business rules driven by a Flowable 8.0.0 server: all 26 cases equal to the built-in mode, early and second contract invoice, lost process, broken connections | 4 of 4 passed |
 | SQL model, triggers, reading and writing rights of every person, full demo data on PostgreSQL 19 | 16 of 16 passed |
 | Prototype functions | All passed, see [Test cases](09-test-cases.md) |
 | Load, failover, penetration, real PSFT load | Not done. They need COMP's environment |
