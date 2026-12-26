@@ -1,4 +1,6 @@
 FROM python:3.14-slim
+# Text recognition for scanned invoices, with English, French, German and Spanish
+RUN apt-get update && apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-fra tesseract-ocr-deu tesseract-ocr-spa && rm -rf /var/lib/apt/lists/*
 WORKDIR /srv
 COPY prototype/requirements.txt prototype/
 RUN pip install --no-cache-dir -r prototype/requirements.txt

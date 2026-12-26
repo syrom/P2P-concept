@@ -116,7 +116,7 @@ def test_pdf_without_data_is_refused():
 
 
 def test_all_formats_arrive_in_the_process(full):
-    rows = full.db.q("SELECT source_format, source_file, source_sha256, net_amount, tax_charged FROM invoice")
+    rows = full.db.q("SELECT source_format, source_file, source_sha256, net_amount, tax_charged FROM invoice WHERE source_format <> 'PAGE'")  # pages without data: test_paper.py
     assert {r["source_format"] for r in rows} == set(einvoice.FORMATS)
     for r in rows:
         d = einvoice.read(r["source_file"])
@@ -171,3 +171,13 @@ def test_discount_on_the_whole_invoice_is_not_an_advance(fresh):
         einvoice.read = real
     assert not found and i["advance_deducted"] == 0
     assert "409100" not in {l["group_acct"] for l in fresh.invoice_lines(i["invoice_id"])}
+
+
+@pytest.mark.parametrize("off,allowed", [("0.01", True), ("-0.01", True), ("0.02", False), ("-0.02", False)])
+def test_total_may_differ_by_one_cent(off, allowed):
+    d = dict(lines=[dict(net=D("100.00"), rate=D(20))], net=D("100.00"), tax=D("20.00"), gross=D("120.00") + D(off))
+    if allowed:
+        einvoice.check_sums(d, [])
+    else:
+        with pytest.raises(ValueError, match="does not add up"):
+            einvoice.check_sums(d, [])

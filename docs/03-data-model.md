@@ -181,7 +181,7 @@ Employee, replicated from HRTB.
 | `manager_id` | VARCHAR, optional | FK to `person` | Direct manager |
 | `job_title` | VARCHAR |  | Job title |
 | `active` | BOOLEAN |  | False after leaving |
-| `log_id` | VARCHAR |  | Pseudonym from HRTB for the event log: random, stable, never given to another person |
+| `log_id` | VARCHAR |  | Pseudonym from HRTB for the event log. It never changes and is never given to another person |
 
 ### `role_assignment`
 
@@ -804,6 +804,11 @@ erDiagram
     string corrects_invoice_id FK
   }
   INVOICE_LINE {
+    string reading_id PK
+    string txn_id FK
+    string ent_code FK
+    string invoice_id PK, FK
+    string checked_by FK
     string invoice_id PK, FK
     int line_no PK
     string category_code FK
@@ -874,8 +879,8 @@ Supplier invoice, advance invoice, credit note or card charge.
 | `status` | VARCHAR |  | RECEIVED, EXCEPTION, READY, RELEASED, POSTED, REFUSED |
 | `posted_by` | VARCHAR, optional |  | Accountant or SYSTEM for automatic posting |
 | `received_at` | TIMESTAMP |  | Arrival |
-| `source_format` | VARCHAR |  | XML language, or a PDF with embedded XML |
-| `source_profile` | VARCHAR |  | Rule set named by the supplier, such as XRechnung 3.0 |
+| `source_format` | VARCHAR |  | XML language, a PDF with embedded XML, or PAGE for a PDF, scan or photo without data |
+| `source_profile` | VARCHAR |  | Rule set named by the supplier, such as XRechnung 3.0. For PAGE: how the page was read |
 | `source_file` | BYTEA |  | Original file, byte for byte |
 | `source_sha256` | VARCHAR |  | Fingerprint of the original |
 
@@ -885,6 +890,21 @@ Invoice line, coded and matched on its own.
 
 | Column | Type | Key | Meaning |
 | --- | --- | --- | --- |
+| `reading_id` | VARCHAR | PK | Internal number of the page or file |
+| `txn_id` | VARCHAR, optional | FK to `txn` | Transaction, once an order or contract is known |
+| `ent_code` | VARCHAR, optional | FK to `ent` | Entity of the transaction. Empty: all accountants see the page |
+| `source_file` | BYTEA |  | Original file, byte for byte |
+| `source_sha256` | VARCHAR |  | Fingerprint of the original. The same file is accepted only once unless it was returned |
+| `channel` | VARCHAR |  | How it arrived, for example EMAIL |
+| `method` | VARCHAR |  | Text in the PDF, text recognition, or nothing readable |
+| `proposal` | VARCHAR |  | JSON: value, confidence and place on the page for each field |
+| `confirmed` | VARCHAR, optional |  | JSON: values confirmed by the accountant. They count as the content of the invoice |
+| `second_person` | BOOLEAN |  | True when the accountant typed the supplier, the bank account, the currency or an amount. Another accountant then releases the invoice |
+| `status` | VARCHAR |  | Progress |
+| `invoice_id` | VARCHAR, optional | PK, FK to `invoice` | Resulting invoice |
+| `received_at` | TIMESTAMP |  | Arrival |
+| `checked_by` | VARCHAR, optional | FK to `person` | Accountant who compared the page |
+| `checked_at` | TIMESTAMP, optional |  | Time of the comparison |
 | `invoice_id` | VARCHAR | PK, FK to `invoice` | Invoice |
 | `line_no` | INTEGER | PK | Line |
 | `po_line_no` | INTEGER, optional |  | Order line |

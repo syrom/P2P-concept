@@ -69,6 +69,29 @@ COMP already runs PSFT, and Oracle has committed to PeopleSoft support through a
 
 The own system is justified if COMP values run-time project approval across ENTs, independent evidence and AI support. Check the module's licence status and price before the pilot decision. This is the cheapest way to avoid an unnecessary build.
 
+## Text recognition
+
+Invoices without embedded data must be read from the page. **Choice: Tesseract, called through pytesseract.** It runs inside the P2P system, so no invoice leaves COMP. A PDF that contains its own text needs no recognition at all.
+
+| | Tesseract | RapidOCR | PaddleOCR | docTR |
+| --- | --- | --- | --- | --- |
+| Licence | Apache 2.0 ([Tesseract](https://github.com/tesseract-ocr/tesseract)) | Apache 2.0 ([RapidOCR](https://github.com/RapidAI/RapidOCR)) | Apache 2.0 ([PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR)) | Apache 2.0 ([docTR](https://github.com/mindee/doctr)) |
+| Words found, document pages | 88.2 % | 90.2 % | 91.6 % | 92.0 % |
+| Words found, receipt photos | 37.6 % | 89.4 % | 94.8 % | 95.5 % |
+| Time for 190 pictures | 54 s | 137 s | 1,528 s | 865 s |
+| Our invoices: clean, scan, photo | 44, 44, 31 of 48 | 47, 31, 32 of 48 | Not measured | Not measured |
+| Our time per page | 3.7 s, 10.1 s, 4.6 s | 3.0 s, 3.6 s, 3.2 s | Not measured | Not measured |
+
+Words found and times come from an [independent test with 190 pictures](https://prometheus-maker.github.io/notes/python-ocr-engines-compared.html) with default settings. "Our invoices" are 8 public samples from the [ZUGFeRD corpus](https://github.com/ZUGFeRD/corpus), turned into pictures, then made grainy and crooked (scan) or shaded and distorted (photo). The figures show how many of 48 values (number, date, supplier, net, tax, total) were right. The embedded data of each sample is the reference.
+
+What the test taught us:
+
+- **Preparation matters more than the program.** On one grainy test page Tesseract first found no word at all. After removing the grain and the shadows it found 117. This step is now built in.
+- **Tesseract is ahead on scans, the most likely case.** RapidOCR is slightly better on clean pages and equal on photos. No program gave a wrong value that was marked as sure. The field rules were developed with Tesseract and with samples from the same collection, so the comparison may favour it a little.
+- **Confidence is not proof.** In a [published test](https://apyhub.com/blog/ocr-in-python-extract-text-from-images-scans-receipts-and-invoices) Tesseract lost the decimal point in four of seven amounts of a clean invoice and still reported high confidence. This is why the system checks all sums, and why an accountant compares every page before an invoice exists.
+
+The samples are mostly German. Before go-live, repeat the test with at least 200 real invoices from Canada and the USA. If photos turn out to be common, RapidOCR can replace Tesseract: only the function `recognise` in `prototype/app/pdfread.py` changes.
+
 ## Risks of the choice
 
 | Risk | Answer |

@@ -18,6 +18,8 @@ To look at one role, pick a person at the top right and open **My work**.
 | Budget approver | Luc Moreau, FR01 | One requisition over budget |
 | Purchaser | Marc Petit, FR01 | An award, an order and a price difference |
 | AP accountant | Claire Dubois, FR01 | Wrong bank account, missing tax rule, invoice without order |
+| AP accountant, North America | Ryan Cooper, US01 | A scanned invoice from Québec to compare with its data (S33) |
+| Second AP accountant | Yves Morel, FR01 | Releases invoices whose amounts a colleague typed |
 | Supervision | Nadia Fournier, FR01 | Findings and the log check |
 
 To see an index clause at work:
@@ -26,16 +28,23 @@ To see an index clause at work:
 2. As Claire Dubois, open **Contracts and catalogues** and record ILC 2026-Q2 = 137.16, published on 23 September 2026 ([INSEE](https://www.insee.fr/fr/statistiques/serie/001532540)).
 3. Open the contract again. All instalments are 0.26 % higher.
 
+To see the second accountant at work:
+
+1. As Ryan Cooper, open the invoice of S33 from **My work**. Change the net amount of the page to a wrong value: the system refuses it, because the sums do not match.
+2. Correct it again, but enter any bank account in **Bank account (IBAN)** and confirm. The invoice stops, because the account differs from the supplier master.
+
+Your own files work too: **Invoices and postings**, **Import invoice**. Use invented invoices only.
+
 Things to try that should fail: approve your own requisition, confirm the receipt of a purchase you approved, name your manager as substitute for your receipts, order for yourself, change one log entry secretly (Audit and controls, as Nadia Fournier), send an invoice twice, record an index value as a purchaser, accept a contract invoice above the approved maximum.
 
 ## Automated tests
 
 | Suite | What it proves | Command |
 | --- | --- | --- |
-| Prototype | All 32 cases end as expected, postings balance, budgets are released, blocked actions stay blocked | `cd prototype && python -m pytest tests` |
+| Prototype | All 35 cases end as expected, postings balance, budgets are released, blocked actions stay blocked | `cd prototype && python -m pytest tests` |
 | PostgreSQL | Triggers, segregation of duties, visible and changeable rows for every person, parallel log writers, full prototype data load | `P2P_PG_URL=... python -m pytest tests/postgres` |
 | Flowable engine | The BPMN and DMN files run on the engine with run-time approvers | `cd tests/flowable && mvn test` |
-| Flowable server | All 32 cases give the same steps, postings and budgets as in the built-in mode, also when connections break | `cd prototype && FLOWABLE_TEST_URL=http://localhost:8090/flowable-rest python -m pytest tests/test_flowable.py` |
+| Flowable server | All 35 cases give the same steps, postings and budgets as in the built-in mode, also when connections break | `cd prototype && FLOWABLE_TEST_URL=http://localhost:8090/flowable-rest python -m pytest tests/test_flowable.py` |
 | Container | The image starts and one purchase runs to its posting, with and without Flowable | `python tools/smoke.py http://localhost:8000` |
 
 The Flowable server test empties the engine it is pointed at. Use one that holds nothing else. GitHub runs all suites for every pull request ([workflow](../.github/workflows/tests.yml)).

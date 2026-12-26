@@ -2,7 +2,7 @@
 database transaction; Flowable (flowable.py) queues the same calls for the Flowable engine."""
 from .bpmn import CALLS, NODES, START, follow
 
-KEYS = dict(invoice_to_voucher="invoiceId", post_and_hand_over="invoiceId", finding_review="alertId", substitution="delegationId")  # all others: txnId
+KEYS = dict(invoice_to_voucher="invoiceId", post_and_hand_over="invoiceId", finding_review="alertId", substitution="delegationId", paper_intake="readingId")  # all others: txnId
 
 
 class BuiltIn:

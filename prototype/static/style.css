@@ -130,3 +130,22 @@ fieldset { border: 0; margin: 0; padding: 0; display: grid; gap: 0.75rem; min-wi
   .toast { left: 1rem; right: 1rem; bottom: 1rem; }
 }
 @media (prefers-reduced-motion: no-preference) { .btn, .nav a, .list a.item { transition: background-color 0.12s; } }
+
+/* Invoice page beside its values */
+.compare { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 1.5rem; align-items: start; }
+.pages { position: sticky; top: 1rem; max-height: calc(100dvh - 2rem); overflow: auto; display: grid; gap: 1rem; background: var(--sunken); border: 1px solid var(--line); border-radius: var(--radius); padding: 0.75rem; }
+.page { position: relative; background: #fff; }
+.page img { display: block; width: 100%; height: auto; }
+.spot { position: absolute; border: 2px solid var(--accent); background: rgb(28 91 115 / 0.14); border-radius: 2px; pointer-events: none; }
+.spot.doubt { border-color: var(--warn); background: rgb(251 239 214 / 0.35); }
+input.doubt, select.doubt { border-color: var(--warn); background: var(--warn-soft); }
+table.edit td, table.edit th { padding: 0.375rem 0.25rem; }
+table.edit th { white-space: normal; vertical-align: bottom; }
+table.edit td:first-child, table.edit th:first-child { padding-left: 1.25rem; }
+table.edit td:last-child, table.edit th:last-child { padding-right: 1.25rem; }
+table.edit input { width: 100%; min-width: 3.5rem; padding: 0.375rem; font-size: var(--text-sm); }
+table.edit .c-unit_price input, table.edit .c-net input { min-width: 4.75rem; }
+table.edit .c-description input { min-width: 9rem; }
+table.edit .btn { padding: 0 0.625rem; }
+table.edit td:not(.c-description) input { text-align: right; }
+@media (max-width: 1100px) { .compare { grid-template-columns: minmax(0, 1fr); } .pages { position: static; max-height: 60dvh; } }

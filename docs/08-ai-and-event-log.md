@@ -9,7 +9,7 @@
 | Use | What it does | Limit | Stage |
 | --- | --- | --- | --- |
 | Intake | Turns "20 chairs for the meeting room, 150 euros each" into a draft requisition | The person sees, changes and submits it | Prototype with simple rules, model can be connected |
-| Reading PDF invoices | Extracts fields where no structured invoice exists, mainly North America | Sums and tax are recalculated. A person confirms uncertain fields | After the pilot |
+| Reading PDFs and scans | Tesseract recognises the words, fixed rules find the fields. Mainly for North America | An accountant confirms every page. Sums are checked again. Typed amounts need a second accountant | Prototype. A language model can be compared later |
 | Coding proposal | Suggests local account and category from earlier purchases | The accountant confirms | After the pilot |
 | Finding explanation | Explains in two sentences why a finding exists, with links | Facts come only from the database | After the pilot |
 | Unusual patterns | Points supervision to unusual suppliers, times or amounts | A hint, never a block. No rating of employees | Later |

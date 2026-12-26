@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, Header, HTTPException, Request, Response
+from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -20,6 +21,7 @@ from .db import DB, ROOT
 from .engine import Engine
 from .flow import BuiltIn
 from .flowable import Flowable, Rest
+from .paper import is_page, shown, words
 
 STATIC = Path(__file__).parents[1] / "static"
 MAX_FILE = 5_000_000
@@ -154,7 +156,7 @@ def work(x_persona: str = Header()):
         rows = txn_rows(e)
         for t in rows:
             n = t["open"]
-            if n and open_steps is not None and n["role"] not in ("SUPPLIER", "SYSTEM") and n["action"] != "receive" and (n["process"], n["node"], n["doc"] if n["process"] == "invoice_to_voucher" else t["txn_id"]) not in open_steps:
+            if n and open_steps is not None and n["role"] not in ("SUPPLIER", "SYSTEM") and n["action"] != "receive" and (n["process"], n["node"], n["doc"] if n["process"] in ("invoice_to_voucher", "paper_intake") else t["txn_id"]) not in open_steps:
                 n["people"] = []  # the process engine has not reached this step
         boss = db.one("SELECT 1 FROM role_assignment WHERE person_id = ? AND role = 'SUPERVISOR'", x_persona)
         buyer = db.one("SELECT 1 FROM role_assignment WHERE person_id = ? AND role = 'PURCHASER'", x_persona)
@@ -163,6 +165,7 @@ def work(x_persona: str = Header()):
                         own=[t for t in rows if t["requester_id"] == x_persona],
                         findings=[a | dict(detail=e.named(a["detail"])) for a in db.q("SELECT * FROM control_alert WHERE status = 'OPEN' ORDER BY alert_id DESC")] if boss else [],
                         asked=[d for d in e.substitutions() if d["status"] == "PROPOSED" and d["delegate_id"] == x_persona],
+                        pages=e.free_pages(x_persona),
                         price_changes=db.val("SELECT COUNT(*) FROM catalogue_change WHERE status = 'PROPOSED'") if buyer else 0))
 
 
@@ -204,6 +207,7 @@ def one_txn(txn: str):
             i["postings"] = db.q("SELECT p.*, l.name FROM posting_line p LEFT JOIN local_acct l ON l.local_acct = p.local_acct AND l.ent_code = ? WHERE invoice_id = ? ORDER BY seq", i["ent_code"], n)
             i["assets"] = db.q("SELECT * FROM asset_candidate WHERE invoice_id = ?", n)
             i["deferrals"] = db.q("SELECT * FROM deferral WHERE invoice_id = ? ORDER BY period", n)
+        t["readings"] = db.q("SELECT reading_id, method, status, received_at, checked_by, checked_at, invoice_id, second_person FROM invoice_reading WHERE txn_id = ? ORDER BY reading_id", txn)
         t["messages"] = db.q("SELECT * FROM outbound_message WHERE txn_id = ? ORDER BY message_id", txn)
         t["events"] = e.readable(db.q("SELECT seq, occurred_at, actor_id, actor_role, action, doc_id, process_id, node_id, detail, hash FROM event_log WHERE txn_id = ? ORDER BY seq", txn))
         return out(t)
@@ -375,9 +379,12 @@ def invoice_original(inv: str):
         i = db.one("SELECT source_file, source_format FROM invoice WHERE invoice_id = ?", inv)
     if not i:
         raise HTTPException(404, "Invoice not found")
-    pdf = i["source_format"] == "HYBRID_PDF"
-    return Response(i["source_file"], media_type="application/pdf" if pdf else "application/xml",
-                    headers={"X-Content-Type-Options": "nosniff", "Content-Disposition": f'attachment; filename="{inv}.{"pdf" if pdf else "xml"}"'})
+    return original(i["source_file"], inv)
+
+
+def original(raw, name):
+    kind = {b"%PDF": "application/pdf", b"\x89PNG": "image/png", b"\xff\xd8\xff\xe0": "image/jpeg", b"II*\0": "image/tiff", b"MM\0*": "image/tiff"}.get(raw.lstrip()[:4], "image/jpeg" if raw[:3] == b"\xff\xd8\xff" else "application/xml")
+    return Response(raw, media_type=kind, headers={"X-Content-Type-Options": "nosniff", "Content-Disposition": f'attachment; filename="{name}.{kind.split("/")[1]}"'})
 
 
 @app.post("/api/invoices/import")
@@ -385,12 +392,65 @@ async def import_invoice(request: Request, x_persona: str = Header()):
     raw = await request.body()
     if len(raw) > MAX_FILE:
         raise Invalid("The file is larger than 5 MB")
+    try:
+        plain = is_page(raw)
+        if plain:
+            await run_in_threadpool(words, raw)  # takes seconds for a scan, therefore before the database is locked
+    except ValueError as x:
+        raise Invalid(str(x)) from x
     with unit(x_persona) as e:
         try:
+            if plain:
+                rid = e.receive_page(raw)
+                return dict(reading_id=rid, visible=e.sees_page(x_persona, db.val("SELECT ent_code FROM invoice_reading WHERE reading_id = ?", rid)))
             inv = e.intake(raw, "EMAIL")
         except ValueError as x:
             raise Invalid(str(x)) from x
         return dict(invoice_id=inv, txn_id=db.val("SELECT txn_id FROM invoice WHERE invoice_id = ?", inv))
+
+
+# ---- invoices without embedded data ------------------------------------------------
+def page_of(e, actor, rid):
+    """Pages show bank accounts and prices: accountants see their entities, supervision sees all."""
+    r = db.one("SELECT reading_id, txn_id, ent_code, source_file, proposal FROM invoice_reading WHERE reading_id = ?", rid)
+    if not r:
+        raise HTTPException(404, "Page not found")
+    if not e.sees_page(actor, r["ent_code"]):
+        raise HTTPException(403, "Only accountants of the entity and supervision see invoice pages")
+    return r
+
+
+@app.get("/api/readings/{rid}")
+def one_reading(rid: str, x_persona: str = Header()):
+    with unit(x_persona) as e:
+        page_of(e, x_persona, rid)
+        return out(e.reading(rid))
+
+
+@app.get("/api/readings/{rid}/page/{n}.png")
+def page_image(rid: str, n: int, x_persona: str = Header()):
+    with unit(x_persona) as e:
+        r = page_of(e, x_persona, rid)
+    kept = json.loads(r["proposal"]).get("pages", [])
+    if not 1 <= n <= len(kept):
+        raise HTTPException(404, "Page not found")
+    return Response(shown(r["source_file"], n - 1, kept[n - 1]["turn"]), media_type="image/png", headers={"Cache-Control": "private, no-store"})
+
+
+@app.get("/api/readings/{rid}/original")
+def page_original(rid: str, x_persona: str = Header()):
+    with unit(x_persona) as e:
+        return original(page_of(e, x_persona, rid)["source_file"], rid)
+
+
+@app.post("/api/readings/{rid}/check")
+def check_reading(rid: str, body: dict[str, Any], x_persona: str = Header()):
+    with db.lock:
+        txn = db.val("SELECT txn_id FROM invoice_reading WHERE reading_id = ?", rid)
+    with unit(x_persona, txn, "check an invoice page") as e:
+        e.check_page(x_persona, rid, body)
+    with db.lock:
+        return out(db.one("SELECT txn_id, invoice_id, status FROM invoice_reading WHERE reading_id = ?", rid))
 
 
 # ---- supervision ---------------------------------------------------------------

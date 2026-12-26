@@ -3,6 +3,7 @@
 Each scenario holds the requisition, the scripted decisions per step, an optional stop point for the
 initial data set, and the results the automated tests expect.
 """
+import json
 from datetime import date, timedelta
 from decimal import Decimal
 
@@ -132,8 +133,20 @@ SCENARIOS = {
                 expect=dict(status="Running contract", approvers=["hugo", "isabelle", "philippe"], levels=[1, 2, 3], accounts=["613200"], exceptions=["AMOUNT"], refused=1, gross=14490.3)),
     "S32": dict(name="Higher maximum for a running contract", shows=["Contract change", "New approval", "Contract by use"], who="marc", raises="S30", need=dict(ent_code="DE01", ceiling=1.25, amount=1.2, reason="Ten more numbers from January"),
                 expect=dict(status="Complete", approvers=["anna"], levels=[1], invoices=0)),
+    "S33": dict(name="Scanned invoice from Québec", shows=["Invoice without embedded data", "Text recognition", "Compared by an accountant", "GST and QST", "Service"], who="emilie",
+                need=dict(title="Trade fair stand Québec City", justification="Regional launch event", supplier_id="S-AGENCE", proj_code="P-NORTH", lines=[line("Stand design", "MARKETING", 1, 2400), line("Stand crew", "MARKETING", 6, 480)]),
+                script=dict(invoice=dict(sends="SCAN")), stop="check",
+                expect=dict(status="Complete", tax_codes=["CA-GST5", "QC-QST"], gross=6070.68, formats=["PAGE"], checked=["CONFIRMED"])),
+    "S34": dict(name="US invoice as a plain PDF", shows=["Invoice without embedded data", "Compared by an accountant", "US sales tax", "Goods"], who="mia",
+                need=dict(title="Pallet racks for the dock", justification="More storage before the spring season", supplier_id="S-LONESTAR", lines=[line("Pallet rack", "SAFETY", 6, 340), line("Rack protector", "SAFETY", 12, 45)]),
+                script=dict(invoice=dict(sends="PDF")),
+                expect=dict(status="Complete", tax_codes=["TX-825"], gross=2792.85, formats=["PAGE"], checked=["CONFIRMED"])),
+    "S35": dict(name="Incomplete page goes back", shows=["Invoice without embedded data", "Page returned to supplier", "Correct invoice follows", "GST and QST"], who="emilie",
+                need=dict(title="Photo shoot for the brand launch", justification="Pictures for the regional press", supplier_id="S-AGENCE", proj_code="P-NORTH", lines=[line("Photo shoot, two days", "MARKETING", 1, 3600)]),
+                script=dict(invoice=[dict(sends="PDF", leaves_out=["tax_id", "number"]), dict(sends="PDF")], check=[dict(accept=False, reason="The invoice number and your GST and QST numbers are missing"), {}]),
+                expect=dict(status="Complete", tax_codes=["CA-GST5", "QC-QST"], invoices=1, formats=["PAGE"], checked=["RETURNED", "CONFIRMED"])),
 }
-DEFAULTS = dict(approve=dict(approve=True, comment=""), resolve=dict(accept=True, reason="Checked"), receive={}, invoice={}, order={}, post={})
+DEFAULTS = dict(check={}, approve=dict(approve=True, comment=""), resolve=dict(accept=True, reason="Checked"), receive={}, invoice={}, order={}, post={})
 
 
 def need_of(e: Engine, need):
@@ -209,6 +222,9 @@ def advance(e: Engine, txn):
     if action == "rfq_award" and "supplier_id" not in params:
         best = e.bid_scores(nxt["doc"])[0]
         params = dict(supplier_id=best["supplier_id"], reason=f"Highest score ({best['score']})")
+    if action == "check" and params.get("accept", True):  # the scripted accountant enters what stands on the page
+        seen = e.db.state("page:" + nxt["doc"])
+        params["values"] = json.loads(seen) if seen else e.proposed(nxt["doc"])
     if action == "resolve":
         kinds = {r["kind"] for r in e.db.q("SELECT kind FROM invoice_exception WHERE invoice_id = ? AND status = 'OPEN'", nxt["doc"])} if nxt else set()
         if not s and kinds & {"DUPLICATE", "BANK_MISMATCH", "NO_APPROVAL"}:

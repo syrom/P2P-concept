@@ -16,6 +16,8 @@ With Docker:
 docker compose up --build
 ```
 
+The image contains Tesseract for scanned invoices.
+
 Or with Python (tested on 3.14):
 
 ```
@@ -24,7 +26,9 @@ pip install -r requirements.txt
 python -m uvicorn app.main:app --port 8000
 ```
 
-Then open http://localhost:8000. Choose a person at the top right. **Processes and tests** lists the 32 test cases. The guide is in [Test cases](docs/09-test-cases.md).
+Scans also need Tesseract 5 with its languages, for example `apt-get install tesseract-ocr tesseract-ocr-fra tesseract-ocr-deu tesseract-ocr-spa`. Without it, an accountant types the values of a scan. PDFs with text work either way.
+
+Then open http://localhost:8000. Choose a person at the top right. **Processes and tests** lists the 35 test cases. The guide is in [Test cases](docs/09-test-cases.md).
 
 With a real Flowable server as process engine:
 

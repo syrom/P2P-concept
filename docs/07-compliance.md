@@ -45,7 +45,7 @@ The other EU countries with an ENT need the same short check. The brief does not
 
 | Rule | What it means here | Status |
 | --- | --- | --- |
-| For input tax credits the required invoice details increase at CAD 100 and CAD 500 ([CRA](https://www.canada.ca/en/revenue-agency/services/forms-publications/publications/news118/news118-excise-gst-hst-news-no-118.html)) | Check on receipt, including the supplier's tax number | Target |
+| For input tax credits the required invoice details increase at CAD 100 and CAD 500 ([CRA](https://www.canada.ca/en/revenue-agency/services/forms-publications/publications/news118/news118-excise-gst-hst-news-no-118.html)) | The accountant gets a hint when the GST or QST number is missing on a page without embedded data, and a reminder from CAD 500 | Prototype |
 | Records for six years, kept in Canada unless the CRA permits otherwise ([CRA](https://www.canada.ca/en/revenue-agency/services/tax/technical-information/excise-taxes-other-levies/memoranda/x6-1-books-records.html)) | **Decision needed:** ask for permission or keep a copy in Canada | Open |
 | GST 5 % and QST 9.975 % in Québec ([Revenu Québec](https://www.revenuquebec.ca/en/businesses/consumption-taxes/gsthst-and-qst/basic-rules-for-applying-the-gsthst-and-qst/)). Other provinces differ ([CRA](https://www.canada.ca/en/revenue-agency/services/tax/businesses/topics/gst-hst-businesses/charge-collect-which-rate/calculator.html)) | One tax row per component and line | Québec in the prototype. Others are added as data |
 | Québec: software in French, including in-house software ([OQLF](https://www.oqlf.gouv.qc.ca/francisation/entreprises/outils-logiciels.html)) | The user interface needs French before go-live in Québec | The whole interface is available in French, including messages and process diagrams. Master data and typed texts are not. A Québec employee has to review the wording |
@@ -91,13 +91,13 @@ Further rates in the demo data: Germany 19 % and 7 % ([Finanzamt Nürnberg](http
 
 | What | In the log | Elsewhere | After the retention period |
 | --- | --- | --- | --- |
-| Person | Pseudonym from HRTB, for example `HR-7F3K2Q` | Table `person` connects it with the name | HRTB and this system delete the connection. The entry then points to nobody |
+| Person | Pseudonym from HRTB, for example `HR-7F3K2Q` | Table `person` connects it with the name | HRTB and this system delete the connection. How far the entry can then still be traced depends on how HRTB forms the pseudonym |
 | Comment, reason, note, conclusion | A fingerprint, mixed with a random value | Table `event_text` | The daily supervision run deletes the text and the random value, and logs how many |
 | Amounts, documents, steps | In clear text | | Stay with the log |
 
-The chain stays valid after a deletion, because it only covers the fingerprints. The check also notices when somebody changes a typed text or deletes it too early. The period is a rule in the table `policy`, with ten years as the start value.
+The chain stays valid after a deletion, because it only covers the fingerprints. The check also notices when somebody changes a typed text or deletes it too early. The period is a rule in the table `policy`, with ten years as the start value. COMP confirmed ten years for the prototype on 26 December 2026. Local periods may follow later.
 
-**Limits.** As long as the connection exists, pseudonymised data are still personal data ([EDPB guidelines 01/2025](https://www.edpb.europa.eu/system/files/2025-01/edpb_guidelines_202501_pseudonymisation_en.pdf), [CNIL](https://www.cnil.fr/fr/identifier-les-donnees-personnelles)). The rules on access, information and deletion therefore still apply. Requisitions, approvals and findings themselves keep names and texts and need their own deletion run, which does not exist yet ([issue 26](https://github.com/syrom/P2P-concept/issues/26)). The prototype does not delete the connection between pseudonym and name.
+**Limits.** As long as the connection exists, pseudonymised data are still personal data ([EDPB guidelines 01/2025](https://www.edpb.europa.eu/system/files/2025-01/edpb_guidelines_202501_pseudonymisation_en.pdf), [CNIL](https://www.cnil.fr/fr/identifier-les-donnees-personnelles)). The rules on access, information and deletion therefore still apply. The pseudonym is not random, by decision of COMP of 26 December 2026. The project owner is responsible for this choice. Requisitions, approvals and findings themselves keep names and texts and need their own deletion run, which does not exist yet ([issue 26](https://github.com/syrom/P2P-concept/issues/26)). The prototype does not delete the connection between pseudonym and name.
 
 ## Data protection
 

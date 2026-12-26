@@ -2,6 +2,8 @@
 from datetime import date, datetime
 from decimal import Decimal as D
 
+from .hrtb import take_people
+
 START = datetime(2026, 11, 2, 8, 0)
 D0 = date(2020, 1, 1)
 
@@ -48,6 +50,7 @@ PEOPLE = [
     ("sofia", "Sofia Benali", "FR01", "FR-PUR", "philippe", "Senior purchaser", ["PURCHASER"]),
     ("marc", "Marc Petit", "FR01", "FR-PUR", "philippe", "Purchaser", ["PURCHASER"]),
     ("claire", "Claire Dubois", "FR01", "FR-FIN", "luc", "AP accountant EU and Asia", ["ACCOUNTANT"]),
+    ("yves", "Yves Morel", "FR01", "FR-FIN", "luc", "Head of accounts payable", ["ACCOUNTANT"]),
     ("nadia", "Nadia Fournier", "FR01", "FR-AUD", "philippe", "Head of internal audit", ["SUPERVISOR"]),
     ("karl", "Karl Brandt", "DE01", "DE-OPS", "philippe", "Managing director Germany", ["APPROVER"]),
     ("anna", "Anna Schmidt", "DE01", "DE-OPS", "karl", "Plant manager", ["APPROVER"]),
@@ -64,9 +67,9 @@ PEOPLE = [
     ("priya", "Priya Nair", "SG01", "SG-OPS", "philippe", "Country manager Singapore", ["APPROVER"]),
     ("wei", "Wei Tan", "SG01", "SG-OPS", "priya", "Office manager", []),
 ]
-# Pseudonyms from HRTB for the event log: random, stable, never used again for another person.
+# Pseudonyms from HRTB for the event log: they never change and are never used for another person.
 LOG_IDS = {"philippe": "HR-CD5B7D", "isabelle": "HR-MRVQPG", "hugo": "HR-AZ4TKF", "camille": "HR-4J9XQJ", "luc": "HR-68TVYS", "sofia": "HR-YVAT65",
-           "marc": "HR-5266Z2", "claire": "HR-2WZXYY", "nadia": "HR-TM9EDJ", "karl": "HR-MDZXYY", "anna": "HR-YCVQW8", "jonas": "HR-VA2DHN",
+           "marc": "HR-5266Z2", "claire": "HR-2WZXYY", "nadia": "HR-TM9EDJ", "yves": "HR-9KDT4W", "karl": "HR-MDZXYY", "anna": "HR-YCVQW8", "jonas": "HR-VA2DHN",
            "lena": "HR-T8W5HT", "javier": "HR-2ZGK5F", "lucia": "HR-7GXM3K", "olivier": "HR-32RW7H", "emilie": "HR-D263D2", "karen": "HR-Z2KPMZ",
            "david": "HR-5MK83X", "mia": "HR-YRWTB2", "ryan": "HR-49ZJ6A", "priya": "HR-8ABR6P", "wei": "HR-ZDERKA"}
 ACCOUNTANT_ENTS = {"claire": ["FR01", "DE01", "ES01", "SG01"], "ryan": ["CA01", "US01"]}
@@ -171,8 +174,8 @@ def load(db):
     for e in all_ents:
         for n, above in LEVELS:
             db.ins("approval_level", ent_code=e, level=n, above_eur=D(above), valid_from=D0, valid_to=None)
-    for pid, name, ent, dept, mgr, title, roles in PEOPLE:
-        db.ins("person", person_id=pid, name=name, ent_code=ent, dptmt_code=dept, manager_id=mgr, job_title=title, active=True, log_id=LOG_IDS[pid])
+    take_people(db, [dict(person_id=pid, name=name, ent_code=ent, dptmt_code=dept, manager_id=mgr, job_title=title, active=True, log_id=LOG_IDS[pid]) for pid, name, ent, dept, mgr, title, _ in PEOPLE])
+    for pid, _, ent, _, _, _, roles in PEOPLE:
         db.ins("role_assignment", person_id=pid, role="REQUESTER", ent_code=ent)
         for r in roles:
             scope = {"ACCOUNTANT": ACCOUNTANT_ENTS.get(pid), "APPROVER": [ent]}.get(r) or all_ents

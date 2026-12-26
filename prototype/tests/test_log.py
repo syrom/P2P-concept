@@ -4,7 +4,8 @@ import re
 
 import pytest
 from app import scenarios
-from app.errors import Denied
+from app.errors import Denied, Invalid
+from app.hrtb import take_people
 
 
 def test_no_name_no_employee_id_and_no_typed_text_in_the_log(full):
@@ -67,3 +68,19 @@ def test_the_screen_shows_names(fresh):
     with pytest.raises(Denied) as x:
         e.need_role("camille", "PURCHASER", "FR01")
     assert e.named(str(x.value)).startswith(e.person("camille")["name"])
+
+
+def person(e, pid, **changed):
+    return dict(e.db.one("SELECT * FROM person WHERE person_id = ?", pid), **changed)
+
+
+@pytest.mark.parametrize("change, text", [(dict(log_id="HR-OTHER1"), "never change"), (dict(log_id=None), "no usable"), (dict(log_id="A B"), "no usable"), (dict(person_id="new"), "two people")])
+def test_hrtb_must_deliver_a_stable_pseudonym(fresh, change, text):
+    e = fresh
+    good = person(e, "mia", job_title="Facility manager")
+    with pytest.raises(Invalid, match=text):
+        take_people(e.db, [good, person(e, "hugo", **change)])
+    assert person(e, "mia")["job_title"] == "Facility assistant", "nothing is taken from a faulty delivery"
+    take_people(e.db, [good, person(e, "hugo", person_id="new", log_id="P.4711/x", name="Nora Neu")])
+    assert person(e, "mia")["job_title"] == "Facility manager"
+    assert e.named("Asked P.4711/x.") == "Asked Nora Neu.", "any format of HRTB is understood"
