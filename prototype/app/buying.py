@@ -263,7 +263,7 @@ class Buying:
         channel = "LONG_TERM" if plan else "CATALOGUE" if framework else "ONE_OFF"
         needs_rfq = channel == "ONE_OFF" and total_eur >= self.policy("RFQ_THRESHOLD_EUR")
         if not supplier and not needs_rfq:
-            raise Invalid("Choose a supplier. Only purchases above the sourcing threshold find one through an RFQ")
+            raise Invalid("Choose a supplier. Only purchases above the sourcing threshold get one through a sourcing event.")
         payment = d.get("payment_type") or "STANDARD"
         if payment not in PAY_NODE:
             raise Invalid(f"Unknown payment type {payment}")

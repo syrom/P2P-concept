@@ -230,8 +230,8 @@ def preview(body: dict[str, Any], x_persona: str = Header()):
     with db.lock:
         try:
             p = engine.prepare(x_persona, requisition(body))
-        except Denied as x:
-            raise Invalid(str(x)) from x  # a preview is not an attempt
+        except (Denied, Invalid) as x:
+            return dict(problem=str(x))  # normal while typing, and a preview is not an attempt
         p["steps"] = [dict(approver_id=a, acting_id=b, basis=c) for a, b, c in p["steps"]]
         return out(p)
 

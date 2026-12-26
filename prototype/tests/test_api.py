@@ -58,8 +58,8 @@ def test_blocked_attempt_leaves_a_finding_but_no_change():
 def test_project_code_is_mandatory_only_in_ca01():
     line = [dict(description="Flyers", category_code="MARKETING", qty=1, unit_price=300)]
     r = c.post("/api/requisitions/preview", headers=h("emilie"), json=need(supplier_id="S-AGENCE", lines=line))
-    assert r.status_code == 422 and "PROJ_CODE" in r.json()["detail"]
-    assert c.post("/api/requisitions/preview", headers=h("emilie"), json=need(supplier_id="S-AGENCE", lines=line, proj_code="P-NORTH")).status_code == 200
+    assert "PROJ_CODE" in r.json()["problem"]
+    assert "problem" not in c.post("/api/requisitions/preview", headers=h("emilie"), json=need(supplier_id="S-AGENCE", lines=line, proj_code="P-NORTH")).json()
 
 
 @pytest.mark.parametrize("bad", [dict(title=""), dict(lines=[]), dict(lines=[dict(description="x", category_code="OFFICE", qty=-1, unit_price=1)]), dict(lines=[dict(description="x", category_code="NOPE", qty=1, unit_price=1)]),
@@ -73,7 +73,7 @@ def test_long_term_contract_from_the_form():
     r = c.post("/api/requisitions", headers=h("marc"), json=need(title="Archive service", dptmt_code="FR-PUR", lines=[], plan=plan, payment_type="RECURRING"))
     assert r.status_code == 200, r.text
     assert len(c.get("/api/txns/" + r.json()["txn_id"]).json()["schedule"]) == 12
-    assert c.post("/api/requisitions/preview", headers=h("camille"), json=need(lines=[], plan=plan)).status_code == 422
+    assert c.post("/api/requisitions/preview", headers=h("camille"), json=need(lines=[], plan=plan)).json()["problem"]
 
 
 def test_intake_and_outcome():

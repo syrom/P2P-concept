@@ -108,3 +108,33 @@ def test_application_role_sees_only_its_entities(con):
         with pytest.raises(psycopg.errors.InsufficientPrivilege):
             with con.transaction():
                 con.execute("DELETE FROM requisition")
+
+
+def test_prototype_data_satisfies_the_target_schema(con):
+    """Loads all 25 played scenarios into PostgreSQL: foreign keys, checks and the event hashes must hold there too."""
+    pytest.importorskip("duckdb")
+    import re
+    import sys
+    sys.path.insert(0, str(DB.parent / "prototype"))
+    from app import scenarios, seed
+    from app.db import DB as Duck
+    from app.engine import Engine
+    src = Duck()
+    seed.load(src)
+    scenarios.load_demo(Engine(src), full=True)
+    core = (DB / "core.sql").read_text(encoding="utf-8")
+    tables = re.findall(r"CREATE TABLE (\w+)", core)
+    con.execute("DROP DATABASE IF EXISTS p2p_demo")
+    con.execute("CREATE DATABASE p2p_demo")
+    with psycopg.connect(URL, dbname="p2p_demo", autocommit=True) as pg:
+        pg.execute(core)
+        with pg.transaction():
+            for t in tables:
+                rows = src.q(f"SELECT * FROM {t}")
+                if rows:
+                    cols = list(rows[0])
+                    pg.cursor().executemany(f"INSERT INTO {t} ({', '.join(cols)}) VALUES ({', '.join(['%s'] * len(cols))})", [list(r.values()) for r in rows])
+        pg.execute((DB / "postgres_hardening.sql").read_text(encoding="utf-8"))
+        assert pg.execute("SELECT count(*) FROM event_log").fetchone()[0] == src.val("SELECT count(*) FROM event_log") > 300
+        assert pg.execute("SELECT * FROM verify_event_log()").fetchall() == []
+        assert pg.execute("SELECT invoice_id FROM posting_line GROUP BY 1 HAVING sum(CASE side WHEN 'D' THEN amount ELSE -amount END) <> 0").fetchall() == []

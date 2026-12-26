@@ -1,0 +1,14 @@
+# Runs the prototype: docker compose up --build, then open http://localhost:8000
+services:
+  prototype:
+    build: { context: ., dockerfile: prototype/Dockerfile }
+    ports: ["127.0.0.1:8000:8000"]
+    environment:
+      P2P_DB: /data/p2p.duckdb
+      # Optional: any OpenAI-compatible endpoint, own GPU server or cloud
+      AI_BASE_URL: ${AI_BASE_URL:-}
+      AI_MODEL: ${AI_MODEL:-}
+      AI_API_KEY: ${AI_API_KEY:-}
+    volumes: [p2p-data:/data]
+volumes:
+  p2p-data:

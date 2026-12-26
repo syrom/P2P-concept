@@ -39,7 +39,9 @@ def rules(db, text, ent):
     if m:
         price, currency = number(m[2] or m[3]), CUR[(m[1] or m[4]).lower()]
         rest = t[:m.start()] + " " + t[m.end():]
-    q = re.search(r"(?<![\w.,-])(\d{1,5})(?![\w.,-]*\d)(?!\s*(?:cm|mm|inch|%))\b", rest)
+    q = re.search(r"(?<![\w.,-])(\d{1,5})(?![\w.,-]*\d)(?!\s*(?:cm|mm|inch|%))\s*(?:x\s+)?(?=[^\W\d_]|$)", rest)
+    if q and re.search(r"\b(?:hall|halle|room|raum|building|floor|site|phase|level|batiment|bâtiment|salle)\s*$", rest[:q.start()], re.I):
+        q = None  # "hall 3" names a place, not a quantity
     qty = int(q[1]) if q else 1
     if m:
         per_unit = re.search(r"\b(each|per|apiece|unit|pro|je|chacun|par|à|at)\b|@", t, re.I) or qty == 1
@@ -53,7 +55,10 @@ def rules(db, text, ent):
     items = sorted(((len(tw & words(i["name"])), i["item_id"], i) for i in db.q("""SELECT i.*, k.ent_code, k.title FROM catalogue_item i JOIN catalogue USING (catalogue_id) JOIN contract k USING (contract_id)
                                                                                  WHERE i.active AND k.ent_code = ?""", ent)), key=lambda x: (-x[0], x[1]))
     item = items[0][2] if items and items[0][0] else None
-    line = dict(description=re.sub(r"\s+", " ", t)[:120], category_code=cat if hits else None, qty=qty, unit_price=price)
+    what = rest if not q else rest[:q.start()] + " " + rest[q.end():]
+    what = re.sub(r"\b(?:we|i)\s+(?:need|want|would like)\b|\b(?:please|bitte|about|approx|around|environ|ca)\b|\b(?:order|buy)\b|\b(?:at|for|für|pour|à|je|per|each|apiece|total)\s*(?=$|[.,;]|\s{2,})|@", " ", what, flags=re.I)
+    what = re.sub(r"\s+([.,;])", r"\1", re.sub(r"\s+", " ", what)).strip(" .,;") or t
+    line = dict(description=what[:1].upper() + what[1:120], category_code=cat if hits else None, qty=qty, unit_price=price)
     if item:
         line = dict(item_id=item["item_id"], description=item["name"], category_code=item["category_code"], qty=qty, unit_price=float(item["price"]))
         currency = item["currency"]
@@ -64,8 +69,7 @@ def rules(db, text, ent):
         why.append("No category recognised, please choose one")
     sup = next((s["supplier_id"] for s in db.q("SELECT supplier_id, name FROM supplier") if s["name"].split()[0].lower() in t.lower()), None)
     conf = 0.9 if item else min(0.85, 0.35 + 0.2 * min(hits, 2) + (0.1 if price else 0) + (0.1 if q else 0))
-    title = re.sub(r"^(we|i)\s+(need|want|would like)\s+|^please\s+(order|buy)\s+", "", t, flags=re.I)[:80]
-    return dict(title=title[:1].upper() + title[1:], currency=currency, supplier_id=sup, lines=[line], reasons=why, confidence=round(conf, 2))
+    return dict(title=what[:1].upper() + what[1:80], currency=currency, supplier_id=sup, lines=[line], reasons=why, confidence=round(conf, 2))
 
 
 def model(db, text, ent):

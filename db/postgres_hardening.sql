@@ -94,8 +94,8 @@ CREATE TRIGGER sod BEFORE INSERT OR UPDATE ON purchase_order FOR EACH ROW EXECUT
 
 -- 5. Database roles -----------------------------------------------------------
 -- p2p_app: application, no DDL. p2p_audit: read only. Table owner is used by migrations only.
-CREATE ROLE p2p_app NOLOGIN;
-CREATE ROLE p2p_audit NOLOGIN;
+DO $$ BEGIN CREATE ROLE p2p_app NOLOGIN; EXCEPTION WHEN duplicate_object THEN NULL; END $$; -- roles are shared by all databases of a server
+DO $$ BEGIN CREATE ROLE p2p_audit NOLOGIN; EXCEPTION WHEN duplicate_object THEN NULL; END $$; -- roles are shared by all databases of a server
 GRANT USAGE ON SCHEMA public TO p2p_app, p2p_audit;
 GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA public TO p2p_app;
 REVOKE UPDATE ON event_log, ledger_anchor, commitment, posting_line, receipt, receipt_line,
