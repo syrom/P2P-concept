@@ -224,8 +224,18 @@ Executable file: [`supervision.bpmn`](../processes/supervision.bpmn)
 | --- | --- | --- | --- | --- |
 | Start and end substitutions | P2P system | Automatic | Starts and ends the substitutions of the day and moves open approvals. | Requests without an answer end with their period. |
 | Run automatic controls | P2P system | Automatic | Runs rule checks: order splitting, large approvals by substitutes, notice dates, payment terms, and compares the engine with the documents. | The rules are listed in the controls section below. |
-| Verify event log | P2P system | Automatic | Recalculates every fingerprint in the event log. | The first altered entry is named. |
-| Seal the closed days | P2P system | Automatic | Seals each closed day and requests a qualified timestamp. | Proves that the log existed in this form on that day. |
+| Verify event log | P2P system | Automatic | Recalculates every fingerprint in the event log and every seal. | The first altered entry, or the first seal that no longer fits, is named and becomes a finding. |
+
+## Hourly seal of the event log
+
+![Hourly seal of the event log](diagrams/process-log-seal.svg)
+
+Executable file: [`log_seal.bpmn`](../processes/log_seal.bpmn)
+
+| Step | Who | Type | What happens | Control or rule |
+| --- | --- | --- | --- | --- |
+| Check new entries and last seal | P2P system | Automatic | Recalculates the last seal and every entry after it. | An altered log is never sealed. Supervision gets a finding. |
+| Seal the closed hours | P2P system | Automatic | Seals the entries of each closed hour with one fingerprint. | Planned: a qualified timestamp for each seal ([issue 9](https://github.com/syrom/P2P-concept/issues/9)). Without it, a seal proves nothing against a person who can also change the seals. |
 
 ## Review of a finding
 
@@ -287,6 +297,6 @@ In the prototype every role can read everything, so that testers can follow a pu
 | Contract will exceed its maximum | Detects | After every posting and index value | Automated test |
 | Contract notice date is near, payment term too long | Detects | Daily control | Demo data |
 | Blocked attempts | Detects | Logged and raised as a finding | S18 |
-| Event log altered | Detects | Daily check and on demand | Audit page |
+| Event log or seal altered | Detects | Hourly for new entries, daily for all, and on demand | Automated test, audit page |
 
 Tolerances and thresholds sit in the `policy` table, approval levels in `approval_level`. Both change without a software release.

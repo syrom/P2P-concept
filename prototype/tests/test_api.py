@@ -142,3 +142,8 @@ def test_substitute_through_the_api():
     assert {d["delegation_id"]: d["status"] for d in c.get("/api/delegations").json()}[did] == "ACTIVE"
     assert c.post(f"/api/delegations/{did}/end", headers=h("camille")).status_code == 200
     assert c.post(f"/api/delegations/{did}/end", headers=h("camille")).status_code == 422
+
+
+def test_pseudonyms_are_not_delivered():
+    assert "HR-" not in c.get("/api/meta").text
+    assert "HR-" not in c.get("/api/controls", headers=h("nadia")).text

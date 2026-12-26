@@ -3,7 +3,8 @@
 
 -- 1. Hash-chained event log -------------------------------------------------
 -- Writers call append_event(); the function serialises appends before reading the chain head,
--- otherwise two concurrent sessions could fork the chain.
+-- otherwise two concurrent sessions could fork the chain. Only the worker may name the actor.
+-- Sessions of persons call append_my_event(), section 6, which takes the actor from the sign-in.
 CREATE FUNCTION event_hash(p_seq BIGINT, p_at TIMESTAMP, p_actor TEXT, p_role TEXT, p_action TEXT,
                            p_txn TEXT, p_doc TEXT, p_process TEXT, p_node TEXT, p_detail TEXT, p_prev TEXT)
 RETURNS TEXT LANGUAGE sql IMMUTABLE AS $$
@@ -36,6 +37,25 @@ CREATE FUNCTION verify_event_log() RETURNS TABLE (broken_seq BIGINT, reason TEXT
      OR hash IS DISTINCT FROM event_hash(seq, occurred_at, actor_id, actor_role, action, txn_id, doc_id,
                                          process_id, node_id, detail, prev_hash)
   ORDER BY seq LIMIT 1
+$$;
+
+-- One fingerprint for the entries from p_first to p_last. NULL when one of them is missing.
+CREATE FUNCTION merkle_root(p_first BIGINT, p_last BIGINT) RETURNS TEXT LANGUAGE plpgsql STABLE AS $$
+DECLARE v TEXT[];
+BEGIN
+  v := ARRAY(SELECT hash FROM event_log WHERE seq BETWEEN p_first AND p_last ORDER BY seq);
+  IF cardinality(v) <> p_last - p_first + 1 THEN RETURN NULL; END IF;
+  WHILE cardinality(v) > 1 LOOP
+    v := ARRAY(SELECT encode(sha256(convert_to(v[i] || COALESCE(v[i + 1], v[i]), 'UTF8')), 'hex') FROM generate_series(1, cardinality(v), 2) i ORDER BY i);
+  END LOOP;
+  RETURN v[1];
+END $$;
+-- Returns every seal that does not fit. A chain that somebody rewrote completely is intact in itself and is found only here.
+CREATE FUNCTION verify_seals() RETURNS TABLE (broken_hour TIMESTAMP, reason TEXT) LANGUAGE sql STABLE AS $$
+  SELECT anchor_hour, CASE WHEN first_seq <> expected THEN 'gap' ELSE 'content' END
+  FROM (SELECT a.*, COALESCE(lag(last_seq) OVER (ORDER BY first_seq), 0) + 1 AS expected FROM ledger_anchor a) x
+  WHERE first_seq <> expected OR root_hash IS DISTINCT FROM merkle_root(first_seq, last_seq)
+  ORDER BY first_seq
 $$;
 
 -- Typed texts are kept beside the log. Returns every text that was changed, or deleted before its period was over.
@@ -87,6 +107,59 @@ BEGIN
 END $$;
 CREATE TRIGGER freeze_closed BEFORE UPDATE OR DELETE ON invoice FOR EACH ROW EXECUTE FUNCTION freeze_closed_invoice();
 
+-- Its lines, taxes, exceptions and postings are frozen with it, and nothing is added.
+CREATE FUNCTION freeze_with_invoice() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE v TEXT := CASE WHEN TG_OP = 'INSERT' THEN NEW.invoice_id ELSE OLD.invoice_id END;
+BEGIN
+  IF EXISTS (SELECT 1 FROM invoice WHERE invoice_id = v AND status IN ('POSTED','REFUSED')) THEN
+    RAISE EXCEPTION 'invoice % is closed; correct it with a new document', v USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  RETURN COALESCE(NEW, OLD);
+END $$;
+DO $$
+DECLARE t TEXT;
+BEGIN
+  FOREACH t IN ARRAY ARRAY['invoice_line','invoice_exception','invoice_tax','posting_line'] LOOP
+    EXECUTE format('CREATE TRIGGER freeze_with_invoice BEFORE INSERT OR UPDATE OR DELETE ON %I FOR EACH ROW EXECUTE FUNCTION freeze_with_invoice()', t);
+  END LOOP;
+END $$;
+
+-- Decided and sent documents: from the listed states on, only the listed columns may still change. Nothing is deleted.
+-- Arguments: states (empty for all), columns that stay open.
+CREATE FUNCTION freeze_row() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF (TG_ARGV[0] = '' OR to_jsonb(OLD) ->> 'status' = ANY (string_to_array(TG_ARGV[0], ',')))
+     AND (TG_OP = 'DELETE' OR to_jsonb(NEW) - string_to_array(TG_ARGV[1], ',') <> to_jsonb(OLD) - string_to_array(TG_ARGV[1], ',')) THEN
+    RAISE EXCEPTION '% is closed', TG_TABLE_NAME USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  RETURN COALESCE(NEW, OLD);
+END $$;
+CREATE TRIGGER freeze_row BEFORE UPDATE OR DELETE ON requisition FOR EACH ROW EXECUTE FUNCTION freeze_row('ORDERED,REJECTED,BUDGET_BLOCKED', '');
+CREATE TRIGGER freeze_row BEFORE UPDATE OR DELETE ON approval_step FOR EACH ROW EXECUTE FUNCTION freeze_row('APPROVED,REJECTED,CANCELLED', '');
+CREATE TRIGGER freeze_row BEFORE UPDATE OR DELETE ON purchase_order FOR EACH ROW EXECUTE FUNCTION freeze_row('', 'status');
+CREATE TRIGGER freeze_row BEFORE UPDATE OR DELETE ON po_line FOR EACH ROW EXECUTE FUNCTION freeze_row('', 'qty_received,qty_invoiced');
+CREATE TRIGGER freeze_row BEFORE UPDATE OR DELETE ON contract FOR EACH ROW EXECUTE FUNCTION freeze_row('ACTIVE,ENDED', 'status,ceiling_amount,base_amount');
+CREATE TRIGGER freeze_row BEFORE UPDATE OR DELETE ON contract_schedule FOR EACH ROW EXECUTE FUNCTION freeze_row('POSTED', '');
+-- The maximum of a running contract changes only by an approved change, which an automatic step puts in force.
+CREATE FUNCTION keep_maximum() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM contract c JOIN requisition q USING (contract_id) WHERE c.amends_contract_id = NEW.contract_id AND q.status = 'ORDERED'
+                 AND (c.ceiling_amount, c.base_amount) IS NOT DISTINCT FROM (NEW.ceiling_amount, NEW.base_amount)) THEN
+    RAISE EXCEPTION 'the maximum of % needs an approved change', NEW.contract_id USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER keep_maximum BEFORE UPDATE ON contract FOR EACH ROW WHEN (OLD.status IN ('ACTIVE','ENDED')
+  AND (NEW.ceiling_amount, NEW.base_amount) IS DISTINCT FROM (OLD.ceiling_amount, OLD.base_amount)) EXECUTE FUNCTION keep_maximum();
+CREATE FUNCTION freeze_with_requisition() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM requisition WHERE pr_id = OLD.pr_id AND status IN ('ORDERED','REJECTED','BUDGET_BLOCKED')) THEN
+    RAISE EXCEPTION 'requisition % is closed', OLD.pr_id USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  RETURN COALESCE(NEW, OLD);
+END $$;
+CREATE TRIGGER freeze_with_requisition BEFORE UPDATE OR DELETE ON requisition_line FOR EACH ROW EXECUTE FUNCTION freeze_with_requisition();
+
 -- What an accountant confirmed on a page is the content of the invoice. It never changes afterwards, nor does the file.
 CREATE FUNCTION freeze_reading() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
@@ -132,14 +205,20 @@ BEGIN
       RAISE EXCEPTION 'SoD: an approver cannot confirm the receipt for %', NEW.po_id;
     END IF;
   ELSIF TG_TABLE_NAME = 'invoice' THEN
-    IF NEW.posted_by IS NOT NULL AND EXISTS (SELECT 1 FROM invoice_reading r WHERE r.source_sha256 = NEW.source_sha256 AND r.status = 'CONFIRMED' AND r.second_person
+    IF NEW.posted_by <> 'SYSTEM' AND (TG_OP = 'INSERT' OR NEW.posted_by IS DISTINCT FROM OLD.posted_by) AND (
+         EXISTS (SELECT 1 FROM requisition q WHERE q.txn_id = NEW.txn_id AND q.requester_id = NEW.posted_by)
+         OR EXISTS (SELECT 1 FROM approval_step s JOIN requisition q USING (pr_id) WHERE q.txn_id = NEW.txn_id AND s.acting_id = NEW.posted_by)
+         OR EXISTS (SELECT 1 FROM receipt r JOIN purchase_order o USING (po_id) WHERE o.txn_id = NEW.txn_id AND r.received_by = NEW.posted_by)) THEN
+      RAISE EXCEPTION 'SoD: requester, approver or receiver cannot release %', NEW.invoice_id;
+    END IF;
+    IF NEW.posted_by IS NOT NULL AND EXISTS (SELECT 1 FROM invoice_reading r WHERE (r.invoice_id = NEW.invoice_id OR r.source_sha256 = NEW.source_sha256) AND r.status = 'CONFIRMED' AND r.second_person
                                              AND NEW.posted_by IN (r.checked_by, 'SYSTEM')) THEN
       RAISE EXCEPTION 'SoD: % needs release by another accountant', NEW.invoice_id;
     END IF;
   END IF;
   RETURN NEW;
 END $$;
-CREATE TRIGGER sod BEFORE UPDATE ON invoice FOR EACH ROW EXECUTE FUNCTION check_sod();
+CREATE TRIGGER sod BEFORE INSERT OR UPDATE ON invoice FOR EACH ROW EXECUTE FUNCTION check_sod();
 CREATE TRIGGER sod BEFORE INSERT OR UPDATE ON approval_step FOR EACH ROW EXECUTE FUNCTION check_sod();
 CREATE TRIGGER sod BEFORE INSERT OR UPDATE ON purchase_order FOR EACH ROW EXECUTE FUNCTION check_sod();
 CREATE TRIGGER sod BEFORE INSERT ON receipt FOR EACH ROW EXECUTE FUNCTION check_sod();
@@ -177,9 +256,12 @@ REVOKE UPDATE ON event_log, ledger_anchor, commitment, posting_line, receipt, re
                  invoice_tax, advance_settlement, deferral, index_value, event_text FROM p2p_worker;
 REVOKE INSERT ON event_log FROM p2p_worker;           -- only through append_event()
 REVOKE SELECT ON process_command, process_step FROM p2p_app;
-REVOKE EXECUTE ON FUNCTION append_event(TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT), verify_event_log(), verify_event_text() FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION append_event(TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT) TO p2p_app, p2p_worker;
-GRANT EXECUTE ON FUNCTION verify_event_log(), verify_event_text() TO p2p_worker, p2p_audit;  -- needs all rows
+-- Persons read all columns of the employee list except the pseudonym. See p2p_person() in section 6.
+REVOKE SELECT ON person FROM p2p_app;
+GRANT SELECT (person_id, name, ent_code, dptmt_code, manager_id, job_title, active) ON person TO p2p_app;
+REVOKE EXECUTE ON FUNCTION append_event(TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT), verify_event_log(), verify_event_text(), verify_seals(), merkle_root(BIGINT,BIGINT) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION append_event(TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT) TO p2p_worker;
+GRANT EXECUTE ON FUNCTION verify_event_log(), verify_event_text(), verify_seals(), merkle_root(BIGINT,BIGINT) TO p2p_worker, p2p_audit;  -- needs all rows
 
 -- 6. Row-level security --------------------------------------------------------
 -- The API sets only the person:  SET LOCAL p2p.person = '...'  from the signed-in user's token.
@@ -218,6 +300,23 @@ CREATE FUNCTION p2p_budgets() RETURNS SETOF TEXT LANGUAGE sql STABLE SECURITY DE
   SELECT budget_id FROM budget b WHERE dimension = 'DPTMT' AND EXISTS (SELECT 1 FROM dptmt d WHERE d.dptmt_code = b.code AND d.manager_id = p2p_me())
                                     OR dimension = 'PROJ' AND EXISTS (SELECT 1 FROM project p WHERE p.proj_code = b.code AND p.owner_id = p2p_me())
 $$;
+-- The name behind a pseudonym that a person has met in an entry he or she may read. There is no way from a name to its pseudonym.
+CREATE FUNCTION p2p_person(p_log_id TEXT) RETURNS TEXT LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  SELECT person_id FROM person WHERE log_id = p_log_id AND p2p_me() IS NOT NULL
+$$;
+-- The entry of a signed-in person. The actor follows from the sign-in, and the role must be held.
+CREATE FUNCTION append_my_event(p_role TEXT, p_action TEXT, p_txn TEXT, p_doc TEXT, p_process TEXT, p_node TEXT, p_detail TEXT)
+RETURNS BIGINT LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+BEGIN
+  IF p2p_me() IS NULL THEN
+    RAISE EXCEPTION 'nobody is signed in' USING ERRCODE = 'insufficient_privilege';
+  ELSIF p_role NOT IN ('REQUESTER','APPROVER','NONE') AND NOT EXISTS (SELECT p2p_ents(p_role)) THEN  -- approvers follow from HRTB, NONE marks a blocked attempt
+    RAISE EXCEPTION 'the role % is not held', p_role USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  RETURN append_event(p2p_my_log_id(), p_role, p_action, p_txn, p_doc, p_process, p_node, p_detail);
+END $$;
+REVOKE EXECUTE ON FUNCTION p2p_person(TEXT), append_my_event(TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION p2p_person(TEXT), append_my_event(TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT) TO p2p_app;
 REVOKE EXECUTE ON FUNCTION p2p_me(), p2p_my_log_id(), p2p_ents(TEXT[]), p2p_own(), p2p_to_approve(), p2p_receives(), p2p_txns(BOOLEAN), p2p_contracts(), p2p_budgets() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION p2p_me(), p2p_my_log_id(), p2p_ents(TEXT[]), p2p_own(), p2p_to_approve(), p2p_receives(), p2p_txns(BOOLEAN), p2p_contracts(), p2p_budgets() TO p2p_app;
 

@@ -11,12 +11,12 @@ The business logic is one Python service, not many small ones. This keeps a purc
 | Component | Choice | Task | Note |
 | --- | --- | --- | --- |
 | Service | Python, FastAPI | Rules, API, web pages | Modules: buying, contracts, invoices, tax, budget, audit |
-| Workers | Python, same code | Flowable tasks, interfaces, daily controls | Can run several times in parallel |
+| Workers | Python, same code | Flowable tasks, interfaces, daily controls, hourly seal | Can run several times in parallel |
 | Processes and rules | Flowable 8.0.0 ([release](https://github.com/flowable/flowable-engine/releases/tag/flowable-8.0.0)) | Runs BPMN and DMN, timers, tasks | Needs Java 17 or later ([Flowable](https://www.flowable.com/open-source/docs/oss-introduction)) |
 | Database | PostgreSQL 19 ([versions](https://www.postgresql.org/support/versioning/)) | Business data, event log, outbox | Flowable gets its own database on the same cluster |
 | Database operation | CloudNativePG 1.31 ([releases](https://cloudnative-pg.io/releases/)) | Failover, backup | On Kubernetes. A managed PostgreSQL works too, with the checks below |
 | Sign-in | Keycloak 26.8 ([release](https://www.keycloak.org/2026/12/keycloak-2684-released)) | Single sign-on with COMP's directory | Passes roles and ENTs in the token |
-| Originals | S3 storage with object lock, for example Ceph ([Red Hat](https://docs.redhat.com/en/documentation/red_hat_ceph_storage/6/html/object_gateway_guide/administration)) | Invoices, contracts, daily seals | Not MinIO: its repository was archived in April 2026 ([GitHub](https://github.com/minio/minio)) |
+| Originals | S3 storage with object lock, for example Ceph ([Red Hat](https://docs.redhat.com/en/documentation/red_hat_ceph_storage/6/html/object_gateway_guide/administration)) | Invoices, contracts, hourly seals | Not MinIO: its repository was archived in April 2026 ([GitHub](https://github.com/minio/minio)) |
 | AI | Gateway with an OpenAI-compatible interface, vLLM on own GPUs or cloud | Drafts and suggestions | See [AI and event log](08-ai-and-event-log.md) |
 | Monitoring | OpenTelemetry, Prometheus, Grafana | Metrics, traces, alerts | Replaces the missing Flowable dashboard |
 
@@ -144,13 +144,17 @@ The service tells the database only who is signed in. The database derives the r
 | Requester | Own purchases with order, receipt, invoice and history | Own requisitions and receipts |
 | Approver, from any ENT | Only the requisition to approve with its lines, route and sourcing status. For a long-term contract also its terms and instalments. Not the order, the invoice, the offers or other purchases | The approval |
 | Purchaser, accountant | Everything in the ENTs of the role | Documents in these ENTs. Accountants also add index values |
-| Supervision | Everything in its ENTs, all findings and daily seals | Only findings |
+| Supervision | Everything in its ENTs, all findings and hourly seals | Only findings |
 | Department manager, project owner | The own budget and its movements | |
 | Substitute for receipts | The purchases of the absent requester during the period, except those they approve. Afterwards only purchases whose receipt they confirmed | Receipts |
 | Everybody | Catalogue, framework contracts, master data, index values, all substitutions | Substitutes for themselves and their direct staff |
 | Nobody signed in, or a person who has left | No documents | |
 
-Two further database roles exist: `p2p_worker` for automatic steps and master data, and `p2p_audit`, which reads everything and changes nothing. A cancelled approval step gives no access. The state of a document, for example whether a requisition may still be changed, is checked in Python, not by these rules.
+Two further database roles exist: `p2p_worker` for automatic steps and master data, and `p2p_audit`, which reads everything and changes nothing. A cancelled approval step gives no access. Whether an open document may change is checked in Python. Closed documents are frozen by the database itself, also for the worker.
+
+### Who wrote an entry
+
+A signed-in person writes to the event log only through `append_my_event()`. The database takes the actor from the sign-in and refuses a role the person does not hold. Only the worker may name another actor. Persons cannot read the list of pseudonyms. `p2p_person()` gives the name for a pseudonym they have met in an entry.
 
 ## Availability
 
@@ -193,7 +197,7 @@ All ENTs share one installation. For the group's data volume, one cluster is eno
 | Task | How often | Action |
 | --- | --- | --- |
 | Backup | Continuous log archiving, full copy daily | Kept in a second site, protected against deletion |
-| Restore test | Quarterly | Restore, run `verify_event_log()`, compare the result with the last daily seal |
+| Restore test | Quarterly | Restore, run `verify_event_log()` and `verify_seals()`, compare the last seal with its copy outside the database |
 | Release | As needed | Pull request, tests, migration, rolling update. No change to a running process version |
 | Database changes | With a release | Versioned migrations. The prototype's `core.sql` becomes the first one |
 | Tax rules, limits, policies | As needed | Changed as dated data by one person, released by a second |
@@ -201,7 +205,7 @@ All ENTs share one installation. For the group's data volume, one cluster is eno
 
 | Alert | Meaning | First action |
 | --- | --- | --- |
-| Event log altered | Fingerprint does not match | Do not repair. Freeze access, inform internal audit, compare with the sealed copy |
+| Event log altered | Fingerprint or seal does not match | Do not repair. Freeze access, inform internal audit, compare with the sealed copy |
 | Message open for more than 30 minutes | PSFT or KYRIBA not reachable or data refused | Read the error, correct the master data in PSFT, send again. The key prevents double vouchers |
 | Process step failed | A step could not finish after three attempts | Read the exception, fix, restart the job |
 | Database copy behind | Risk at failover | Check disk and network |
@@ -219,4 +223,4 @@ All ENTs share one installation. For the group's data volume, one cluster is eno
 
 ## If a managed PostgreSQL is used
 
-Check four points: the service offers PostgreSQL 19 or the scripts are tested on the older version, triggers and row-level security work without superuser rights, administrators of the provider cannot change the log unnoticed (the daily timestamp proves this), and the data location fits [Compliance](07-compliance.md).
+Check four points: the service offers PostgreSQL 19 or the scripts are tested on the older version, triggers and row-level security work without superuser rights, administrators of the provider cannot change the log unnoticed (the hourly timestamp will prove this), and the data location fits [Compliance](07-compliance.md).

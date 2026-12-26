@@ -46,41 +46,45 @@ AI can write code, tests and documents. Four rules keep this safe: changes come 
 
 A blockchain solves one problem well: several parties who do not trust each other share one record. COMP writes alone. What COMP needs is proof that nobody changed the record later, not even an administrator.
 
-| | Hash chain and daily timestamp | Private chain, e.g. Fabric | Public chain |
+| | Hash chain and hourly timestamp | Private chain, e.g. Fabric | Public chain |
 | --- | --- | --- | --- |
 | Shows later changes | Yes | Yes | Yes |
 | Proof from outside | Qualified timestamp | Only if real third parties run nodes | Yes |
 | Legal weight in the EU | Defined for timestamps | Only as a qualified ledger | Unclear |
-| Operation | One table, one daily job | Own network, own skills | Low, but wallets and fees |
+| Operation | One table, one hourly job | Own network, own skills | Low, but wallets and fees |
 | Personal data | Can be separated | Difficult to delete | Not suitable |
 | Partners needed | No | Yes | No |
 
 Large shared trade chains such as TradeLens, we.trade and B3i have closed ([Pazair](https://pazair.ch/learn/blockchain/failures-trade)). Ready-made ledger databases do not help either: immudb is under the Business Source License ([GitHub](https://github.com/codenotary/immudb/blob/master/LICENSE)).
 
-EU law now knows qualified electronic ledgers with a legal presumption for order and integrity ([Regulation 2024/1183](https://eur-lex.europa.eu/eli/reg/2024/1183/oj/eng)), and there are technical rules for them ([Regulation 2025/2531](https://eur-lex.europa.eu/eli/reg_impl/2025/2531)). If providers offer this at a fair price, the daily seal can go there. Nothing else changes.
+EU law now knows qualified electronic ledgers with a legal presumption for order and integrity ([Regulation 2024/1183](https://eur-lex.europa.eu/eli/reg/2024/1183/oj/eng)), and there are technical rules for them ([Regulation 2025/2531](https://eur-lex.europa.eu/eli/reg_impl/2025/2531)). If providers offer this at a fair price, the hourly seal can go there. Nothing else changes.
 
 ## How the log works
 
 ```mermaid
 flowchart LR
-  subgraph D[During the day]
+  subgraph D[During the hour]
     A[Entry 1] --> B[Entry 2<br/>contains fingerprint of 1] --> C[Entry 3<br/>contains fingerprint of 2]
   end
-  C --> M[Daily seal<br/>one fingerprint for all entries]
-  M --> T[Qualified timestamp<br/>from an outside provider]
-  M --> O[(Locked storage)]
+  C --> M[Hourly seal<br/>one fingerprint for all entries]
+  M --> T[Qualified timestamp<br/>from an outside provider, planned]
+  M --> O[(Locked storage, planned)]
   T --> O
 ```
 
 | Attack or error | What happens |
 | --- | --- |
 | A user changes an entry | The database refuses |
-| An administrator changes one entry | The fingerprint no longer fits. The daily check names the entry |
-| An administrator recalculates the whole chain | The chain fits again, but not the timestamped seal |
-| Someone deletes the last entries of today | Not provable before the daily seal. Answer: also seal every hour and copy the log live to audit storage |
+| An administrator changes one entry | The fingerprint no longer fits. The check names the entry |
+| An administrator recalculates the whole chain | The chain fits again, but not the seal. The check names the first seal that no longer fits |
+| An administrator recalculates the chain and all seals | Only the outside timestamp shows it. It is not built yet ([issue 9](https://github.com/syrom/P2P-concept/issues/9)) |
+| Someone deletes the last entries | Not provable before the next hourly seal. Answer: copy the log live to audit storage |
 | Two users write at the same time | A database lock keeps the order, a known weak point of simple hash chains ([Faiz Ahmed](https://faizahmed.in/append-only-audit-log-postgres-hash-chain/)) |
-| Somebody changes or removes a comment stored beside the log | Its fingerprint is in the log. The daily check names the entry |
+| Somebody changes or removes a comment stored beside the log | Its fingerprint is in the log. The check names the entry |
+| Somebody writes an entry in another name | The database takes the actor from the sign-in. Only the worker for automatic steps may name one |
 | Wrong data was entered correctly | The log proves who entered it, not that it is true. This is what the invoice check is for |
+
+**Hourly check and seal.** Each hour the system recalculates the last seal and all entries after it, then seals the closed hours. Once a day it recalculates the whole log and all seals. An altered log is never sealed, and supervision gets a finding.
 
 **No names in the log.** People appear only under a pseudonym from HRTB. Comments and reasons are stored beside the log, which keeps only their fingerprint. After ten years they can be deleted and the chain stays valid ([details](07-compliance.md#retention)). The screens show names and texts to those who may see them.
 

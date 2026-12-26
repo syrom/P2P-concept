@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:flowable="http://flowable.org/bpmn" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:omgdc="http://www.omg.org/spec/DD/20100524/DC" xmlns:omgdi="http://www.omg.org/spec/DD/20100524/DI" targetNamespace="https://comp.example/p2p">
+<collaboration id="collab_log_seal"><participant id="pool_log_seal" name="Hourly seal of the event log" processRef="log_seal"/></collaboration>
+<process id="log_seal" name="Hourly seal of the event log" isExecutable="true">
+<laneSet>
+<lane id="lane_log_seal_0" name="P2P system"><flowNodeRef>start_hourly</flowNodeRef><flowNodeRef>check_new</flowNodeRef><flowNodeRef>anchor</flowNodeRef><flowNodeRef>end_sealed</flowNodeRef></lane>
+</laneSet>
+<startEvent id="start_hourly" name="Every hour"/>
+<serviceTask id="check_new" name="Check new entries and last seal" flowable:type="external-worker" flowable:topic="log_seal.check_new"/>
+<serviceTask id="anchor" name="Seal the closed hours" flowable:type="external-worker" flowable:topic="log_seal.anchor"/>
+<endEvent id="end_sealed" name="Hour sealed"/>
+<sequenceFlow id="f_log_seal_0" sourceRef="start_hourly" targetRef="check_new"></sequenceFlow>
+<sequenceFlow id="f_log_seal_1" sourceRef="check_new" targetRef="anchor"></sequenceFlow>
+<sequenceFlow id="f_log_seal_2" sourceRef="anchor" targetRef="end_sealed"></sequenceFlow>
+</process>
+<bpmndi:BPMNDiagram id="dia_log_seal"><bpmndi:BPMNPlane id="plane_log_seal" bpmnElement="collab_log_seal">
+<bpmndi:BPMNShape id="s_pool_log_seal" bpmnElement="pool_log_seal" isHorizontal="true"><omgdc:Bounds x="72" y="48" width="742" height="116"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_lane_log_seal_0" bpmnElement="lane_log_seal_0" isHorizontal="true"><omgdc:Bounds x="102" y="48" width="712" height="116"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_start_hourly" bpmnElement="start_hourly"><omgdc:Bounds x="208.0" y="88.0" width="36" height="36"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_check_new" bpmnElement="check_new"><omgdc:Bounds x="329.0" y="75.0" width="130" height="62"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_anchor" bpmnElement="anchor"><omgdc:Bounds x="497.0" y="75.0" width="130" height="62"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_end_sealed" bpmnElement="end_sealed"><omgdc:Bounds x="712.0" y="88.0" width="36" height="36"/></bpmndi:BPMNShape>
+<bpmndi:BPMNEdge id="e_log_seal_0" bpmnElement="f_log_seal_0"><omgdi:waypoint x="244.0" y="106.0"/><omgdi:waypoint x="329.0" y="106.0"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="e_log_seal_1" bpmnElement="f_log_seal_1"><omgdi:waypoint x="459.0" y="106.0"/><omgdi:waypoint x="497.0" y="106.0"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="e_log_seal_2" bpmnElement="f_log_seal_2"><omgdi:waypoint x="627.0" y="106.0"/><omgdi:waypoint x="712.0" y="106.0"/></bpmndi:BPMNEdge>
+</bpmndi:BPMNPlane></bpmndi:BPMNDiagram></definitions>

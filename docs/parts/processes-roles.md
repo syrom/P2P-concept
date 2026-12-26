@@ -46,6 +46,6 @@ In the prototype every role can read everything, so that testers can follow a pu
 | Contract will exceed its maximum | Detects | After every posting and index value | Automated test |
 | Contract notice date is near, payment term too long | Detects | Daily control | Demo data |
 | Blocked attempts | Detects | Logged and raised as a finding | S18 |
-| Event log altered | Detects | Daily check and on demand | Audit page |
+| Event log or seal altered | Detects | Hourly for new entries, daily for all, and on demand | Automated test, audit page |
 
 Tolerances and thresholds sit in the `policy` table, approval levels in `approval_level`. Both change without a software release.

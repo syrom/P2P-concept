@@ -594,11 +594,13 @@ CREATE TABLE event_text (
   text VARCHAR NOT NULL, -- What the person wrote
   PRIMARY KEY (seq, field)
 );
--- @table ledger_anchor | Daily proof that the event log existed in this form
+-- @table ledger_anchor | Hourly seal: proof that the event log existed in this form
 CREATE TABLE ledger_anchor (
-  anchor_date DATE PRIMARY KEY, -- Day
-  last_seq BIGINT NOT NULL, -- Last entry covered
-  root_hash VARCHAR NOT NULL, -- Merkle root of the day
+  anchor_hour TIMESTAMP PRIMARY KEY, -- Start of the sealed hour, UTC. Entries of earlier hours that were not yet sealed are included
+  first_seq BIGINT NOT NULL UNIQUE, -- First entry covered, the one after the previous seal
+  last_seq BIGINT NOT NULL UNIQUE CHECK (last_seq >= first_seq), -- Last entry covered
+  root_hash VARCHAR NOT NULL, -- Merkle root of the covered entries
+  sealed_at TIMESTAMP NOT NULL, -- Time of sealing
   timestamp_token VARCHAR, -- RFC 3161 token from a qualified provider
   provider VARCHAR -- Trust service provider
 );

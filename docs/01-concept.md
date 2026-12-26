@@ -18,7 +18,7 @@ Every purchase is one numbered transaction. Requisition, approvals, order, recei
 | Added scope | Budget and commitment check, sourcing events (RFQ) | Missing in the brief | COMP, 26 Dec 2026 |
 | Added scope | Receipts, tolerances, approval levels, substitutes, currencies, accruals for goods received | Without them the invoice check does not work | Concept, please confirm |
 | Not included | Supplier onboarding, intercompany purchases | Offered, not chosen. PSFT stays master for suppliers | COMP, 26 Dec 2026 |
-| Blockchain | A hash-chained log in PostgreSQL plus a daily qualified timestamp, no shared chain | Same proof of integrity without partners, tokens or a second system | Concept, please confirm |
+| Blockchain | A hash-chained log in PostgreSQL plus an hourly qualified timestamp, no shared chain | Same proof of integrity without partners, tokens or a second system | Decided. The timestamp is not built yet |
 | AI | Drafts and suggestions. Rules and people decide | Every result can be explained and repeated | Concept, please confirm |
 | Payment | Only voucher and forecast leave the system | Boundary set in the brief | COMP |
 
@@ -61,7 +61,7 @@ The prototype shows the functions. It is not the production system.
 | Reading rights | Everyone sees everything | Own purchases, own ENT, supervision sees all |
 | PSFT, KYRIBA, suppliers | Simulated, messages can be viewed | Real interfaces |
 | AI intake | Simple rules, labelled as such; a model can be connected | Model behind a gateway, with tests |
-| Event log | Hash chain and tamper check, daily seal without timestamp | Append-only database rights, qualified timestamp |
+| Event log | Hash chain, hourly seal and check of both, without timestamp | Append-only database rights, qualified timestamp |
 
 ## Values
 

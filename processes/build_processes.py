@@ -197,10 +197,18 @@ PROCESSES = {
             "apply_substitutes": ("service", "Start and end substitutions", SYS, 1),
             "run_controls": ("service", "Run automatic controls", SYS, 2),
             "verify_chain": ("service", "Verify event log", SYS, 3),
-            "anchor": ("service", "Seal the closed days", SYS, 4),
-            "end_daily": ("end", "Day checked", SYS, 5),
+            "end_daily": ("end", "Day checked", SYS, 4),
         },
-        flows=[("start_daily", "apply_substitutes"), ("apply_substitutes", "run_controls"), ("run_controls", "verify_chain"), ("verify_chain", "anchor"), ("anchor", "end_daily")]),
+        flows=[("start_daily", "apply_substitutes"), ("apply_substitutes", "run_controls"), ("run_controls", "verify_chain"), ("verify_chain", "end_daily")]),
+    "log_seal": dict(
+        name="Hourly seal of the event log", lanes=[SYS],
+        nodes={
+            "start_hourly": ("start", "Every hour", SYS, 0),
+            "check_new": ("service", "Check new entries and last seal", SYS, 1),
+            "anchor": ("service", "Seal the closed hours", SYS, 2),
+            "end_sealed": ("end", "Hour sealed", SYS, 3),
+        },
+        flows=[("start_hourly", "check_new"), ("check_new", "anchor"), ("anchor", "end_sealed")]),
     "finding_review": dict(
         name="Review of a finding", lanes=[SUP, SYS],
         nodes={
