@@ -97,7 +97,7 @@ Further rates in the demo data: Germany 19 % and 7 % ([Finanzamt Nürnberg](http
 
 The chain stays valid after a deletion, because it only covers the fingerprints. The check also notices when somebody changes a typed text or deletes it too early. The period is a rule in the table `policy`, with ten years as the start value.
 
-**Limits.** As long as the connection exists, pseudonymised data are still personal data ([EDPB guidelines 01/2025](https://www.edpb.europa.eu/system/files/2025-01/edpb_guidelines_202501_pseudonymisation_en.pdf), [CNIL](https://www.cnil.fr/fr/identifier-les-donnees-personnelles)). The rules on access, information and deletion therefore still apply. Requisitions, approvals and findings themselves keep names and texts and need their own deletion run, which does not exist yet. The prototype does not delete the connection between pseudonym and name.
+**Limits.** As long as the connection exists, pseudonymised data are still personal data ([EDPB guidelines 01/2025](https://www.edpb.europa.eu/system/files/2025-01/edpb_guidelines_202501_pseudonymisation_en.pdf), [CNIL](https://www.cnil.fr/fr/identifier-les-donnees-personnelles)). The rules on access, information and deletion therefore still apply. Requisitions, approvals and findings themselves keep names and texts and need their own deletion run, which does not exist yet ([issue 26](https://github.com/syrom/P2P-concept/issues/26)). The prototype does not delete the connection between pseudonym and name.
 
 ## Data protection
 

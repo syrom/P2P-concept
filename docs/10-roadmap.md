@@ -45,8 +45,8 @@ Answered on 26 December 2026.
 - An invoice line without a reference to the order line is not matched automatically. The purchaser decides.
 - Contracts by use compare amounts, not meter readings or unit prices. All instalments of a contract have the same expected amount, also for heating in winter.
 - Index clauses use one index with a yearly adjustment. Quarterly adjustment, minimum thresholds and mixed formulas are missing. Index values are typed in, not fetched.
-- The French texts have not been reviewed by a native speaker. Master data has no French names yet.
-- Typed texts of the log are deleted after ten full years, an assumption. Documents, findings and the history of Flowable need deletion runs of their own.
+- The French texts have not been reviewed by a native speaker. Master data has no French names yet ([issue 27](https://github.com/syrom/P2P-concept/issues/27)).
+- Typed texts of the log are deleted after ten full years, an assumption. Documents, findings and the history of Flowable need deletion runs of their own ([issue 26](https://github.com/syrom/P2P-concept/issues/26)).
 - Budget is only committed for years that already have a budget.
 - Tax rules cover the demo cases, not all countries and exceptions. HST and Canadian provinces other than Québec are missing.
 - One framework contract ends on 31 January 2027. After that date, S04 and S10 only start again after the demo data is reset.
