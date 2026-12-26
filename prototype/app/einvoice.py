@@ -8,7 +8,7 @@ import xml.etree.ElementTree as ET
 from datetime import date
 from decimal import Decimal, InvalidOperation
 
-from pypdf import PdfReader, PdfWriter
+from pypdf import PdfReader, PdfWriter, apply_configuration
 from pypdf.generic import ArrayObject, DecodedStreamObject, DictionaryObject, NameObject, create_string_object
 
 D0, CENT = Decimal(0), Decimal("0.01")
@@ -63,10 +63,11 @@ class Paths:
 def attached(raw: bytes) -> list:
     """The invoice files inside a PDF."""
     try:
-        pdf = PdfReader(io.BytesIO(raw))
-        if pdf.is_encrypted:
-            raise ValueError("The PDF is protected by a password")
-        return [a.content for a in pdf.attachment_list if a.name.lower() in EMBEDDED]
+        with apply_configuration(zlib_maximum_output_length=MAX_XML):  # a small PDF must not unpack to a huge file
+            pdf = PdfReader(io.BytesIO(raw))
+            if pdf.is_encrypted:
+                raise ValueError("The PDF is protected by a password")
+            return [a.content for a in pdf.attachment_list if a.name.lower() in EMBEDDED]
     except ValueError:
         raise
     except Exception as e:  # pypdf raises many types on damaged files
@@ -98,9 +99,13 @@ def decode(raw: bytes) -> str:
         text = raw.decode("utf-8-sig" if name == "utf-8" else name)
     except UnicodeDecodeError as e:
         raise ValueError("The file is not readable text. Send XML or a PDF with embedded XML") from e
-    if "<!DOCTYPE" in text or "<!ENTITY" in text:
-        raise ValueError("XML with a DOCTYPE is not accepted")
     return text
+
+
+class NoDoctype(ET.TreeBuilder):
+    """The parser itself reports a DOCTYPE, before any entity in it is read."""
+    def doctype(self, name, pubid, system):
+        raise ValueError("XML with a DOCTYPE is not accepted")
 
 
 def profile_name(uri: str) -> str:
@@ -131,7 +136,7 @@ def read(raw: bytes) -> dict:
     """The invoice as a dictionary with positive amounts. Raises ValueError with a text for the sender."""
     pdf = raw.lstrip()[:5] == b"%PDF-"
     try:
-        root = ET.fromstring(decode(embedded_xml(raw) if pdf else raw))
+        root = ET.fromstring(decode(embedded_xml(raw) if pdf else raw), ET.XMLParser(target=NoDoctype()))
     except ET.ParseError as e:
         raise ValueError(f"The file is not valid XML: {e}") from e
     for e in root.iter():

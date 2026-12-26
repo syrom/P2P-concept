@@ -1,5 +1,7 @@
 # The prototype with a real Flowable server instead of the built-in mode:
 #   docker compose -f compose.yaml -f compose.flowable.yaml up --build
+# The passwords are well-known defaults for a demo on this computer. Set FLOWABLE_PASSWORD and FLOWABLE_DB_PASSWORD for anything else:
+# without P2P_DEMO=1 the prototype refuses to start with the default.
 # The P2P data and the engine belong together. To start again from zero, empty both: the same command with "down -v".
 services:
   prototype:

@@ -2,9 +2,10 @@
 services:
   prototype:
     build: { context: ., dockerfile: prototype/Dockerfile }
-    ports: ["127.0.0.1:8000:8000"]
+    ports: ["127.0.0.1:8000:8000"]  # this computer only: there is no real sign-in
     environment:
       P2P_DB: /data/p2p.duckdb
+      P2P_DEMO: "1"  # test cases, reset, supplier side, secret change of the log. Remove the line to see the system without them
       # Optional: any OpenAI-compatible endpoint, own GPU server or cloud
       AI_BASE_URL: ${AI_BASE_URL:-}
       AI_MODEL: ${AI_MODEL:-}

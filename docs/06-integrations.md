@@ -190,6 +190,6 @@ Canada and the USA have no general duty to send e-invoices, so many invoices arr
 | Canada | A hint appears when the supplier's GST or QST number is missing from CAD 100. From CAD 500 the accountant is asked to check our name, terms and description ([SOR/91-45](https://laws-lois.justice.gc.ca/eng/regulations/SOR-91-45/FullText.html), [Revenu Québec](https://www.revenuquebec.ca/en/businesses/consumption-taxes/gsthst-and-qst/collecting-gst-and-qst/preparing-invoices/)) |
 | Germany and France | A hint asks for an e-invoice when both sides are in the same country |
 
-Limits: 5 MB and 20 pages per file. The choice of Tesseract and the measured results are in the [Framework evaluation](02-framework-evaluation.md#text-recognition).
+Limits: 5 MB and 20 pages per file, and two minutes of text recognition. Pages not reached by then are typed. Data inside a PDF may unpack to 5 MB at most. The choice of Tesseract and the measured results are in the [Framework evaluation](02-framework-evaluation.md#text-recognition).
 
 Oracle offers its own French e-invoicing functions in PeopleSoft ([Oracle blog](https://blogs.oracle.com/peoplesoft/managing-france-e-invoicing-in-peoplesoft)). Decide on one entry point. The recommendation is that the platform delivers to the P2P system, because the check against order and receipt happens here. PSFT then only receives checked vouchers.

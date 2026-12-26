@@ -9,7 +9,7 @@
 | Use | What it does | Limit | Stage |
 | --- | --- | --- | --- |
 | Intake | Turns "20 chairs for the meeting room, 150 euros each" into a draft requisition | The person sees, changes and submits it | Prototype with simple rules, model can be connected |
-| Reading PDFs and scans | Tesseract recognises the words, fixed rules find the fields. Mainly for North America | An accountant confirms every page. Sums are checked again. Typed amounts need a second accountant | Prototype. A language model can be compared later |
+| Reading PDFs and scans | Tesseract recognises the words, fixed rules find the fields. Mainly for North America | An accountant confirms every page. Sums are checked again. Typed amounts, suppliers, bank accounts, document types and order numbers need a second accountant | Prototype. A language model can be compared later |
 | Coding proposal | Suggests local account and category from earlier purchases | The accountant confirms | After the pilot |
 | Finding explanation | Explains in two sentences why a finding exists, with links | Facts come only from the database | After the pilot |
 | Unusual patterns | Points supervision to unusual suppliers, times or amounts | A hint, never a block. No rating of employees | Later |
@@ -20,7 +20,7 @@
 
 1. The answer must follow a fixed format. Otherwise it is thrown away, and the simple rules create the draft.
 2. Accounts, suppliers and categories must exist in the master data.
-3. Text from suppliers is data, never an instruction. The model has no tools and no access to the database.
+3. Text from suppliers is data, never an instruction. The model has no tools and no access to the database. For a draft it receives only the typed sentence and the names of categories and catalogue articles of the person's entity. Prices and currencies always come from our own tables. Nobody waits for it: it is asked while the database is free.
 4. Input, model version, proposal and human decision are stored in `ai_suggestion`. The input is never deleted yet, although one year is proposed ([issue 26](https://github.com/syrom/P2P-concept/issues/26)).
 5. If the AI fails, the normal form remains.
 6. Each use needs a test set from COMP's own cases and a minimum hit rate before release. A new model version is tested again. Such a test set does not exist yet, so no model may be used productively.

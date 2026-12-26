@@ -5,6 +5,7 @@
 """
 import io
 import re
+import time
 from collections import namedtuple
 from datetime import date
 from decimal import Decimal
@@ -17,6 +18,7 @@ from PIL import Image, ImageChops, ImageFilter, ImageOps, ImageStat
 
 LANGUAGES = ("eng", "fra", "deu", "spa")
 MAX_PAGES, DPI, MAX_PIXELS, SECONDS = 20, 300, 40_000_000, 60
+TOTAL = 120  # seconds of text recognition per file. Later pages stay empty and are typed
 GRAIN = 4  # average change of a pixel by the noise filter, from which a page counts as grainy
 SURE = 0.9  # from here on a value counts as read safely
 Word = namedtuple("Word", "text x0 y0 x1 y1 conf")  # position as a share of the page, from the top left
@@ -68,7 +70,7 @@ def picture(page, dpi=DPI):
 def pages(raw):
     """One entry per page: method TEXT or OCR, the turn needed to see it upright, and the words."""
     doc = open_file(raw)
-    langs, out = None, []
+    langs, out, end = None, [], time.monotonic() + TOTAL
     for n in range(len(doc)):
         page = doc[n]
         words = [] if isinstance(page, Image.Image) or scanned(page) else text_words(page)
@@ -76,7 +78,7 @@ def pages(raw):
             out.append(dict(method="TEXT", turn=0, words=words))
             continue
         langs = installed() if langs is None else langs
-        turn, words = recognise(picture(page), langs) if langs else (0, [])
+        turn, words = recognise(picture(page), langs) if langs and time.monotonic() < end else (0, [])
         out.append(dict(method="OCR", turn=turn, words=words))
     return out
 
@@ -567,5 +569,5 @@ def propose(pages, suppliers=(), ents=(), order=lambda c: False, contract=lambda
             elif tax == 0:
                 l["rate"] = field(Decimal(0), totals["tax"]["conf"])
     d = dict(doc_type=field("CREDIT_NOTE" if CREDIT.search(top) else "ADVANCE" if ADVANCE.search(top) else "INVOICE", 0.9), number=find_number(rows), issue_date=find_date(rows, month_first(rows, country)),
-             currency=field(cur or dollar, 0.97 if cur else 0.8 if dollar else 0), supplier_id=sup, ent_code=ent, order_ref=find_code(rows, r"\bP[O0][ -]?[\dOIl]{4,6}\b", order), contract_ref=find_code(rows, r"\bK-[\dOIl]{4}\b", contract), iban=iban, **totals)
+             currency=field(cur or dollar, 0.97 if cur else 0.8 if dollar else 0), supplier_id=sup, ent_code=ent, order_ref=find_code(rows, r"\bP[O0][ -]?[\dOIl]{4,8}\b", order), contract_ref=find_code(rows, r"\bK-[\dOIl]{4,8}\b", contract), iban=iban, **totals)
     return dict(fields=d, lines=lines, tax_id_printed=printed)

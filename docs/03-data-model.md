@@ -2,7 +2,7 @@
 
 Generated from [`db/core.sql`](../db/core.sql) by `tools/build_docs.py`. Change the SQL, not this file.
 
-The model has 55 tables in 8 domains. The same SQL runs on PostgreSQL (target) and DuckDB (prototype). An automated test loads all prototype data into PostgreSQL with every foreign key and check active.
+The model has 56 tables in 8 domains. The same SQL runs on PostgreSQL (target) and DuckDB (prototype). An automated test loads all prototype data into PostgreSQL with every foreign key and check active.
 
 ## The whole in one picture
 
@@ -956,7 +956,7 @@ PDF, scan or photo of an invoice with the values proposed by the system and conf
 | `method` | VARCHAR |  | Text in the PDF, text recognition, or nothing readable. Values: `TEXT`, `OCR`, `NONE` |
 | `proposal` | VARCHAR |  | JSON: value, confidence and place on the page for each field |
 | `confirmed` | VARCHAR, optional |  | JSON: values confirmed by the accountant. They count as the content of the invoice |
-| `second_person` | BOOLEAN |  | True when the accountant typed the supplier, the bank account, the currency or an amount. Another accountant then releases the invoice |
+| `second_person` | BOOLEAN |  | True when the accountant typed the supplier, the bank account, the currency, an amount, the document type, the order or the contract number. Another accountant then releases the invoice |
 | `status` | VARCHAR |  | Progress. Values: `RECEIVED`, `OPEN`, `CONFIRMED`, `RETURNED` |
 | `invoice_id` | VARCHAR, optional | FK to `invoice` | Resulting invoice |
 | `received_at` | TIMESTAMP |  | Arrival |
@@ -1128,6 +1128,10 @@ erDiagram
     string suggestion_id PK
     string person_id FK
   }
+  REQUEST_KEY {
+    string request_key PK
+    string person_id FK
+  }
 ```
 
 ### `event_log`
@@ -1214,6 +1218,18 @@ Every AI proposal with the human decision on it.
 | `person_id` | VARCHAR, optional | FK to `person` | User |
 | `outcome` | VARCHAR |  | What the person did with it. PROPOSED: not used so far. Values: `PROPOSED`, `ACCEPTED`, `CHANGED` |
 | `created_at` | TIMESTAMP |  | Created |
+
+### `request_key`
+
+Requests already carried out, so that a second click or a repetition after a lost connection changes nothing. Kept for one day.
+
+| Column | Type | Key | Meaning |
+| --- | --- | --- | --- |
+| `request_key` | VARCHAR | PK | Random key the browser gives to each request |
+| `person_id` | VARCHAR | FK to `person` | Who sent it |
+| `path` | VARCHAR |  | Address of the request |
+| `answer` | VARCHAR, optional |  | First answer in JSON, empty when it had no content of its own |
+| `created_at` | TIMESTAMP |  | Received, real time |
 
 ## Link to the process engine
 

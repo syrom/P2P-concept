@@ -3,12 +3,13 @@ import json
 import os
 import re
 from contextlib import contextmanager
-from datetime import date
+from contextvars import ContextVar
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, Header, HTTPException, Request, Response
+from fastapi import APIRouter, FastAPI, Header, HTTPException, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -26,9 +27,14 @@ from .paper import is_page, shown, words
 STATIC = Path(__file__).parents[1] / "static"
 MAX_FILE = 5_000_000
 app = FastAPI(title="COMP P2P prototype", version="0.1")
-app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])  # no cookies, no real login: demo data only
+demo = APIRouter()  # functions that exist only to show the prototype. They are added at the end of this file
+DEMO = os.getenv("P2P_DEMO") == "1"
+if ORIGINS := os.getenv("P2P_ORIGINS", "").split():  # other addresses whose pages may call this API. Default: none
+    app.add_middleware(CORSMiddleware, allow_origins=ORIGINS, allow_methods=["*"], allow_headers=["*"])
 db = DB(os.getenv("P2P_DB", ":memory:"))
 FLOWABLE_URL = os.getenv("FLOWABLE_URL")  # empty: the built-in mode follows the BPMN files itself
+if FLOWABLE_URL and not DEMO and os.getenv("FLOWABLE_PASSWORD", "test") == "test":
+    raise SystemExit("Set FLOWABLE_PASSWORD. The well-known default password is accepted only with P2P_DEMO=1")
 engine = Engine(db, (lambda e: Flowable(e, Rest(FLOWABLE_URL, os.getenv("FLOWABLE_USER", "rest-admin"), os.getenv("FLOWABLE_PASSWORD", "test")))) if FLOWABLE_URL else BuiltIn)
 
 
@@ -40,6 +46,8 @@ def first_load():
     if db.state("now"):
         return
     seed.load(db)
+    if not DEMO:
+        return  # master data only, no purchases and no copy for the reset
     scenarios.load_demo(engine)
     db.con.execute("CREATE SCHEMA IF NOT EXISTS snap")
     for t in tables():
@@ -53,6 +61,50 @@ if FLOWABLE_URL:
     engine.flow.keep_working()
 
 
+KEY = ContextVar("key", default=None)  # Idempotency-Key and path of the current request
+
+
+class RequestKey:
+    """Makes the header Idempotency-Key known to unit()."""
+    def __init__(self, inner):
+        self.inner = inner
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http" and scope["method"] == "POST":
+            key = dict(scope["headers"]).get(b"idempotency-key", b"").decode("latin-1")
+            KEY.set((key, scope["path"]) if key else None)
+        await self.inner(scope, receive, send)
+
+
+app.add_middleware(RequestKey)
+
+
+class Repeated(Exception):
+    """The request was already carried out. Holds the first answer."""
+
+
+def claim(actor):
+    """Notes the key in the same transaction as the change. A repeated request finds it and changes nothing."""
+    key, path = KEY.get()
+    if not re.fullmatch(r"[\w-]{16,64}", key):
+        raise Invalid("The key of the request is not valid")
+    r = db.one("SELECT person_id, path, answer FROM request_key WHERE request_key = ?", key)
+    if r and (r["person_id"], r["path"]) != (actor, path):
+        raise Invalid("The key of the request was already used for something else")
+    if r:
+        raise Repeated(r["answer"])
+    now = datetime.now().replace(microsecond=0)
+    db.con.execute("DELETE FROM request_key WHERE created_at < ?", [now - timedelta(days=1)])
+    db.ins("request_key", request_key=key, person_id=actor, path=path, answer=None, created_at=now)
+
+
+def done(**answer):
+    """The answer of a request that creates something, kept for a repetition. Call it inside unit()."""
+    if KEY.get():
+        db.upd("request_key", dict(request_key=KEY.get()[0]), answer=json.dumps(answer))
+    return answer
+
+
 @contextmanager
 def unit(actor=None, txn=None, action="this step"):
     """Locks the database, commits on success and rolls back on any error."""
@@ -61,6 +113,8 @@ def unit(actor=None, txn=None, action="this step"):
             raise HTTPException(401, "Unknown person")
     try:
         with db.tx():
+            if actor and KEY.get():
+                claim(actor)
             yield engine
     except Denied as x:
         if actor:
@@ -76,6 +130,11 @@ def unit(actor=None, txn=None, action="this step"):
 def on_denied(_: Request, x: Denied):
     with db.lock:
         return JSONResponse(dict(detail=engine.named(str(x)), blocked=True), 403)
+
+
+@app.exception_handler(Repeated)
+def on_repeated(_: Request, x: Repeated):
+    return JSONResponse(json.loads(x.args[0]) if x.args[0] else dict(ok=True))
 
 
 @app.exception_handler(Invalid)
@@ -115,7 +174,7 @@ def meta():
         for r in db.q("SELECT * FROM project_approver"):
             approvers.setdefault(r["proj_code"], []).append(dict(person_id=r["person_id"], responsibility=r["responsibility"]))
         return out(dict(
-            now=e.now, people=people, ents=db.q("SELECT * FROM ent ORDER BY ent_code"), sites=db.q("SELECT * FROM site WHERE active ORDER BY site_id"), dptmts=db.q("SELECT * FROM dptmt ORDER BY dptmt_code"),
+            now=e.now, demo=DEMO, people=people, ents=db.q("SELECT * FROM ent ORDER BY ent_code"), sites=db.q("SELECT * FROM site WHERE active ORDER BY site_id"), dptmts=db.q("SELECT * FROM dptmt ORDER BY dptmt_code"),
             projects=[dict(p, approvers=approvers.get(p["proj_code"], [])) for p in db.q("SELECT * FROM project ORDER BY proj_code")],
             suppliers=db.q("SELECT supplier_id, name, country, currency, payment_terms_days FROM supplier ORDER BY name"),
             categories=db.q("SELECT category_code, name, supply_type, treatment, group_acct FROM category ORDER BY name"),
@@ -178,7 +237,7 @@ def one_txn(txn: str):
         t = rows[0]
         s = scenarios.SCENARIOS.get(t["scenario"])
         step = scenarios.next_step(e, txn)
-        t.update(scenario_name=s and s["name"], shows=s and s["shows"], can_advance=bool(step), requisition=db.one("SELECT * FROM requisition WHERE txn_id = ?", txn))
+        t.update(scenario_name=s and s["name"], shows=s and s["shows"], can_advance=DEMO and bool(step), requisition=db.one("SELECT * FROM requisition WHERE txn_id = ?", txn))
         pr = t["requisition"]
         pid = pr and pr["pr_id"]
         t["lines"] = db.q("SELECT * FROM requisition_line WHERE pr_id = ? ORDER BY line_no", pid)
@@ -218,12 +277,17 @@ def one_txn(txn: str):
 @app.post("/api/txns/{txn}/do")
 def do(txn: str, body: Do, x_persona: str = Header()):
     supplier_side = body.action in ("invoice", "rfq_bids", "duplicate", "settlement")
-    with unit(x_persona, txn, body.action) as e:
-        e.perform(txn, "SUPPLIER" if supplier_side else x_persona, body.action, body.params)
+    if supplier_side and not DEMO:
+        raise HTTPException(404, "Suppliers send their documents through the platform, not through this address")
+    try:
+        with unit(x_persona, txn, body.action) as e:
+            e.perform(txn, "SUPPLIER" if supplier_side else x_persona, body.action, body.params)
+    except Repeated:
+        pass  # the first request did it, the answer is the current state
     return one_txn(txn)
 
 
-@app.post("/api/txns/{txn}/advance")
+@demo.post("/api/txns/{txn}/advance")
 def advance(txn: str):
     with unit() as e:
         step = scenarios.advance(e, txn)
@@ -267,13 +331,19 @@ def submit(body: dict[str, Any], x_persona: str = Header()):
     with unit(x_persona, None, "submit requisition") as e:
         txn = e.submit(x_persona, requisition(body))
         ai.outcome(e, x_persona, body.get("suggestion_id"), body)
-    return dict(txn_id=txn)
+        return done(txn_id=txn)
 
 
 @app.post("/api/ai/intake")
 def intake(body: Text, x_persona: str = Header()):
+    with db.lock:
+        ent = db.val("SELECT ent_code FROM person WHERE person_id = ?", x_persona)
+        if not ent:
+            raise HTTPException(401, "Unknown person")
+        known = ai.codes(db, ent)
+    answer = ai.ask(body.text, known)  # may take up to 30 seconds, therefore without the lock
     with unit(x_persona) as e:
-        return out(ai.intake(e, x_persona, body.text))
+        return done(**ai.intake(e, x_persona, body.text, answer))
 
 
 # ---- substitutes ---------------------------------------------------------------
@@ -286,7 +356,7 @@ def substitutions():
 @app.post("/api/delegations")
 def name_substitute(body: dict[str, Any], x_persona: str = Header()):
     with unit(x_persona, None, "name a substitute") as e:
-        return dict(delegation_id=e.name_substitute(x_persona, body))
+        return done(delegation_id=e.name_substitute(x_persona, body))
 
 
 @app.post("/api/delegations/{did}/answer")
@@ -333,19 +403,19 @@ def indexes():
 @app.post("/api/contracts/{cid}/ceiling")
 def ceiling(cid: str, body: dict[str, Any], x_persona: str = Header()):
     with unit(x_persona, None, "request a higher contract maximum") as e:
-        return dict(txn_id=e.raise_ceiling(x_persona, cid, body))
+        return done(txn_id=e.raise_ceiling(x_persona, cid, body))
 
 
 @app.post("/api/index-values")
 def index_value(body: dict[str, Any], x_persona: str = Header()):
     with unit(x_persona, None, "record an index value") as e:
-        return dict(contracts=e.record_index(x_persona, body))
+        return done(contracts=e.record_index(x_persona, body))
 
 
 @app.post("/api/catalogues/{cat}/sync")
 def sync(cat: str, x_persona: str = Header()):
     with unit(x_persona, None, "update catalogue") as e:
-        return dict(changes=e.sync_catalogue(x_persona, cat))
+        return done(changes=e.sync_catalogue(x_persona, cat))
 
 
 @app.post("/api/catalogues/{cat}/items")
@@ -375,13 +445,15 @@ def finance():
 
 
 @app.get("/api/invoices/{inv}/original")
-def invoice_original(inv: str):
-    """The file exactly as it arrived."""
-    with db.lock:
-        i = db.one("SELECT source_file, source_format FROM invoice WHERE invoice_id = ?", inv)
-    if not i:
-        raise HTTPException(404, "Invoice not found")
-    return original(i["source_file"], inv)
+def invoice_original(inv: str, x_persona: str = Header()):
+    """The file exactly as it arrived. It shows a bank account, so the rule is the one for pages."""
+    with unit(x_persona) as e:
+        i = db.one("SELECT source_file, ent_code FROM invoice WHERE invoice_id = ?", inv)
+        if not i:
+            raise HTTPException(404, "Invoice not found")
+        if not e.sees_page(x_persona, i["ent_code"]):
+            raise HTTPException(403, "Only accountants of the entity and supervision see original invoices")
+        return original(i["source_file"], inv)
 
 
 def original(raw, name):
@@ -396,19 +468,20 @@ async def import_invoice(request: Request, x_persona: str = Header()):
         raise Invalid("The file is larger than 5 MB")
     try:
         plain = is_page(raw)
-        if plain:
+        if plain and engine.imports(x_persona):
             await run_in_threadpool(words, raw)  # takes seconds for a scan, therefore before the database is locked
     except ValueError as x:
         raise Invalid(str(x)) from x
-    with unit(x_persona) as e:
+    with unit(x_persona, None, "import an invoice") as e:
+        e.may_import(x_persona)
         try:
             if plain:
                 rid = e.receive_page(raw)
-                return dict(reading_id=rid, visible=e.sees_page(x_persona, db.val("SELECT ent_code FROM invoice_reading WHERE reading_id = ?", rid)))
+                return done(reading_id=rid, visible=e.sees_page(x_persona, db.val("SELECT ent_code FROM invoice_reading WHERE reading_id = ?", rid)))
             inv = e.intake(raw, "EMAIL")
         except ValueError as x:
             raise Invalid(str(x)) from x
-        return dict(invoice_id=inv, txn_id=db.val("SELECT txn_id FROM invoice WHERE invoice_id = ?", inv))
+        return done(invoice_id=inv, txn_id=db.val("SELECT txn_id FROM invoice WHERE invoice_id = ?", inv))
 
 
 # ---- invoices without embedded data ------------------------------------------------
@@ -449,8 +522,11 @@ def page_original(rid: str, x_persona: str = Header()):
 def check_reading(rid: str, body: dict[str, Any], x_persona: str = Header()):
     with db.lock:
         txn = db.val("SELECT txn_id FROM invoice_reading WHERE reading_id = ?", rid)
-    with unit(x_persona, txn, "check an invoice page") as e:
-        e.check_page(x_persona, rid, body)
+    try:
+        with unit(x_persona, txn, "check an invoice page") as e:
+            e.check_page(x_persona, rid, body)
+    except Repeated:
+        pass
     with db.lock:
         return out(db.one("SELECT txn_id, invoice_id, status FROM invoice_reading WHERE reading_id = ?", rid))
 
@@ -488,14 +564,14 @@ def review(alert: str, body: Decision, x_persona: str = Header()):
     return dict(ok=True)
 
 
-@app.post("/api/controls/tamper")
+@demo.post("/api/controls/tamper")
 def tamper(body: Decision, x_persona: str = Header()):
     with unit(x_persona, None, "alter the log") as e:
         return e.tamper(x_persona, body.yes)
 
 
 # ---- scenarios, processes, reset -------------------------------------------------
-@app.get("/api/scenarios")
+@demo.get("/api/scenarios")
 def list_scenarios():
     with unit() as e:
         runs = {}
@@ -508,7 +584,7 @@ def list_scenarios():
         return out(dict(scenarios=[dict(code=c, name=s["name"], shows=s["shows"], who=s["who"], ent_code=ents.get(c), runs=runs.get(c, [])) for c, s in scenarios.SCENARIOS.items()], nodes=nodes))
 
 
-@app.post("/api/scenarios/{code}/start")
+@demo.post("/api/scenarios/{code}/start")
 def start(code: str):
     if code not in scenarios.SCENARIOS:
         raise HTTPException(404, "Unknown scenario")
@@ -518,13 +594,15 @@ def start(code: str):
 
 @app.get("/api/process/{pid}.svg")
 def process_svg(pid: str, lang: str = "en"):
+    if not re.fullmatch(r"[a-z_]+", pid):
+        raise HTTPException(404, "Unknown process")
     f = ROOT / "docs" / "diagrams" / f"process-{pid.replace('_', '-')}{'.fr' if lang == 'fr' else ''}.svg"
-    if not re.fullmatch(r"[a-z_]+", pid) or not f.exists():
+    if not f.exists():
         raise HTTPException(404, "Unknown process")
     return Response(f.read_text(encoding="utf-8"), media_type="image/svg+xml")
 
 
-@app.post("/api/reset")
+@demo.post("/api/reset")
 def reset():
     if FLOWABLE_URL:
         raise Invalid("With Flowable the demo data is reset by emptying both databases: docker compose down -v")
@@ -540,5 +618,7 @@ def health():
     return dict(ok=True, process_engine="flowable" if FLOWABLE_URL else "built-in")
 
 
+if DEMO:
+    app.include_router(demo)
 if STATIC.exists():
     app.mount("/", StaticFiles(directory=STATIC, html=True), name="static")

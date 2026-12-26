@@ -25,7 +25,7 @@ function Compare({ r }) {
   const input = (k, label, more = {}) => html`<${Field} label=${label} hint=${hint(k)}><input ...${own(k)} ...${more} /></${Field}>`;
   const pick = (k, label, rows) => html`<${Field} label=${label} hint=${hint(k)}><select ...${own(k)}><option value="">Choose</option>${rows.map(([v, t]) => html`<option value=${v} selected=${v === d[k]}>${t}</option>`)}</select></${Field}>`;
   const line = (i, k, v) => set({ ...d, lines: d.lines.map((l, n) => n === i ? { ...l, [k]: v } : l) });
-  const typed = ["supplier_id", "iban", "currency", "net", "tax", "gross"].some(changed);
+  const typed = ["supplier_id", "iban", "currency", "net", "tax", "gross", "doc_type", "order_ref", "contract_ref"].some(changed);
   const done = async (body, said) => { const x = await act(`readings/${r.reading_id}/check`, body, said); if (x?.txn_id) location.hash = "#/txn/" + x.txn_id; };
   const original = async () => { try { const file = await call(`readings/${r.reading_id}/original`, { persona, file: true }), a = document.createElement("a"); a.href = URL.createObjectURL(file); a.download = `${r.reading_id}.${file.type.split("/")[1]}`; a.click(); URL.revokeObjectURL(a.href); } catch (x) { setToast({ text: x.message, tone: "bad" }); } };
   return html`<${Head} title=${`Page ${r.reading_id}`} text=${[`Arrived ${stamp(r.received_at)}`, word(r.method), r.txn_id && r.ent_code].filter(Boolean).map((x) => tr(x)).join(", ")}><${Tag} s=${r.status} />${r.txn_id && html`<a class="btn" href=${"#/txn/" + r.txn_id}>${`Open ${r.txn_id}`}</a>`}<button class="btn" onClick=${original}>Download original</button></${Head}>

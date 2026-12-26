@@ -21,8 +21,10 @@ Or with Python (tested on 3.14):
 ```
 cd prototype
 pip install -r requirements.txt
-python -m uvicorn app.main:app --port 8000
+P2P_DEMO=1 python -m uvicorn app.main:app --port 8000
 ```
+
+Use one worker only. The data belongs to one process, and one lock keeps the order of the event log. Several instances need PostgreSQL ([specification](docs/05-technical-specification.md)).
 
 Scans also need Tesseract 5 with its languages, for example `apt-get install tesseract-ocr tesseract-ocr-fra tesseract-ocr-deu tesseract-ocr-spa`. Without it, an accountant types the values of a scan. PDFs with text work either way.
 
@@ -38,6 +40,8 @@ The prototype has no sign-in. Run it on your own computer or in a protected netw
 
 | Setting | Effect |
 | --- | --- |
+| `P2P_DEMO` | `1` adds everything that exists only to show the prototype: test cases, reset, supplier side, secret change of the log. Without it these functions do not exist, and only master data is loaded. The compose file sets it |
+| `P2P_ORIGINS` | Other addresses whose pages may call the API, separated by spaces. Default: none |
 | `P2P_DB` | File for the data. Without it, everything is in memory and gone after a restart |
 | `FLOWABLE_URL`, `FLOWABLE_USER`, `FLOWABLE_PASSWORD` | A Flowable server runs the processes. Without it, the prototype follows the BPMN files itself |
 | `AI_BASE_URL`, `AI_MODEL`, `AI_API_KEY` | Connects a language model with an OpenAI-compatible interface. Without them, simple rules create the draft |
