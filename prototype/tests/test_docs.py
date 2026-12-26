@@ -1,4 +1,5 @@
 """The generated documents must match the code."""
+
 import re
 import subprocess
 import sys
@@ -17,7 +18,11 @@ def test_generated_files_are_current(script):
 def test_every_state_has_a_check():
     """A state or type outside the list must fail in the database, not only in Python."""
     sql = (Path(__file__).resolve().parents[2] / "db" / "core.sql").read_text(encoding="utf-8")
-    columns = re.findall(r"^  (status|\w+_status|outcome|channel|intake_channel|payment_type|kind|component|owner_role|budget_result) VARCHAR(.*?)--", sql, re.M)
+    columns = re.findall(
+        r"^  (status|\w+_status|outcome|channel|intake_channel|payment_type|kind|component|owner_role|budget_result) VARCHAR(.*?)--",
+        sql,
+        re.M,
+    )
     free = {"kind": 1, "payment_type": 1}  # ai_suggestion.kind: open list; posting_rule.payment_type: also * for any
     assert len(columns) > 25
     for name in {c for c, _ in columns}:

@@ -1,4 +1,5 @@
 """Hand-over to PSFT: content of the voucher, refusal and repeat, daily comparison, repeat of engine commands."""
+
 import json
 from decimal import Decimal
 
@@ -8,7 +9,13 @@ from app.errors import Denied, Invalid
 
 
 def vouchers(e, code):
-    return [json.loads(r["payload"]) for r in e.db.q("SELECT payload FROM outbound_message JOIN txn USING (txn_id) WHERE scenario = ? AND message_type = 'VOUCHER' ORDER BY message_id", code)]
+    return [
+        json.loads(r["payload"])
+        for r in e.db.q(
+            "SELECT payload FROM outbound_message JOIN txn USING (txn_id) WHERE scenario = ? AND message_type = 'VOUCHER' ORDER BY message_id",
+            code,
+        )
+    ]
 
 
 def refused(e):
@@ -89,7 +96,10 @@ def test_the_same_message_twice_gives_one_voucher(full):
     db = full.db
     m = db.one("SELECT payload, ref_id FROM outbound_message WHERE message_type = 'VOUCHER' ORDER BY message_id LIMIT 1")
     n = db.val("SELECT COUNT(*) FROM sim_psft_voucher")
-    assert psft.voucher_build(db, m["payload"], 1) == (db.val("SELECT voucher_id FROM psft_voucher WHERE invoice_id = ?", m["ref_id"]), None)
+    assert psft.voucher_build(db, m["payload"], 1) == (
+        db.val("SELECT voucher_id FROM psft_voucher WHERE invoice_id = ?", m["ref_id"]),
+        None,
+    )
     assert db.val("SELECT COUNT(*) FROM sim_psft_voucher") == n
 
 
@@ -97,7 +107,10 @@ def test_simulated_psft_refuses_wrong_messages(full):
     db = full.db
     good = json.loads(db.val("SELECT payload FROM outbound_message WHERE message_type = 'VOUCHER' ORDER BY message_id LIMIT 1"))
     good["VCHR_HDR_STG"]["VCHR_BLD_KEY"] = "INV-NEW"
-    for part, key, value, text in (("VCHR_DIST_STG", "MONETARY_AMOUNT", "1.00", "not equal"), ("VCHR_PYMNT_STG", "PYMNT_GROSS_AMT", "1.00", "payment schedule")):
+    for part, key, value, text in (
+        ("VCHR_DIST_STG", "MONETARY_AMOUNT", "1.00", "not equal"),
+        ("VCHR_PYMNT_STG", "PYMNT_GROSS_AMT", "1.00", "payment schedule"),
+    ):
         bad = json.loads(json.dumps(good))
         bad[part][0][key] = value
         assert text in psft.voucher_build(db, json.dumps(bad), 1)[1]
@@ -108,14 +121,23 @@ def test_simulated_psft_refuses_wrong_messages(full):
 def test_daily_comparison_finds_differences(fresh):
     e, db = fresh, fresh.db
     keys = done(e, "S01", "S02", "S04")
-    rules = lambda: {(r["rule"], r["detail"].split(" ")[0].rstrip(":")) for r in db.q("SELECT rule, detail FROM control_alert WHERE rule LIKE 'Voucher %'")}  # noqa: E731
+    def rules():
+        return {
+            (r["rule"], r["detail"].split(" ")[0].rstrip(":"))
+            for r in db.q("SELECT rule, detail FROM control_alert WHERE rule LIKE 'Voucher %'")
+        }  # noqa: E731
     scenarios.one(e, type(e).run_controls)
     assert rules() == set(), "nothing to report while both agree"
     db.con.execute("DELETE FROM sim_psft_voucher WHERE build_key = ?", [keys[0]])
     db.con.execute("UPDATE sim_psft_voucher SET gross = gross + 1 WHERE build_key = ?", [keys[1]])
     db.con.execute("UPDATE sim_psft_voucher SET build_key = 'INV-9999' WHERE build_key = ?", [keys[2]])
     scenarios.one(e, type(e).run_controls)
-    assert rules() == {("Voucher missing in PSFT", keys[0]), ("Voucher missing in PSFT", keys[2]), ("Voucher differs from invoice", keys[1]), ("Voucher without invoice", "PSFT")}
+    assert rules() == {
+        ("Voucher missing in PSFT", keys[0]),
+        ("Voucher missing in PSFT", keys[2]),
+        ("Voucher differs from invoice", keys[1]),
+        ("Voucher without invoice", "PSFT"),
+    }
 
 
 def test_payment_status_comes_from_psft(fresh):
@@ -124,12 +146,26 @@ def test_payment_status_comes_from_psft(fresh):
     assert db.val("SELECT payment_status FROM psft_voucher") == "OPEN"
     e.tick(days=(inv["due_date"] - e.now.date()).days + 1)
     scenarios.one(e, type(e).run_controls)
-    assert db.one("SELECT payment_status, paid_on FROM psft_voucher WHERE invoice_id = ?", inv["invoice_id"]) == dict(payment_status="PAID", paid_on=inv["due_date"])
+    assert db.one("SELECT payment_status, paid_on FROM psft_voucher WHERE invoice_id = ?", inv["invoice_id"]) == dict(
+        payment_status="PAID", paid_on=inv["due_date"]
+    )
 
 
 def test_supervision_repeats_a_failed_engine_command(fresh):
     e, db = fresh, fresh.db
-    db.ins("process_command", seq=9001, business_key="T-0001", action="COMPLETE", process_id="requisition_to_order", node_id="approve", assignee_id=None, variables="{}", target_id=None, status="FAILED", created_at=e.now)
+    db.ins(
+        "process_command",
+        seq=9001,
+        business_key="T-0001",
+        action="COMPLETE",
+        process_id="requisition_to_order",
+        node_id="approve",
+        assignee_id=None,
+        variables="{}",
+        target_id=None,
+        status="FAILED",
+        created_at=e.now,
+    )
     with pytest.raises(Denied):
         e.retry_command("camille", 9001)
     e.retry_command("nadia", 9001)

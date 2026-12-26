@@ -1,4 +1,5 @@
 """Every text of the interface has a French translation. Names, titles and typed texts stay as they are."""
+
 import json
 import re
 import sys
@@ -29,7 +30,9 @@ def test_translations_keep_every_value():
 
 def test_codes_and_log_entries_are_translated(full):
     db, seen = full.db, set()
-    for c in db.q("SELECT table_name t, column_name c FROM information_schema.columns WHERE table_schema = 'main' AND data_type = 'VARCHAR'"):
+    for c in db.q(
+        "SELECT table_name t, column_name c FROM information_schema.columns WHERE table_schema = 'main' AND data_type = 'VARCHAR'"
+    ):
         if c["c"].endswith("_code"):
             continue
         for r in db.q(f'SELECT DISTINCT "{c["c"]}" v FROM "{c["t"]}" WHERE "{c["c"]}" IS NOT NULL'):

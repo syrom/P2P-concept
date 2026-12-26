@@ -1,5 +1,6 @@
 """PSFT, simulated: Voucher Build reads the staging message, creates a voucher or refuses it, and the pay cycle pays it.
 Everything here stands for the other side. The P2P system sees only the answers of voucher_build() and vouchers()."""
+
 import json
 from decimal import Decimal
 
@@ -24,8 +25,17 @@ def voucher_build(db, message, attempt):
     if pay and amount(pay, "PYMNT_GROSS_AMT") != Decimal(p["p2p"]["payable_amount"]):
         return None, "The payment schedule does not match the amount payable"
     n = (db.val("SELECT COUNT(*) FROM sim_psft_voucher WHERE business_unit = ?", h["BUSINESS_UNIT"]) or 0) + 1
-    db.ins("sim_psft_voucher", build_key=h["VCHR_BLD_KEY"], business_unit=h["BUSINESS_UNIT"], voucher_id=f"{n:08d}", supplier_id=h["VENDOR_ID"],
-           gross=Decimal(h["GROSS_AMT"]), currency=h["TXN_CURRENCY_CD"], due_date=pay[0]["SCHEDULED_PAY_DT"] if pay else None, paid_on=None)
+    db.ins(
+        "sim_psft_voucher",
+        build_key=h["VCHR_BLD_KEY"],
+        business_unit=h["BUSINESS_UNIT"],
+        voucher_id=f"{n:08d}",
+        supplier_id=h["VENDOR_ID"],
+        gross=Decimal(h["GROSS_AMT"]),
+        currency=h["TXN_CURRENCY_CD"],
+        due_date=pay[0]["SCHEDULED_PAY_DT"] if pay else None,
+        paid_on=None,
+    )
     return f"{n:08d}", None
 
 

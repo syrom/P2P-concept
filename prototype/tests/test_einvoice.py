@@ -1,4 +1,5 @@
 """Invoice formats: official samples, round trips, hostile files and the way through the process."""
+
 from decimal import Decimal as D
 from pathlib import Path
 
@@ -15,10 +16,28 @@ def sample(name):
 
 
 def plain_doc(**kw):
-    lines = [dict(description="Büro & <Co>", qty=D(3), unit_price=D("10.00"), net=D("30.00"), rate=D(20), category="S", po_line_no=1),
-             dict(description="Guide", qty=D(1), unit_price=D("50.00"), net=D("50.00"), rate=D("5.5"), category="S", po_line_no=2)]
-    return dict(dict(number="R-1", issue_date=__import__("datetime").date(2026, 11, 5), currency="EUR", supplier_name="Bureau & Co SAS", supplier_tax_id="FR11000000001", ent_code="FR01", buyer_name="COMP SA (MOTHER)",
-                     buyer_tax_id="FR22000000001", doc_type="INVOICE", ibans=["FR7600001000010000000000001"], net=D("80.00"), tax=D("8.75"), lines=lines), **kw)
+    lines = [
+        dict(description="Büro & <Co>", qty=D(3), unit_price=D("10.00"), net=D("30.00"), rate=D(20), category="S", po_line_no=1),
+        dict(description="Guide", qty=D(1), unit_price=D("50.00"), net=D("50.00"), rate=D("5.5"), category="S", po_line_no=2),
+    ]
+    return dict(
+        dict(
+            number="R-1",
+            issue_date=__import__("datetime").date(2026, 11, 5),
+            currency="EUR",
+            supplier_name="Bureau & Co SAS",
+            supplier_tax_id="FR11000000001",
+            ent_code="FR01",
+            buyer_name="COMP SA (MOTHER)",
+            buyer_tax_id="FR22000000001",
+            doc_type="INVOICE",
+            ibans=["FR7600001000010000000000001"],
+            net=D("80.00"),
+            tax=D("8.75"),
+            lines=lines,
+        ),
+        **kw,
+    )
 
 
 @pytest.mark.parametrize("case", ["01.01a", "02.03a"])
@@ -48,7 +67,20 @@ def test_round_trip(fmt, kind):
     doc = plain_doc(doc_type=kind, order_ref="PO-0001", corrects="R-0")
     d = einvoice.read(einvoice.write(doc, fmt))
     assert d["format"] == fmt and d["due"] == d["gross"] == D("88.75")
-    for k in ("number", "issue_date", "currency", "supplier_tax_id", "buyer_tax_id", "ent_code", "doc_type", "ibans", "net", "tax", "order_ref", "corrects"):
+    for k in (
+        "number",
+        "issue_date",
+        "currency",
+        "supplier_tax_id",
+        "buyer_tax_id",
+        "ent_code",
+        "doc_type",
+        "ibans",
+        "net",
+        "tax",
+        "order_ref",
+        "corrects",
+    ):
         assert d[k] == doc[k], k
     assert [{k: l[k] for k in doc["lines"][0]} for l in d["lines"]] == doc["lines"]
 
@@ -66,8 +98,15 @@ ALLOWANCE = """<cac:AllowanceCharge><cbc:ChargeIndicator>false</cbc:ChargeIndica
 
 
 def discounted():
-    return change("UBL", ("<cac:TaxTotal>", ALLOWANCE), (">8.75<", ">6.75<"), (">6.00<", ">4.00<"), (">30.00</cbc:TaxableAmount>", ">20.00</cbc:TaxableAmount>"),
-                  (">80.00</cbc:TaxExclusiveAmount>", ">70.00</cbc:TaxExclusiveAmount>"), (">88.75<", ">76.75<"))
+    return change(
+        "UBL",
+        ("<cac:TaxTotal>", ALLOWANCE),
+        (">8.75<", ">6.75<"),
+        (">6.00<", ">4.00<"),
+        (">30.00</cbc:TaxableAmount>", ">20.00</cbc:TaxableAmount>"),
+        (">80.00</cbc:TaxExclusiveAmount>", ">70.00</cbc:TaxExclusiveAmount>"),
+        (">88.75<", ">76.75<"),
+    )
 
 
 def test_allowance_becomes_a_line():
@@ -77,8 +116,17 @@ def test_allowance_becomes_a_line():
 
 
 def test_price_per_hundred_and_second_tax_currency():
-    text = change("UBL", ("""<cbc:PriceAmount currencyID="EUR">10.00</cbc:PriceAmount>""", """<cbc:PriceAmount currencyID="EUR">1000</cbc:PriceAmount><cbc:BaseQuantity>100</cbc:BaseQuantity>"""),
-                  ("<cac:LegalMonetaryTotal>", '<cac:TaxTotal><cbc:TaxAmount currencyID="SEK">99.00</cbc:TaxAmount></cac:TaxTotal><cac:LegalMonetaryTotal>'))
+    text = change(
+        "UBL",
+        (
+            """<cbc:PriceAmount currencyID="EUR">10.00</cbc:PriceAmount>""",
+            """<cbc:PriceAmount currencyID="EUR">1000</cbc:PriceAmount><cbc:BaseQuantity>100</cbc:BaseQuantity>""",
+        ),
+        (
+            "<cac:LegalMonetaryTotal>",
+            '<cac:TaxTotal><cbc:TaxAmount currencyID="SEK">99.00</cbc:TaxAmount></cac:TaxTotal><cac:LegalMonetaryTotal>',
+        ),
+    )
     d = einvoice.read(text.encode())
     assert d["lines"][0]["unit_price"] == 10 and d["tax"] == D("8.75")
 
@@ -95,11 +143,24 @@ def test_other_character_sets(encoding):
     assert einvoice.read(raw)["lines"][0]["description"] == "Büro & <Co>"
 
 
-@pytest.mark.parametrize("raw,text", [
-    (b"", "not valid XML"), (b"<x/>", "not an invoice"), (b"%PDF-1.7 broken", "PDF"), (b"\x00\xff\x80", "not readable"), (b"<CrossIndustryDocument/>", "ZUGFeRD 1.0"),
-    (change().replace("<cbc:ID>R-1</cbc:ID>", "").encode(), "Number, date or currency"), (change("UBL", (">8.75<", ">9.75<")).encode(), "does not add up"), (change("UBL", (">30.00<", ">NaN<")).encode(), "not a number"),
-    (change("UBL", (">30.00<", ">1e999999<")).encode(), "not a number"), (change("CII", (einvoice.XRECHNUNG, "urn:factur-x.eu:1p0:minimum")).encode(), "MINIMUM"), (change("CII", (einvoice.XRECHNUNG, "urn:factur-x.eu:1p0:basicwl")).encode(), "BASIC WL"),
-    ('<?xml version="1.0" encoding="utf-16"?><!DOCTYPE x [<!ENTITY a "b">]><x>&a;</x>'.encode("utf-16"), "DOCTYPE"), (b'<?xml version="1.0" encoding="utf-7"?><x/>', "character set")])
+@pytest.mark.parametrize(
+    "raw,text",
+    [
+        (b"", "not valid XML"),
+        (b"<x/>", "not an invoice"),
+        (b"%PDF-1.7 broken", "PDF"),
+        (b"\x00\xff\x80", "not readable"),
+        (b"<CrossIndustryDocument/>", "ZUGFeRD 1.0"),
+        (change().replace("<cbc:ID>R-1</cbc:ID>", "").encode(), "Number, date or currency"),
+        (change("UBL", (">8.75<", ">9.75<")).encode(), "does not add up"),
+        (change("UBL", (">30.00<", ">NaN<")).encode(), "not a number"),
+        (change("UBL", (">30.00<", ">1e999999<")).encode(), "not a number"),
+        (change("CII", (einvoice.XRECHNUNG, "urn:factur-x.eu:1p0:minimum")).encode(), "MINIMUM"),
+        (change("CII", (einvoice.XRECHNUNG, "urn:factur-x.eu:1p0:basicwl")).encode(), "BASIC WL"),
+        ('<?xml version="1.0" encoding="utf-16"?><!DOCTYPE x [<!ENTITY a "b">]><x>&a;</x>'.encode("utf-16"), "DOCTYPE"),
+        (b'<?xml version="1.0" encoding="utf-7"?><x/>', "character set"),
+    ],
+)
 def test_bad_files_are_refused_with_a_reason(raw, text):
     with pytest.raises(ValueError, match=text):
         einvoice.read(raw)
@@ -109,6 +170,7 @@ def test_pdf_without_data_is_refused():
     from io import BytesIO
 
     from pypdf import PdfWriter
+
     w, out = PdfWriter(), BytesIO()
     w.add_blank_page(100, 100)
     w.write(out)
@@ -117,7 +179,9 @@ def test_pdf_without_data_is_refused():
 
 
 def test_all_formats_arrive_in_the_process(full):
-    rows = full.db.q("SELECT source_format, source_file, source_sha256, net_amount, tax_charged FROM invoice WHERE source_format <> 'PAGE'")  # pages without data: test_paper.py
+    rows = full.db.q(
+        "SELECT source_format, source_file, source_sha256, net_amount, tax_charged FROM invoice WHERE source_format <> 'PAGE'"
+    )  # pages without data: test_paper.py
     assert {r["source_format"] for r in rows} == set(einvoice.FORMATS)
     for r in rows:
         d = einvoice.read(r["source_file"])

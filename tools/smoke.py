@@ -1,5 +1,6 @@
 """Checks a running prototype from outside: waits for it, then plays one purchase from the requisition to the posting.
 python3 tools/smoke.py http://localhost:8000 [built-in|flowable]"""
+
 import json
 import sys
 import time
@@ -11,7 +12,15 @@ URL, ENGINE = sys.argv[1].rstrip("/"), sys.argv[2] if len(sys.argv) > 2 else Non
 
 def call(path, method="GET"):
     try:
-        with urllib.request.urlopen(urllib.request.Request(URL + path, method=method, data=b"{}" if method == "POST" else None, headers={"Content-Type": "application/json", "X-Persona": "camille"}), timeout=60) as r:
+        with urllib.request.urlopen(
+            urllib.request.Request(
+                URL + path,
+                method=method,
+                data=b"{}" if method == "POST" else None,
+                headers={"Content-Type": "application/json", "X-Persona": "camille"},
+            ),
+            timeout=60,
+        ) as r:
             return r.status, json.load(r)
     except urllib.error.HTTPError as x:
         return x.code, json.load(x)

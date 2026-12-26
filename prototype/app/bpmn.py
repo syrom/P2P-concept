@@ -2,6 +2,7 @@
 
 The built-in mode follows these files directly. With Flowable the engine runs the same files.
 """
+
 import re
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -9,7 +10,16 @@ from pathlib import Path
 DIR = Path(__file__).resolve().parents[2] / "processes"
 NS = "{http://www.omg.org/spec/BPMN/20100524/MODEL}"
 FL = "{http://flowable.org/bpmn}"
-KINDS = dict(startEvent="start", endEvent="end", exclusiveGateway="gateway", intermediateCatchEvent="timer", receiveTask="receive", serviceTask="service", callActivity="call", userTask="user")
+KINDS = dict(
+    startEvent="start",
+    endEvent="end",
+    exclusiveGateway="gateway",
+    intermediateCatchEvent="timer",
+    receiveTask="receive",
+    serviceTask="service",
+    callActivity="call",
+    userTask="user",
+)
 
 NODES: dict[str, dict[str, str]] = {}  # process -> node -> kind
 CALLS: dict[tuple[str, str], str] = {}  # (process, node) -> called process
@@ -37,12 +47,14 @@ for _f in sorted(DIR.glob("*.bpmn")):
 
 def holds(condition, v):
     """Evaluates the small expression language used in the files: name == value, != , && and ||."""
+
     def one(t):
         m = re.fullmatch(r"\s*(\w+)\s*(==|!=)\s*(true|false|'[^']*')\s*", t)
         if not m:
             raise ValueError(f"Unknown condition {t!r}")
         want = {"true": True, "false": False}.get(m[3], m[3].strip("'"))
         return (v[m[1]] == want) == (m[2] == "==")  # a missing result is an error, as in Flowable
+
     return condition is None or any(all(one(t) for t in part.split("&&")) for part in condition.strip()[2:-1].split("||"))
 
 

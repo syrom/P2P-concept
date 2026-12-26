@@ -1,4 +1,5 @@
 """DuckDB access for the prototype. Loads the same db/core.sql as the PostgreSQL target."""
+
 import re
 import threading
 from contextlib import contextmanager
@@ -20,7 +21,7 @@ def portable_schema() -> str:
     for m in re.finditer(r"\s+CHECK\s*\(", sql):
         if m.start() < i:
             continue
-        out.append(sql[i:m.start()])
+        out.append(sql[i : m.start()])
         depth, j = 1, m.end()
         while depth:
             depth += {"(": 1, ")": -1}.get(sql[j], 0)
@@ -78,7 +79,8 @@ class DB:
     def upd(self, table, where: dict, **values):
         self.con.execute(
             f"UPDATE {table} SET {', '.join(k + ' = ?' for k in values)} WHERE {' AND '.join(k + ' = ?' for k in where)}",
-            [*values.values(), *where.values()])
+            [*values.values(), *where.values()],
+        )
 
     def state(self, k, default=None):
         v = self.val("SELECT v FROM demo_state WHERE k = ?", k)

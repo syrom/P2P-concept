@@ -1,6 +1,7 @@
 """Collects every text the interface can show, from the JavaScript and Python sources, for the check of the French catalogue.
 
 A value inside a text becomes {}. Run it to list the texts that prototype/static/fr.json does not cover."""
+
 import ast
 import json
 import re
@@ -15,8 +16,10 @@ SHOWN = re.compile(r"[A-Z][a-z]")  # interface texts start with a capital letter
 LETTERS = re.compile(r"[A-Za-z]{2,}")
 EDGE = re.compile(r"^[\s,.:;×/]+|[\s,.:;×/]+$")
 MARKUP = re.compile(r"[a-z][A-Z]")  # names in invoice files such as TaxAmount
-NOT_SHOWN = re.compile(r"^(NaN|Bearer|Idempotency-Key|Set FLOWABLE_PASSWORD|Authorization|Content-Type|Extract a purchase|Invoice data|Extension|To \{\} \{\}|Date \{\}|Net \{\} Tax|Not stated|Peppol BIS|Accounts receivable"
-                       r"|Intra-Community|Export outside|Exempt from tax|Lille|Sevilla|Montréal|Dallas|Singapore|London|Allowance|Charge$|Refusée|Flowable$|Word$|Entry \{\}, |English$|Français$|\{\} x \{\} \{\})")
+NOT_SHOWN = re.compile(
+    r"^(NaN|Bearer|Idempotency-Key|Set FLOWABLE_PASSWORD|Authorization|Content-Type|Extract a purchase|Invoice data|Extension|To \{\} \{\}|Date \{\}|Net \{\} Tax|Not stated|Peppol BIS|Accounts receivable"
+    r"|Intra-Community|Export outside|Exempt from tax|Lille|Sevilla|Montréal|Dallas|Singapore|London|Allowance|Charge$|Refusée|Flowable$|Word$|Entry \{\}, |English$|Français$|\{\} x \{\} \{\})"
+)
 
 
 def clean(text):
@@ -31,7 +34,7 @@ def javascript(src):
         j = i + 1
         while src[j] != quote:
             j += 2 if src[j] == "\\" else 1
-        return src[i + 1:j].replace("\\" + quote, quote), j + 1
+        return src[i + 1 : j].replace("\\" + quote, quote), j + 1
 
     def template(i, is_html):
         parts, buf, j = [], "", i + 1
@@ -73,7 +76,7 @@ def javascript(src):
                 if SHOWN.match(text.lstrip(" ,.")):
                     out.append(text)
             elif c == "`":
-                i = template(i, src[i - 4:i] == "html")
+                i = template(i, src[i - 4 : i] == "html")
             elif c == end and not depth:
                 return i + 1
             else:
@@ -90,8 +93,18 @@ def javascript(src):
 def python(path):
     """Texts of messages, findings, log entries, step labels and reasons."""
     tree, out = ast.parse(path.read_text(encoding="utf-8")), []
-    doc = {id(n.body[0].value) for n in ast.walk(tree) if isinstance(n, ast.Module | ast.FunctionDef | ast.ClassDef) and n.body and isinstance(n.body[0], ast.Expr)}
-    inner = {id(v) for n in ast.walk(tree) if isinstance(n, ast.JoinedStr) for v in ast.walk(n) if v is not n and isinstance(v, ast.Constant | ast.JoinedStr)}
+    doc = {
+        id(n.body[0].value)
+        for n in ast.walk(tree)
+        if isinstance(n, ast.Module | ast.FunctionDef | ast.ClassDef) and n.body and isinstance(n.body[0], ast.Expr)
+    }
+    inner = {
+        id(v)
+        for n in ast.walk(tree)
+        if isinstance(n, ast.JoinedStr)
+        for v in ast.walk(n)
+        if v is not n and isinstance(v, ast.Constant | ast.JoinedStr)
+    }
     for n in ast.walk(tree):
         if id(n) in doc or id(n) in inner:
             continue
@@ -101,7 +114,13 @@ def python(path):
             text = n.value
         else:
             continue
-        if SHOWN.match(text.lstrip("{} ,(':")) and (" " in text or text.isalpha()) or isinstance(n, ast.JoinedStr) and re.search(r" [a-z]{2,} ", text) and not re.search(r"\b(SELECT|WHERE|FROM|AND|ORDER BY)\b", text):
+        if (
+            SHOWN.match(text.lstrip("{} ,(':"))
+            and (" " in text or text.isalpha())
+            or isinstance(n, ast.JoinedStr)
+            and re.search(r" [a-z]{2,} ", text)
+            and not re.search(r"\b(SELECT|WHERE|FROM|AND|ORDER BY)\b", text)
+        ):
             out.append(text)
     return out
 
@@ -117,8 +136,15 @@ def texts():
     sys.path[:0] = [str(ROOT / "processes"), str(ROOT / "prototype")]
     import build_processes
     from app import scenarios
+
     for pid, p in build_processes.PROCESSES.items():
-        for t in [p["name"], *p["lanes"], *(n[1] for n in p["nodes"].values()), *(f[2] for f in p["flows"] if len(f) > 2), *build_processes.MARKS.values()]:
+        for t in [
+            p["name"],
+            *p["lanes"],
+            *(n[1] for n in p["nodes"].values()),
+            *(f[2] for f in p["flows"] if len(f) > 2),
+            *build_processes.MARKS.values(),
+        ]:
             found.setdefault(clean(t or ""), pid)
     for s in scenarios.SCENARIOS.values():
         for t in [s["name"], *s["shows"]]:

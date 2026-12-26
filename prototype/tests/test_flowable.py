@@ -1,5 +1,6 @@
 """The same business rules driven by a real Flowable server. Needs an empty engine that belongs to the tests alone:
 FLOWABLE_TEST_URL=http://localhost:8090/flowable-rest python -m pytest tests/test_flowable.py"""
+
 import os
 import time
 from collections import Counter
@@ -45,8 +46,13 @@ def same(a, b):
     """Equal steps per purchase, equal amounts and, in Flowable, exactly the open steps of the documents."""
     for x, y in zip(a.db.q(LOG), b.db.q(LOG), strict=True):
         assert x == y
-    for q in ("SELECT invoice_id, status, payable_amount FROM invoice ORDER BY 1", "SELECT * FROM posting_line ORDER BY ALL",
-              "SELECT budget_id, kind, doc_type, doc_id, amount_eur FROM commitment ORDER BY ALL", "SELECT rule, txn_id FROM control_alert ORDER BY ALL", "SELECT target, message_type, txn_id, ref_id FROM outbound_message ORDER BY ALL"):
+    for q in (
+        "SELECT invoice_id, status, payable_amount FROM invoice ORDER BY 1",
+        "SELECT * FROM posting_line ORDER BY ALL",
+        "SELECT budget_id, kind, doc_type, doc_id, amount_eur FROM commitment ORDER BY ALL",
+        "SELECT rule, txn_id FROM control_alert ORDER BY ALL",
+        "SELECT target, message_type, txn_id, ref_id FROM outbound_message ORDER BY ALL",
+    ):
         assert a.db.q(q) == b.db.q(q), q
     in_step(b)
     assert not b.db.q("SELECT * FROM process_command WHERE status <> 'DONE'")
@@ -64,14 +70,19 @@ def test_all_scenarios_equal_the_built_in_mode(pair):
 def test_early_and_second_contract_invoice(pair):
     """The first invoice brings the due date forward. The second one arrives meanwhile and may not take the next instalment."""
     for e in pair:
-        i = e.db.one("SELECT * FROM invoice JOIN txn USING (txn_id) WHERE scenario = 'S05' AND status = 'POSTED' ORDER BY invoice_id LIMIT 1")
+        i = e.db.one(
+            "SELECT * FROM invoice JOIN txn USING (txn_id) WHERE scenario = 'S05' AND status = 'POSTED' ORDER BY invoice_id LIMIT 1"
+        )
         doc = dict(einvoice.read(i["source_file"]), period=None)  # with its past period it would count as a correction
 
         def both(e, doc=doc, i=i):
             for n in (1, 2):
                 e.intake(einvoice.write(dict(doc, number=f"EARLY-{n}")), i["intake_channel"])
+
         scenarios.one(e, both)
-        first, second = e.db.q("SELECT contract_seq, status FROM invoice WHERE supplier_invoice_no LIKE 'EARLY-%' ORDER BY supplier_invoice_no")
+        first, second = e.db.q(
+            "SELECT contract_seq, status FROM invoice WHERE supplier_invoice_no LIKE 'EARLY-%' ORDER BY supplier_invoice_no"
+        )
         assert first["contract_seq"] and first["status"] != "RECEIVED"
         assert second["contract_seq"] is None and second["status"] == "EXCEPTION"
     same(*pair)
@@ -80,9 +91,19 @@ def test_early_and_second_contract_invoice(pair):
 def test_substitute_takes_over_and_gives_back(pair):
     """The open approval moves to another person and back; the engine follows, also for the approver after that."""
     for e in pair:
+
         def steps(txn, e=e):
-            return [r["acting_id"] for r in e.db.q("SELECT acting_id FROM approval_step JOIN requisition USING (pr_id) WHERE txn_id = ? ORDER BY seq", txn)]
-        t = scenarios.one(e, Engine.submit, "camille", dict(title="Helmets", justification="Test", supplier_id="S-SECUR", lines=[scenarios.line("Helmets", "SAFETY", 1, 30000)]))
+            return [
+                r["acting_id"]
+                for r in e.db.q("SELECT acting_id FROM approval_step JOIN requisition USING (pr_id) WHERE txn_id = ? ORDER BY seq", txn)
+            ]
+
+        t = scenarios.one(
+            e,
+            Engine.submit,
+            "camille",
+            dict(title="Helmets", justification="Test", supplier_id="S-SECUR", lines=[scenarios.line("Helmets", "SAFETY", 1, 30000)]),
+        )
         assert steps(t) == ["hugo", "isabelle"]
         day = e.now.date()
         name = dict(task="APPROVAL", delegate_id="isabelle", valid_from=day, valid_to=day)

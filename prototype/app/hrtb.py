@@ -1,4 +1,5 @@
 """Takes people from HRTB, including the pseudonym under which the event log knows them. HRTB alone creates it."""
+
 from .errors import Invalid
 
 
