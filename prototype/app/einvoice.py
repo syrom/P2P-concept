@@ -205,7 +205,7 @@ def check_sums(d, rates):
         if abs(a - b) > tolerance:
             raise ValueError(f"The invoice does not add up: {what} give {a:.2f}, stated are {b:.2f}")
     same(sum(l["net"] for l in d["lines"]), d["net"], "lines, allowances and charges")
-    same(d["net"] + d["tax"], d["gross"], "net amount and tax", CENT / 2)  # rule BR-CO-15 knows no tolerance
+    same(d["net"] + d["tax"], d["gross"], "net amount and tax")  # one cent is allowed, the posting books it as rounding
     if rates:
         same(sum(r[2] for r in rates), d["tax"], "tax amounts per rate")
         same(sum(r[1] for r in rates), d["net"], "net amounts per rate")

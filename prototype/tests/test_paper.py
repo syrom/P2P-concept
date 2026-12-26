@@ -82,7 +82,7 @@ def test_decimal_comma():
 
 
 @pytest.mark.parametrize("change,message", [
-    (dict(number=""), "invoice number"), (dict(gross="2800"), None), (dict(gross="2792.86"), "add up"), (dict(net="abc"), "must be numbers"), (dict(net="NaN"), "must be numbers"), (dict(issue_date="2030-01-01"), "future"),
+    (dict(number=""), "invoice number"), (dict(gross="2800"), None), (dict(gross="2792.87"), "add up"), (dict(net="abc"), "must be numbers"), (dict(net="NaN"), "must be numbers"), (dict(issue_date="2030-01-01"), "future"),
     (dict(order_ref="PO-9999"), "does not exist"), (dict(gross="-1"), "minus"), (dict(lines=[]), "at least one line"), (dict(doc_type="RECEIPT"), "type of document"), (dict(currency="XXX"), "currency"), (dict(supplier_id="S-NOBODY"), "supplier")])
 def test_impossible_values_are_refused(fresh, change, message):
     e = fresh
@@ -198,3 +198,17 @@ def test_a_small_charge_is_not_taken_for_the_tax():
     assert max(f[k]["conf"] for k in ("net", "tax", "gross")) < pdfread.SURE
     f = pdfread.propose([dict(words=words + row(.42, (.1, "Total due"), (.8, "1021.91")))])["fields"]
     assert [str(f[k]["value"]) for k in ("net", "tax", "gross")] == ["858.75", "163.16", "1021.91"]
+
+
+@pytest.mark.parametrize("stated,cent", [("2792.86", "D"), ("2792.84", "C")])
+def test_one_cent_is_booked_as_rounding(fresh, stated, cent):
+    e = fresh
+    t, rid = arrive(e, "S34")
+    e.check_page("ryan", rid, dict(values=e.proposed(rid) | dict(gross=stated)))
+    n = e.next_action(t)
+    e.perform(t, "yves", n["action"], {})
+    i = e.db.one("SELECT * FROM invoice WHERE invoice_id = ?", n["doc"])
+    assert i["status"] == "POSTED" and D(str(i["gross_amount"])) == D(str(i["payable_amount"])) == D(stated), "the supplier gets the stated total"
+    lines = e.db.q("SELECT side, amount, text FROM posting_line WHERE invoice_id = ?", n["doc"])
+    assert [(x["side"], D(str(x["amount"]))) for x in lines if x["text"] == "Rounding"] == [(cent, D("0.01"))]
+    assert sum(x["amount"] if x["side"] == "D" else -x["amount"] for x in lines) == 0

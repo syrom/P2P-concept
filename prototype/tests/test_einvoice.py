@@ -171,3 +171,13 @@ def test_discount_on_the_whole_invoice_is_not_an_advance(fresh):
         einvoice.read = real
     assert not found and i["advance_deducted"] == 0
     assert "409100" not in {l["group_acct"] for l in fresh.invoice_lines(i["invoice_id"])}
+
+
+@pytest.mark.parametrize("off,allowed", [("0.01", True), ("-0.01", True), ("0.02", False), ("-0.02", False)])
+def test_total_may_differ_by_one_cent(off, allowed):
+    d = dict(lines=[dict(net=D("100.00"), rate=D(20))], net=D("100.00"), tax=D("20.00"), gross=D("120.00") + D(off))
+    if allowed:
+        einvoice.check_sums(d, [])
+    else:
+        with pytest.raises(ValueError, match="does not add up"):
+            einvoice.check_sums(d, [])

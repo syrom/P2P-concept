@@ -145,7 +145,7 @@ class Engine(Paper, Buying):
         credit = d["doc_type"] == "CREDIT_NOTE"
         inst = self.due_instalment(k) if k and not self.settles(k, d) else None
         sign = -1 if credit else 1
-        gross = sign * (d["net"] + d["tax"])
+        gross = sign * d["gross"]  # as stated by the supplier, up to one cent away from net and tax
         doc_type = "CARD_CHARGE" if channel == "CARD_FEED" and not credit else d["doc_type"]
         ptype = base["payment_type"] if base else "STANDARD"
         debit = inst and ptype == "DIRECT_DEBIT"

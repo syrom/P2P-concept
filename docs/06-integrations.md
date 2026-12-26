@@ -117,7 +117,7 @@ The internal format follows the European standard EN 16931. All channels lead in
 
 1. The system recognises the format from the file itself: UBL, CII, or a PDF with embedded XML. Factur-X and ZUGFeRD are the same format under a French and a German name.
 2. In a PDF, only the embedded XML counts. The German finance ministry says the structured part is the leading one ([BMF, 15 October 2024](https://www.bundesfinanzministerium.de/Content/DE/Downloads/BMF_Schreiben/Steuerarten/Umsatzsteuer/Umsatzsteuer-Anwendungserlass/2024-10-15-obligatorische-elektronische-rechnung.pdf?__blob=publicationFile)).
-3. The sums are checked: lines, allowances and charges against the net amount, tax per rate, total. An invoice that does not add up goes back to the supplier.
+3. The sums are checked: lines, allowances and charges against the net amount, tax per rate, total. Net plus tax may differ from the total by one cent: the system pays the stated total and books the cent as rounding. An invoice with a larger difference goes back to the supplier.
 4. The buyer's VAT ID must belong to the ENT that ordered. Otherwise the ENT could not deduct the tax.
 5. The original file is stored byte for byte with its SHA-256 fingerprint. **Download original** in the prototype returns exactly this file.
 

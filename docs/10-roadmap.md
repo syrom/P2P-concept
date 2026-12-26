@@ -36,13 +36,35 @@ Answered on 26 December 2026.
 | 10 | Purchases between ENTs? | Stay in PSFT |
 | 11 | Protection of the event log? | Hash chain with an outside timestamp. People appear in the log only under a pseudonym from HRTB, which is not random and never changes. COMP decided this on 26 December 2026, on the responsibility of the project owner. This is built |
 | 12 | Securities registered in the USA? | None assumed |
+| 13 | Accountant changes the supplier, bank account, currency or an amount read from a page? | Another accountant releases the invoice. Built |
+| 14 | Net plus tax differs from the stated total? | One cent is allowed and booked as rounding. A larger difference goes back to the supplier. Built |
+
+## Paused: how to resume
+
+COMP paused the work on 26 December 2026. Everything built so far is merged. These issues are open, in the recommended order:
+
+| Issue | Subject | Needed from COMP |
+| --- | --- | --- |
+| [11](https://github.com/syrom/P2P-concept/issues/11) | Tax rules for all countries | List of the 35 ENTs with country, and province or state for Canada and the USA |
+| [3](https://github.com/syrom/P2P-concept/issues/3) | Test load into PSFT | Access to a PSFT test system |
+| [2](https://github.com/syrom/P2P-concept/issues/2) | Interface to GENERIX | Interface description and test access. Check of its entry in the official list |
+| [18](https://github.com/syrom/P2P-concept/issues/18) | Single sign-on | Name of the sign-in system, and a test connection |
+| [29](https://github.com/syrom/P2P-concept/issues/29) | Reading test with real invoices | At least 200 invoices from Canada and the USA, in a protected place |
+| [9](https://github.com/syrom/P2P-concept/issues/9) | Outside timestamp for the log | Choice of a qualified provider |
+| [26](https://github.com/syrom/P2P-concept/issues/26) | Deletion of personal data | Retention period per document type and country |
+| [20](https://github.com/syrom/P2P-concept/issues/20) | Copy of records in Canada | Place and scope of the copy |
+| [27](https://github.com/syrom/P2P-concept/issues/27) | French names and text review | One reviewer in France, one in Québec |
+| [30](https://github.com/syrom/P2P-concept/issues/30) | Smaller functional gaps | Nothing, can start at any time |
+| [19](https://github.com/syrom/P2P-concept/issues/19) | Load and security tests | The target platform must exist first |
+
+To resume, pick an issue, create a branch from `main` and follow `AGENTS.md`.
 
 ## Known limits of the prototype
 
 - No real sign-in. Everyone can read everything. The reading rights exist and are tested in the target database, PostgreSQL.
 - PSFT, KYRIBA and the supplier side are simulated.
 - E-invoices are checked for correct sums, not for every rule of the standard. PunchOut is missing.
-- Reading of PDFs and scans was measured on 31 public sample invoices, mostly German. Canadian and US layouts were only tested on pages made by the prototype itself. Handwriting is not supported. It needs a test with real supplier invoices before the pilot.
+- Reading of PDFs and scans was measured on 31 public sample invoices, mostly German. Canadian and US layouts were only tested on pages made by the prototype itself. Handwriting is not supported. It needs a test with real supplier invoices before the pilot ([issue 29](https://github.com/syrom/P2P-concept/issues/29)).
 - An invoice line without a reference to the order line is not matched automatically. The purchaser decides.
 - Contracts by use compare amounts, not meter readings or unit prices. All instalments of a contract have the same expected amount, also for heating in winter.
 - Index clauses use one index with a yearly adjustment. Quarterly adjustment, minimum thresholds and mixed formulas are missing. Index values are typed in, not fetched.
@@ -55,4 +77,4 @@ Answered on 26 December 2026.
 - With Flowable, demo data is reset only by emptying both databases.
 - Substitutions start and end with the daily control run or when somebody opens the purchase. There is no e-mail to the substitute yet.
 
-The [GitHub issues](https://github.com/syrom/P2P-concept/issues) track the outstanding work.
+Smaller gaps are collected in [issue 30](https://github.com/syrom/P2P-concept/issues/30). The [GitHub issues](https://github.com/syrom/P2P-concept/issues) track the outstanding work.
