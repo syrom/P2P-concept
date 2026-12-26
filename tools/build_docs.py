@@ -9,8 +9,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "processes"), str(ROOT / "prototype")]
-from build_processes import PROCESSES  # noqa: E402
 from app.scenarios import SCENARIOS  # noqa: E402
+from build_processes import PROCESSES  # noqa: E402
 
 DOCS = ROOT / "docs"
 

@@ -3,10 +3,11 @@
 Writes one BPMN 2.0 file per process (deployable on Flowable) and one SVG diagram
 with the same element IDs. Run:  python processes/build_processes.py
 """
+import json
+import sys
+import textwrap
 from pathlib import Path
 from xml.sax.saxutils import escape, quoteattr
-import json
-import textwrap
 
 HERE = Path(__file__).parent
 OUT_SVG = HERE.parent / "docs" / "diagrams"
@@ -321,7 +322,7 @@ def route(p, boxes):
                         for mx in (ax - 19, ax + 19):
                             cand.append([(ax, ay), (mx, ay), (mx, my), (bx, my), (bx, by)])
 
-        def ok(path):
+        def ok(path, S=S, T=T):
             (x1, y1), (x2, y2) = path[0], path[1]
             out = {S["r"]: x2 >= x1 and y1 == y2, S["l"]: x2 <= x1 and y1 == y2, S["t"]: y2 <= y1 and x1 == x2, S["b"]: y2 >= y1 and x1 == x2}
             (x3, y3), (x4, y4) = path[-2], path[-1]
@@ -330,7 +331,7 @@ def route(p, boxes):
         cand = [c for c in cand if ok(c)]
         forward = tc[0] > sc[0] + 1
 
-        def total(c):
+        def total(c, S=S, T=T, f=f, forward=forward):
             against = forward and (c[-1] == T["r"] or c[0] == S["l"])
             return cost(c, f[0], f[1]) + (60 if against else 0)
         best = min(cand, key=total)
@@ -368,7 +369,7 @@ def place_labels(p, boxes, paths, lanes):
             x, y, w, h = boxes[nid]
             lines = wrap(n[1], 18)
             lw, lh = max(map(len, lines)) * 6.4, 14 * len(lines)
-            cx, cy = x + w / 2, y + h / 2
+            cx = x + w / 2
             put([(cx - lw / 2, y + h + 4, "middle"), (cx - lw / 2, y - lh - 4, "middle"), (x + w + 5, y + h - 4, "start"), (x - lw - 5, y + h - 4, "end"),
                  (x + w + 3, y - lh + 6, "start"), (x - lw - 3, y - lh + 6, "end")], lines, lw, lh)
     many = {f[0] for f in p["flows"] if sum(g[0] == f[0] for g in p["flows"]) > 3}
@@ -491,9 +492,10 @@ def bpmn(pid, p, lanes, boxes, paths, W, H):
         o.append(f'<sequenceFlow id="f_{pid}_{i}" sourceRef="{f[0]}" targetRef="{f[1]}"{name}>{cond}</sequenceFlow>')
     o.append("</process>")
     o.append(f'<bpmndi:BPMNDiagram id="dia_{pid}"><bpmndi:BPMNPlane id="plane_{pid}" bpmnElement="collab_{pid}">')
-    top = min(y for y, _ in lanes.values()); tot = sum(h for _, h in lanes.values())
+    top = min(y for y, _ in lanes.values())
+    tot = sum(h for _, h in lanes.values())
     o.append(f'<bpmndi:BPMNShape id="s_pool_{pid}" bpmnElement="pool_{pid}" isHorizontal="true"><omgdc:Bounds x="{PAD+HEAD_W-70}" y="{top}" width="{W-2*PAD-HEAD_W+70}" height="{tot}"/></bpmndi:BPMNShape>')
-    for i, (lane, (y, h)) in enumerate(lanes.items()):
+    for i, (y, h) in enumerate(lanes.values()):
         o.append(f'<bpmndi:BPMNShape id="s_lane_{pid}_{i}" bpmnElement="lane_{pid}_{i}" isHorizontal="true"><omgdc:Bounds x="{PAD+HEAD_W-40}" y="{y}" width="{W-2*PAD-HEAD_W+40}" height="{h}"/></bpmndi:BPMNShape>')
     for nid, (x, y, w, h) in boxes.items():
         o.append(f'<bpmndi:BPMNShape id="s_{nid}" bpmnElement="{nid}"><omgdc:Bounds x="{x}" y="{y}" width="{w}" height="{h}"/></bpmndi:BPMNShape>')
@@ -504,17 +506,32 @@ def bpmn(pid, p, lanes, boxes, paths, W, H):
     return "\n".join(o)
 
 
-def main():
-    OUT_SVG.mkdir(parents=True, exist_ok=True)
+def build():
+    """Every generated file as {path: text}."""
+    out = {}
     for pid, p in PROCESSES.items():
-        print(pid)
         lanes, boxes, W, H = layout(p)
         paths = route(p, boxes)
-        (HERE / f"{pid}.bpmn").write_text(bpmn(pid, p, lanes, boxes, paths, W, H), encoding="utf-8")
         name = f"process-{pid.replace('_', '-')}"
-        (OUT_SVG / f"{name}.svg").write_text(svg(pid, p, lanes, boxes, paths, W, H), encoding="utf-8")
         french, words = in_french(p)
-        (OUT_SVG / f"{name}.fr.svg").write_text(svg(pid, french, lanes, boxes, paths, W, H, words), encoding="utf-8")
+        out[HERE / f"{pid}.bpmn"] = bpmn(pid, p, lanes, boxes, paths, W, H)
+        out[OUT_SVG / f"{name}.svg"] = svg(pid, p, lanes, boxes, paths, W, H)
+        out[OUT_SVG / f"{name}.fr.svg"] = svg(pid, french, lanes, boxes, paths, W, H, words)
+    return out
+
+
+def main():
+    files = build()
+    if "--check" in sys.argv:  # compares without writing; also finds files of a process that no longer exists
+        found = {*HERE.glob("*.bpmn"), *OUT_SVG.glob("process-*.svg")}
+        stale = [f.name for f, text in files.items() if not f.exists() or f.read_text(encoding="utf-8") != text] + [f.name for f in found - set(files)]
+        if stale:
+            sys.exit(f"Out of date: {', '.join(sorted(stale))}. Run python processes/build_processes.py")
+        return
+    OUT_SVG.mkdir(parents=True, exist_ok=True)
+    for f, text in files.items():
+        f.write_text(text, encoding="utf-8")
+    print(f"{len(files)} files written")
 
 
 if __name__ == "__main__":

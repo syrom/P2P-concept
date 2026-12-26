@@ -6,10 +6,9 @@ import sys
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
-
 from app import ai, einvoice, main, pdfread
 from app.main import app
+from fastapi.testclient import TestClient
 
 c = TestClient(app)
 KEY = "0123456789abcdef0123"

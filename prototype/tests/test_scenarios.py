@@ -3,7 +3,6 @@ import re
 from pathlib import Path
 
 import pytest
-
 from app.scenarios import SCENARIOS
 
 REPO = Path(__file__).parents[2]

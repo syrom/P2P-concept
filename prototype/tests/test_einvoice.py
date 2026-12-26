@@ -107,6 +107,7 @@ def test_bad_files_are_refused_with_a_reason(raw, text):
 
 def test_pdf_without_data_is_refused():
     from io import BytesIO
+
     from pypdf import PdfWriter
     w, out = PdfWriter(), BytesIO()
     w.add_blank_page(100, 100)

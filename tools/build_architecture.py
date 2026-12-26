@@ -1,4 +1,5 @@
 """Draws docs/diagrams/architecture.svg. Run: python tools/build_architecture.py"""
+import sys
 from html import escape
 from pathlib import Path
 
@@ -50,4 +51,8 @@ for i, (a, b, d) in enumerate(OUTSIDE):
     ends = {"in": 'marker-start="url(#a)"', "out": 'marker-end="url(#a)"', "both": 'marker-start="url(#a)" marker-end="url(#a)"'}[d]
     o.append(f'<path d="M846 {y + 40}H{X2 + 12}" stroke="{MUTED}" stroke-width="1.5" {ends}/>')
 o.append(f'<path d="M846 102V577" stroke="{MUTED}" stroke-width="1.5"/><path d="M800 328H846" stroke="{MUTED}" stroke-width="1.5"/></svg>')
-(Path(__file__).resolve().parents[1] / "docs" / "diagrams" / "architecture.svg").write_text("\n".join(o) + "\n", encoding="utf-8")
+FILE, TEXT = Path(__file__).resolve().parents[1] / "docs" / "diagrams" / "architecture.svg", "\n".join(o) + "\n"
+if "--check" not in sys.argv:
+    FILE.write_text(TEXT, encoding="utf-8")
+elif FILE.read_text(encoding="utf-8") != TEXT:
+    sys.exit("Out of date: architecture.svg. Run python tools/build_architecture.py")

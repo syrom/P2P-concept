@@ -3,7 +3,6 @@ from datetime import date
 from decimal import Decimal as D
 
 import pytest
-
 from app.buying import Invalid
 from app.scenarios import line
 

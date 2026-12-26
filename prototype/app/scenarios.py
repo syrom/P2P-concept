@@ -6,9 +6,10 @@ initial data set, and the results the automated tests expect.
 import json
 from datetime import date, timedelta
 from decimal import Decimal
+from typing import Any
 
-from .errors import Denied, Invalid
 from .engine import Engine
+from .errors import Denied, Invalid
 
 
 def line(desc, cat, qty, price, **kw):
@@ -21,7 +22,7 @@ def item(item_id, qty):
 
 OK = dict(accept=True)
 # who, need, script (parameters per action; a list gives one entry per occurrence), extra (steps after completion), stop (left open at this step in the initial data)
-SCENARIOS = {
+SCENARIOS: dict[str, dict[str, Any]] = {
     "S01": dict(name="One-off goods, direct expense", shows=["One-off", "Goods", "DPTMT approval", "EU VAT", "Standard invoice", "Automatic posting"], who="camille",
                 need=dict(title="Safety vests for the new site", justification="Mandatory protection for visitors", supplier_id="S-SECUR", lines=[line("Safety vest, class 2", "SAFETY", 40, 29.5, local_acct="606330")]),
                 expect=dict(status="Complete", approvers=["hugo"], tax_codes=["FR-I20"], posted_by="SYSTEM")),
@@ -287,7 +288,7 @@ def reached(e, txn, stop):
 def load_demo(e: Engine, full=False):
     """Initial data set: every scenario once, day by day in parallel. Some stay open so that each role
     finds work; full=True plays all of them to the end (used by the tests)."""
-    running = {}
+    running: dict[str, str | None] = {}
     waiting = list(SCENARIOS)
     try:
         while waiting or running:

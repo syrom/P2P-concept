@@ -8,7 +8,7 @@ import hashlib
 import json
 import re
 import secrets
-from datetime import date, datetime, timedelta
+from datetime import datetime, timedelta
 from decimal import Decimal
 
 from .contracts import D0, LTC, Contracts
@@ -119,7 +119,7 @@ class Buying(Contracts, Substitutes):
         """For the screen only: puts the names back in place of the pseudonyms."""
         words = {w.rstrip(".") for w in re.findall(r"[^\s\"',;:()\[\]{}]+", text)} - {""}
         for r in self.db.q("SELECT log_id, name FROM person WHERE list_contains(?, log_id)", list(words)) if words else []:
-            text = re.sub(rf"(?<![\w-]){re.escape(r['log_id'])}(?![\w-])", lambda _: r["name"], text)
+            text = re.sub(rf"(?<![\w-]){re.escape(r['log_id'])}(?![\w-])", lambda _, name=r["name"]: name, text)
         return text
 
     def sys(self, action, txn, doc, proc, node, **detail):

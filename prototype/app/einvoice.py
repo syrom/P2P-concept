@@ -136,11 +136,11 @@ def read(raw: bytes) -> dict:
     """The invoice as a dictionary with positive amounts. Raises ValueError with a text for the sender."""
     pdf = raw.lstrip()[:5] == b"%PDF-"
     try:
-        root = ET.fromstring(decode(embedded_xml(raw) if pdf else raw), ET.XMLParser(target=NoDoctype()))
-    except ET.ParseError as e:
-        raise ValueError(f"The file is not valid XML: {e}") from e
-    for e in root.iter():
-        e.tag = e.tag.split("}")[-1]
+        root = ET.fromstring(decode(embedded_xml(raw) if pdf else raw), ET.XMLParser(target=NoDoctype()))  # noqa: S314  refuses a DOCTYPE, so no entities
+    except ET.ParseError as err:
+        raise ValueError(f"The file is not valid XML: {err}") from err
+    for node in root.iter():
+        node.tag = node.tag.split("}")[-1]
     if root.tag == "CrossIndustryDocument":
         raise ValueError("ZUGFeRD 1.0 does not meet the European standard EN 16931. Ask for version 2 or later")
     if root.tag not in ("Invoice", "CreditNote", "CrossIndustryInvoice"):

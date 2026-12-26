@@ -5,7 +5,6 @@ from decimal import Decimal as D
 from itertools import product
 
 import pytest
-
 from app import einvoice, scenarios, seed, tax
 from app.buying import Invalid
 from app.engine import Engine

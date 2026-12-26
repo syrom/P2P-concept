@@ -67,7 +67,7 @@ def test_early_and_second_contract_invoice(pair):
         i = e.db.one("SELECT * FROM invoice JOIN txn USING (txn_id) WHERE scenario = 'S05' AND status = 'POSTED' ORDER BY invoice_id LIMIT 1")
         doc = dict(einvoice.read(i["source_file"]), period=None)  # with its past period it would count as a correction
 
-        def both(e):
+        def both(e, doc=doc, i=i):
             for n in (1, 2):
                 e.intake(einvoice.write(dict(doc, number=f"EARLY-{n}")), i["intake_channel"])
         scenarios.one(e, both)
@@ -80,7 +80,7 @@ def test_early_and_second_contract_invoice(pair):
 def test_substitute_takes_over_and_gives_back(pair):
     """The open approval moves to another person and back; the engine follows, also for the approver after that."""
     for e in pair:
-        def steps(txn):
+        def steps(txn, e=e):
             return [r["acting_id"] for r in e.db.q("SELECT acting_id FROM approval_step JOIN requisition USING (pr_id) WHERE txn_id = ? ORDER BY seq", txn)]
         t = scenarios.one(e, Engine.submit, "camille", dict(title="Helmets", justification="Test", supplier_id="S-SECUR", lines=[scenarios.line("Helmets", "SAFETY", 1, 30000)]))
         assert steps(t) == ["hugo", "isabelle"]

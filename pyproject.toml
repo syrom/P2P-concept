@@ -1,0 +1,28 @@
+# Settings of the checks; the versions of the tools are in prototype/requirements-check.txt
+[tool.ruff]
+line-length = 140
+target-version = "py314"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B", "I", "UP", "S"]
+ignore = [
+    "E501",  # length: the formatter wraps code, long texts stay in one piece
+    "E741",  # one-letter names of short loops
+    "B905",  # zip() without strict
+    "B008",  # FastAPI declares request parameters as default values
+]
+
+[tool.ruff.lint.per-file-ignores]
+"{prototype/tests,tests,tools,processes}/**" = ["S"]  # no input from outside
+
+[tool.mypy]
+python_version = "3.14"
+mypy_path = "prototype"
+files = ["prototype/app"]
+ignore_missing_imports = true
+warn_unused_ignores = true
+warn_redundant_casts = true
+
+[tool.coverage.run]
+source = ["app"]
+branch = true

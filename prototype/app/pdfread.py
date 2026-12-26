@@ -10,7 +10,6 @@ from collections import namedtuple
 from datetime import date
 from decimal import Decimal
 from difflib import SequenceMatcher
-from itertools import groupby
 
 import pypdfium2 as pdfium
 import pytesseract
@@ -178,14 +177,14 @@ QTY = re.compile(r"(?<![\w.,])(\d{1,6}(?:[.,]\d{1,4})?)(?![\w.,%]| ?%)")
 RATE = re.compile(r"(\d{1,2}(?:[.,]\d{1,4})?) {0,2}%")
 MONTHS = {m: n for n, names in enumerate(("jan janv ene jän", "feb fev févr fév", "mar mär mars mrz", "apr avr abr", "may mai mayo", "jun juin", "jul juil", "aug aoû aout août ago", "sep set", "oct okt", "nov", "dec déc dez dic"), 1) for m in names.split()}
 DATES = re.compile(r"\b(\d{4})-(\d\d)-(\d\d)\b|\b(\d{1,2})([./-])(\d{1,2})\5(\d{4}|\d\d)\b|\b(\d{1,2})(?:er|st|nd|rd|th|\.)? (?:de )?([A-Za-zäéû]{3,10})\.?,? (?:de )?(\d{4})\b|\b([A-Za-zé]{3,10})\.? (\d{1,2})(?:st|nd|rd|th)?,? (\d{4})\b")
-LABELS = dict(
+WORDS = dict(
     number=r"(?:invoice|bill|credit note|credit memo|\w*rechnungs?|rechnungskorrektur|gutschrifts?|facture|avoir|note de crédit|factura|abono)[ -]*(?:\(\w+\) *)?(?:number|no\b|nr\b|num(?:ber|éro|ero)?\b|n[°ºo]|#|nummer)|(?:no|n[°ºo]|numéro|nr|número)\.? ?(?:de )?(?:la )?(?:facture|factura|rechnung)|belegnummer|rechnung ?s?-?nr",
     issue_date=r"invoice date|date of issue|issue date|bill date|date d['’ ]?(?:émission|emission|facture)|date de (?:la )?facture|date de facturation|facture du|rechnungsdatum|belegdatum|ausstellungsdatum|date facture|fecha(?: de)?(?: la)?(?: factura| emisión| expedición)?|\bdatum\b|\bdate\b",
     gross=r"(?:total|amount|balance) (?:amount )?(?:due|payable)|grand total|total (?:incl|including|with)|invoice total|total ttc|montant (?:total )?ttc|total (?:à|a) payer|net (?:à|a) payer|montant (?:dû|à payer)|gesamtbetrag(?! der)|bruttosumme|gesamtsumme|rechnungsbetrag|rechnungssumme(?! ohne)|brutto(?:betrag|summe)?|endbetrag|zahlbetrag|zu zahlen|fälliger betrag|total (?:a pagar|factura|con iva)|importe total|\btotal\b(?! (?:ht|hors|net|excl|before|avant|tax|tva|vat|h\.t))",
     net=r"rechnungssumme ohne|sub-?total|total (?:excl|before|avant|ht|hors|net|h\.t)|montant (?:total )?h\.?t|sous-?total|total h\.?t|net (?:amount|total)|taxable (?:amount|base)|netto(?:betrag|summe)?|summe netto|gesamt netto|zwischensumme|warenwert|base imponible|importe neto|base ht",
     tax=r"\b(?:vat|tva|tps|gst|tvq|qst|hst|pst|mwst|ust|iva|igic|mehrwertsteuer|umsatzsteuer|sales tax|total tax|\w*steuerbetrag|steuern?|taxe?s?)\b",
     due=r"due date|payment due|échéance|echeance|fällig|zahlbar|vencimiento|payable (?:by|on|before)|delivery|liefer|livraison|leistung|bestell|order date|commande")
-LABELS = {k: re.compile(v, re.I) for k, v in LABELS.items()}
+LABELS = {k: re.compile(v, re.I) for k, v in WORDS.items()}
 STOP = re.compile(r"\b(?:vat|tva|tax|ust|uid|siret|siren|gst|qst|tps|tvq|ein)\b[^\d]{0,12}(?:id|no|nr|n°|number|reg|identification|intra)|ust-?id|n° ?(?:de )?tva|iban", re.I)
 HEADS = [re.compile(x, re.I) for x in (r"description|désignation|designation|libellé|bezeichnung|artikel|beschreibung|descripción|concepto|item\b|leistung|produkt|product|service", r"\bqty|quantity|quantité|qté|\bqte|menge|anzahl|cantidad|\bcant\b|hours|heures",
                                       r"unit price|\bprice|\brate\b|prix|\bp\.?u\b|einzelpreis|e-?preis|\bpreis|precio", r"amount|total|montant|betrag|gesamt|importe|\bnetto|summe")]

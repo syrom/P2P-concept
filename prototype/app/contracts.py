@@ -100,8 +100,9 @@ class Contracts:
         try:
             year, quarter = int(period[:4]), int(period[6:])
             published = date.fromisoformat(str(d.get("published_on")))
-            assert period == f"{year:04d}-Q{quarter}" and 1 <= quarter <= 4
-        except (ValueError, AssertionError) as x:
+            if period != f"{year:04d}-Q{quarter}" or not 1 <= quarter <= 4:
+                raise ValueError(period)
+        except ValueError as x:
             raise Invalid("Enter the quarter, for example 2026-Q3, and the date of publication") from x
         if not date(year, quarter * 3, 28) < published <= self.now.date():
             raise Invalid("The date of publication must be after the quarter and not in the future")

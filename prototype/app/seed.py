@@ -1,6 +1,7 @@
 """Fictional reference data. Account numbers are illustrative; rates carry their legal basis."""
 from datetime import date, datetime, timedelta
 from decimal import Decimal as D
+from typing import Any
 
 from .hrtb import take_people
 
@@ -133,7 +134,7 @@ CATEGORIES = [
 CGI = "CGI art. "
 # Key: place of supply (country, region), where the supplier is (its country, EU for another member state, OTHER for any other country; region), supply, category.
 # Then component, code, treatment, rate, recoverable, legal basis, and dates if the rate has changed. * means any.
-TAX = [
+TAX: list[tuple[Any, ...]] = [
     ("FR", "*", "FR", "*", "*", "STANDARD", "VAT", "FR-I20", "INPUT", "20", 100, CGI + "278"), ("FR", "*", "FR", "*", "*", "PROF_SERVICE", "VAT", "FR-I20", "INPUT", "20", 100, CGI + "278"),
     ("FR", "*", "FR", "*", "*", "SOFTWARE", "VAT", "FR-I20", "INPUT", "20", 100, CGI + "278"), ("FR", "*", "FR", "*", "*", "BOOKS", "VAT", "FR-I055", "INPUT", "5.5", 100, CGI + "278-0 bis"),
     ("FR", "*", "FR", "*", "*", "RENT", "VAT", "FR-I20", "INPUT", "20", 100, CGI + "260, 2° (landlord opted for VAT)"), ("FR", "*", "FR", "*", "*", "INSURANCE", "VAT", "FR-EX", "EXEMPT", "0", 100, CGI + "261 C, 2°"),
@@ -232,7 +233,7 @@ def load(db):
         db.ins("posting_rule", rule_id=f"PO-{i:02d}", **dict(zip("purpose ent_code line_kind tax_code treatment payment_type group_acct local_acct".split(), t)))
     for k, v, d in POLICIES:
         db.ins("policy", policy_key=k, num_value=D(v), description=d)
-    for i, b in enumerate(BUDGETS, 1):
+    for b in BUDGETS:
         for year in (2026, 2027):
             db.ins("budget", budget_id=f"B-{b[2]}-{year}", ent_code=b[0], dimension=b[1], code=b[2], fiscal_year=year, amount_eur=D(b[3]), overrun_policy=b[4])
     for code, name, url, values in INDEXES:

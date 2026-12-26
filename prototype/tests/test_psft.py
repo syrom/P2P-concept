@@ -3,7 +3,6 @@ import json
 from decimal import Decimal
 
 import pytest
-
 from app import psft, scenarios
 from app.errors import Denied, Invalid
 
