@@ -101,7 +101,7 @@ def rules(db, text, ent):
         why.append(f"Catalogue match: {item['name']} from {item['title']}")
     elif hits:
         why.append(
-            f"Category {cname}: matching words {', '.join(sorted(tw & (words(cname) | words(next(c['keywords'] for c in db.q('SELECT category_code, keywords FROM category') if c['category_code'] == cat)))))}"
+            f"Category {cname}: matching words {', '.join(sorted(tw & (words(cname) | words(next(c['keywords'] for c in db.q('SELECT category_code, keywords FROM category') if c['category_code'] == cat)))))}"  # noqa: S608  text for a person, no statement
         )
     else:
         why.append("No category recognised, please choose one")
@@ -219,9 +219,9 @@ def outcome(e, actor, sid, need):
     """Compares what was submitted with the proposal."""
     s = e.db.one("SELECT * FROM ai_suggestion WHERE suggestion_id = ? AND person_id = ? AND outcome = 'PROPOSED'", sid, actor)
     if s:
+
         def key(ls):
-            return [
-                    (x.get("item_id") or x.get("category_code"), float(x.get("qty") or 0), float(x.get("unit_price") or 0)) for x in ls
-                ]  # noqa: E731
+            return [(x.get("item_id") or x.get("category_code"), float(x.get("qty") or 0), float(x.get("unit_price") or 0)) for x in ls]  # noqa: E731
+
         same = key(json.loads(s["output_json"])["lines"]) == key(need.get("lines", []))
         e.db.upd("ai_suggestion", dict(suggestion_id=sid), outcome="ACCEPTED" if same else "CHANGED")

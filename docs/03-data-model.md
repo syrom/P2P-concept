@@ -1272,6 +1272,57 @@ Automatic step already carried out, so that a repeated job has no second effect.
 | `result` | VARCHAR |  | JSON values returned to the process |
 | `created_at` | TIMESTAMP |  | Done |
 
+## Row rules
+
+In PostgreSQL every person sees and changes only the rows of this list. It is generated from [`db/postgres_hardening.sql`](../db/postgres_hardening.sql). The rules come on top of the checks in the application: a person who may write a row still has to pass the segregation of duties and the locks on finished documents. The background worker of the system sees all rows, internal audit has an own role that reads all rows and writes none.
+
+| Table | Who sees a row | Who adds one | Who changes one |
+| --- | --- | --- | --- |
+| `txn` | Purchasers, accountants and supervision of the entity; requester, approvers and the substitute for the receipt | Purchasers and accountants of the entity; requesters of the entity | Purchasers and accountants of the entity |
+| `requisition` | Purchasers, accountants and supervision of the entity; the requester; its approvers; the substitute for the receipt | The requester, in an entity where he or she may buy | Purchasers and accountants of the entity; the requester; its approvers |
+| `requisition_line` | Whoever sees the requisition | Purchasers and accountants of the entity; the requester | Purchasers and accountants of the entity; the requester |
+| `approval_step` | Whoever sees the requisition | Purchasers and accountants of the entity; the requester; its approvers | Purchasers and accountants of the entity; its approvers |
+| `rfq` | Whoever sees the requisition | Purchasers and accountants of the entity | Purchasers and accountants of the entity |
+| `rfq_bid` | Purchasers, accountants and supervision of the entity | Purchasers and accountants of the entity | Purchasers and accountants of the entity |
+| `purchase_order` | Purchasers, accountants and supervision of the entity; the requester; the substitute for the receipt | Purchasers and accountants of the entity | Purchasers and accountants of the entity; the requester; the substitute for the receipt |
+| `po_line` | Whoever sees the order | Purchasers and accountants of the entity | Purchasers and accountants of the entity; the requester; the substitute for the receipt |
+| `receipt` | Whoever sees the order | The person who confirms, in the own name | Nobody |
+| `receipt_line` | Whoever sees the receipt | The person who confirms | Nobody |
+| `contract` | Everybody, for framework contracts; purchasers, accountants and supervision of the entity; the contract owner; requester and approvers of the contract | Purchasers and accountants of the entity | Purchasers and accountants of the entity |
+| `contract_schedule` | Whoever sees the contract | Purchasers and accountants of the entity | Purchasers and accountants of the entity |
+| `index_value` | Everybody | Accountants, in their own name | Nobody |
+| `invoice` | Purchasers, accountants and supervision of the entity; requester and the substitute for the receipt | Purchasers and accountants of the entity | Purchasers and accountants of the entity |
+| `invoice_reading` | Accountants and supervision of the entity; all accountants and supervision while the entity is unknown | Accountants of the entity; all accountants while the entity is unknown | Accountants of the entity; all accountants while the entity is unknown |
+| `invoice_line` | Whoever sees the invoice | Purchasers and accountants of the entity | Purchasers and accountants of the entity |
+| `invoice_tax` | Whoever sees the invoice | Purchasers and accountants of the entity | Nobody |
+| `invoice_exception` | Whoever sees the invoice | Purchasers and accountants of the entity | Purchasers and accountants of the entity |
+| `posting_line` | Whoever sees the invoice | Purchasers and accountants of the entity | Nobody |
+| `asset_candidate` | Whoever sees the invoice | Purchasers and accountants of the entity | Purchasers and accountants of the entity |
+| `deferral` | Whoever sees the invoice | Purchasers and accountants of the entity | Nobody |
+| `psft_voucher` | Whoever sees the invoice | Nobody | Nobody |
+| `advance_settlement` | Whoever sees the final invoice | Purchasers and accountants of the entity | Nobody |
+| `budget` | Purchasers, accountants and supervision of the entity; the manager of the department or the owner of the project | Nobody | Nobody |
+| `commitment` | Whoever sees the budget | Purchasers and accountants of the entity | Nobody |
+| `outbound_message` | Purchasers, accountants and supervision of the entity | Purchasers and accountants of the entity | Purchasers and accountants of the entity |
+| `event_log` | The person who acted; requester and the substitute for the receipt; supervision, for entries without a transaction; purchasers, accountants and supervision of the entity | Nobody | Nobody |
+| `event_text` | Whoever sees the log entry | The person who acted | Nobody |
+| `ledger_anchor` | Supervision | Nobody | Nobody |
+| `ledger_timestamp` | Supervision | Nobody | Nobody |
+| `control_alert` | Supervision | Every known person, only as an open finding | Supervision |
+| `ai_suggestion` | The person; supervision | The person | The person |
+| `delegation` | Everybody | The absent person or the direct manager, in the own name | The absent person; the substitute; the manager of the absent person |
+| `catalogue` | Everybody | Purchasers | Purchasers |
+| `catalogue_item` | Everybody | Purchasers | Purchasers |
+| `catalogue_change` | Everybody | Purchasers | Purchasers |
+| `process_command` | Nobody | Every known person | Nobody |
+| `process_step` | Nobody | Nobody | Nobody |
+| `request_key` | The person | The person | The person |
+
+- `event_log`: entries are written only through a database function, which takes the person from the sign-in.
+- `outbound_message`: a person can only put a refused message back into the queue. `request_key`: only the stored answer can be changed.
+- `invoice`: the original file is hidden. Accountants of the entity and supervision get it through a function.
+- Tables that are not listed hold master data and settings. Every person reads them, only the background worker writes them.
+
 ## Proposed changes
 
 These changes are not built. They need data or a decision from COMP. The names are proposals.

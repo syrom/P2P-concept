@@ -121,11 +121,13 @@ def test_simulated_psft_refuses_wrong_messages(full):
 def test_daily_comparison_finds_differences(fresh):
     e, db = fresh, fresh.db
     keys = done(e, "S01", "S02", "S04")
+
     def rules():
         return {
             (r["rule"], r["detail"].split(" ")[0].rstrip(":"))
             for r in db.q("SELECT rule, detail FROM control_alert WHERE rule LIKE 'Voucher %'")
         }  # noqa: E731
+
     scenarios.one(e, type(e).run_controls)
     assert rules() == set(), "nothing to report while both agree"
     db.con.execute("DELETE FROM sim_psft_voucher WHERE build_key = ?", [keys[0]])

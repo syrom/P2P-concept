@@ -160,7 +160,7 @@ def page(d, leaves_out=()):
 
 def scan(pdf, seed, dpi=200):
     """The page as it comes from an office scanner. The same seed always gives the same file."""
-    rnd, doc = random.Random(str(seed)), pdfium.PdfDocument(pdf)
+    rnd, doc = random.Random(str(seed)), pdfium.PdfDocument(pdf)  # noqa: S311  noise for a test picture
     im = doc[0].render(scale=dpi / 72, grayscale=True).to_pil().convert("L")
     im = im.rotate(rnd.choice((-1, 1)) * rnd.uniform(0.6, 1.4), resample=Image.Resampling.BICUBIC, fillcolor=255)
     noise = Image.frombytes("L", im.size, rnd.randbytes(im.width * im.height))

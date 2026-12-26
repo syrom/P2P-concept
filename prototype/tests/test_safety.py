@@ -178,3 +178,17 @@ def test_the_page_loads_nothing_from_elsewhere():
     static = main.STATIC
     for f in [static / "index.html", static / "style.css", *static.glob("*.js")]:
         assert not re.findall(r"""(?:src|href|url\(|import|fetch\()\s*=?\s*["'(]*https?://""", f.read_text(encoding="utf-8")), f.name
+
+
+def test_the_weak_part_of_pillow_is_not_used():
+    """The exception for CVE-2026-137940 in the package audit holds only as long as nobody uses ImageMath."""
+    app = Path(__file__).resolve().parents[1] / "app"
+    assert not [f.name for f in app.glob("*.py") if "ImageMath" in f.read_text(encoding="utf-8")]
+
+
+def test_names_in_statements_are_checked(fresh):
+    """Column names never carry a second statement, whatever a caller passes."""
+    with pytest.raises(ValueError):
+        fresh.db.ins("txn", **{"txn_id) VALUES ('x'); --": 1})
+    with pytest.raises(ValueError):
+        fresh.db.upd("txn; DROP TABLE txn", dict(txn_id="T-0001"), title="x")

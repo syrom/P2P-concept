@@ -403,7 +403,9 @@ class Engine(Paper, Buying):
     def taxes(self, inv, line_no=None):
         extra = " AND line_no = ?" if line_no else ""
         return self.db.q(
-            f"SELECT * FROM invoice_tax WHERE invoice_id = ?{extra} ORDER BY line_no, component", inv, *([line_no] if line_no else [])
+            f"SELECT * FROM invoice_tax WHERE invoice_id = ?{extra} ORDER BY line_no, component",  # noqa: S608  fixed addition
+            inv,
+            *([line_no] if line_no else []),
         )
 
     def invoice_lines(self, inv):

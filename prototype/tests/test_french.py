@@ -42,3 +42,14 @@ def test_codes_and_log_entries_are_translated(full):
         seen |= {r["action"], *(nice(k) for k in json.loads(r["detail"]))}
     known = {k.lower() for k in FRENCH}
     assert not sorted(s for s in seen - NAMES if s.lower() not in known)
+
+
+def test_a_new_text_is_found(tmp_path):
+    """The search notices texts on a page and in a message, so that a missing translation cannot stay unseen."""
+    page, program = tmp_path / "page.js", tmp_path / "program.py"
+    page.write_text(
+        'export const Page = () => html`<h2>Brand new heading</h2><button title="Brand new hint">x</button>`;', encoding="utf-8"
+    )
+    program.write_text('raise Invalid(f"Brand new message for {name}")', encoding="utf-8")
+    assert {"Brand new heading", "Brand new hint"} <= {ui_texts.clean(t) for t in ui_texts.javascript(page.read_text(encoding="utf-8"))}
+    assert "Brand new message for {}" in ui_texts.python(program)

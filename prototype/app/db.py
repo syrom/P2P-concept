@@ -30,6 +30,13 @@ def portable_schema() -> str:
     return "".join(out) + sql[i:]
 
 
+def named(word):
+    """A table or column name for a statement."""
+    if not (word.isascii() and word.isidentifier()):
+        raise ValueError(f"Not a name: {word!r}")
+    return word
+
+
 class DB:
     def __init__(self, path: str = ":memory:"):
         self.con = duckdb.connect(path)
@@ -72,13 +79,17 @@ class DB:
         row = self.con.execute(sql, list(params)).fetchone()
         return row[0] if row else None
 
+    # Table and column names come from the program, values are always bound. named() refuses anything else.
     def ins(self, table, **row):
-        self.con.execute(f"INSERT INTO {table} ({', '.join(row)}) VALUES ({', '.join('?' * len(row))})", list(row.values()))
+        self.con.execute(
+            f"INSERT INTO {named(table)} ({', '.join(map(named, row))}) VALUES ({', '.join('?' * len(row))})",  # noqa: S608  names checked
+            list(row.values()),
+        )
         return row
 
     def upd(self, table, where: dict, **values):
         self.con.execute(
-            f"UPDATE {table} SET {', '.join(k + ' = ?' for k in values)} WHERE {' AND '.join(k + ' = ?' for k in where)}",
+            f"UPDATE {named(table)} SET {', '.join(named(k) + ' = ?' for k in values)} WHERE {' AND '.join(named(k) + ' = ?' for k in where)}",  # noqa: S608
             [*values.values(), *where.values()],
         )
 

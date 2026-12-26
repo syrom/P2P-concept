@@ -229,7 +229,7 @@ def txn_rows(e, where="", *params):
             f"""SELECT t.txn_id, t.title, t.ent_code, t.scenario, t.created_at, r.requester_id, r.channel, r.dptmt_code, r.proj_code, r.payment_type, s.name AS supplier,
         COALESCE(r.currency, i.currency) AS currency, COALESCE(r.total_net, i.net_amount) AS net
         FROM txn t LEFT JOIN requisition r USING (txn_id) LEFT JOIN (SELECT txn_id, MIN(supplier_id) AS sid, MIN(currency) AS currency, MAX(net_amount) AS net_amount FROM invoice GROUP BY 1) i USING (txn_id)
-        LEFT JOIN supplier s ON s.supplier_id = COALESCE(r.supplier_id, i.sid) {where} ORDER BY t.txn_id DESC""",
+        LEFT JOIN supplier s ON s.supplier_id = COALESCE(r.supplier_id, i.sid) {where} ORDER BY t.txn_id DESC""",  # noqa: S608  fixed filters and table names of the database itself
             *params,
         )
     ]
@@ -748,7 +748,7 @@ def reset():
     with unit():
         db.wipe()  # fresh tables: DuckDB may keep deleted keys in an index for a while
         for t in tables():
-            db.con.execute(f'INSERT INTO main."{t}" SELECT * FROM snap."{t}"')
+            db.con.execute(f'INSERT INTO main."{t}" SELECT * FROM snap."{t}"')  # noqa: S608  fixed filters and table names of the database itself
     return dict(ok=True)
 
 

@@ -215,7 +215,7 @@ class Paper:
         r = self.row("invoice_reading", "reading_id", rid)
         p, c = json.loads(r["proposal"]), json.loads(r["confirmed"] or "null")
         sup, ent = (
-            self.db.one(f"SELECT * FROM {t} WHERE {k} = ?", (c or {}).get(k) or (p.get("fields") or {}).get(k, {}).get("value"))
+            self.db.one(f"SELECT * FROM {t} WHERE {k} = ?", (c or {}).get(k) or (p.get("fields") or {}).get(k, {}).get("value"))  # noqa: S608  names from the program
             for t, k in (("supplier", "supplier_id"), ("ent", "ent_code"))
         )
         r.pop("source_file")

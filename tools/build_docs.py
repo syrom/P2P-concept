@@ -10,6 +10,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "processes"), str(ROOT / "prototype")]
+import row_rules  # noqa: E402
 from app.scenarios import SCENARIOS  # noqa: E402
 from build_processes import PROCESSES  # noqa: E402
 
@@ -384,6 +385,23 @@ def data_model():
                 "",
                 table(["Column", "Type", "Key", "Meaning"], [(f"`{c}`", t, k + (f" to `{r}`" if r else ""), d) for c, t, k, r, d in cols]),
             ]
+    o += [
+        "## Row rules",
+        "",
+        "In PostgreSQL every person sees and changes only the rows of this list. It is generated from [`db/postgres_hardening.sql`](../db/postgres_hardening.sql). "
+        "The rules come on top of the checks in the application: a person who may write a row still has to pass the segregation of duties and the locks on finished documents. "
+        "The background worker of the system sees all rows, internal audit has an own role that reads all rows and writes none.",
+        "",
+        "| Table | Who sees a row | Who adds one | Who changes one |",
+        "| --- | --- | --- | --- |",
+        *row_rules.table((ROOT / "db" / "postgres_hardening.sql").read_text(encoding="utf-8")),
+        "",
+        "- `event_log`: entries are written only through a database function, which takes the person from the sign-in.",
+        "- `outbound_message`: a person can only put a refused message back into the queue. `request_key`: only the stored answer can be changed.",
+        "- `invoice`: the original file is hidden. Accountants of the entity and supervision get it through a function.",
+        "- Tables that are not listed hold master data and settings. Every person reads them, only the background worker writes them.",
+        "",
+    ]
     o.append((DOCS / "parts" / "data-model-outro.md").read_text(encoding="utf-8"))
     return "\n".join(o)
 

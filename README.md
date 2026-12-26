@@ -16,7 +16,7 @@ docker compose up --build
 
 The image contains Tesseract for scanned invoices.
 
-Or with Python (tested on 3.14):
+Or with Python 3.14 or later:
 
 ```
 cd prototype
@@ -58,6 +58,7 @@ The interface is available in English and French. Choose the language at the top
 | `prototype/` | Python service, web pages, tests |
 | `tests/` | Tests on real PostgreSQL and Flowable |
 | `tools/` | Generators for documents and the architecture diagram, list of all texts for the translation |
+| `CHANGELOG.md`, `CONTRIBUTING.md`, `SECURITY.md` | What changed, how to work here, how to report a weakness |
 
 ## Tests
 
@@ -66,3 +67,7 @@ cd prototype && pip install -r requirements-dev.txt && python -m pytest tests
 ```
 
 The PostgreSQL and Flowable tests are described in [Test cases](docs/09-test-cases.md#automated-tests).
+
+## Licence
+
+All rights reserved, see [LICENSE](LICENSE). The repository is public to read. Parts of third parties keep their own licences ([list](prototype/static/vendor/LICENSES.txt)).

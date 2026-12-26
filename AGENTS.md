@@ -4,7 +4,7 @@
 - Track outstanding work in GitHub Issues.
 - Keep documents in step with the code. After changing `db/core.sql`, `processes/build_processes.py` or `prototype/app/scenarios.py` run:
   `python processes/build_processes.py && python tools/build_docs.py`
-- Generated, do not edit by hand: `processes/*.bpmn`, `docs/diagrams/process-*.svg`, `docs/03-*.md`, `docs/04-*.md`, `docs/09-*.md`. Their texts are in `tools/build_docs.py` and `docs/parts/`.
+- Generated, do not edit by hand (a test compares them with a fresh build): `processes/*.bpmn`, `docs/diagrams/process-*.svg`, `docs/03-*.md`, `docs/04-*.md`, `docs/09-*.md`. Their texts are in `tools/build_docs.py` and `docs/parts/`.
 - Every new process step needs a text in `STEPS` (`tools/build_docs.py`). Every scenario needs a requirement in `COVERAGE`.
 - `db/core.sql` must run on PostgreSQL and DuckDB. PostgreSQL-only parts belong in `db/postgres_hardening.sql`.
 - Business rules live in Python (`prototype/app/buying.py`, `contracts.py`, `engine.py`), not in process files or web pages.
@@ -17,4 +17,5 @@
 - Automatic steps are methods `step_<node>`. They run in both modes, built-in and Flowable, and must not call the engine themselves; what follows from them goes through `self.flow`.
 - A new table needs a line in section 6 of `db/postgres_hardening.sql`, or a place in the list of free tables in `tests/postgres/test_postgres.py`.
 - The repository is public on purpose. The decisions and figures of COMP belong in `docs/10-roadmap.md`.
-- Run before a pull request: `cd prototype && python -m pytest tests`. GitHub runs all suites.
+- Run before a pull request: `ruff check . && ruff format --check . && mypy` and `cd prototype && python -m pytest tests`. GitHub runs all suites.
+- A new row rule in PostgreSQL needs its words in `tools/row_rules.py`. A new entry in `CHANGELOG.md` belongs to every pull request.

@@ -92,7 +92,7 @@ class Buying(Contracts, Substitutes):
         return self.row("person", "person_id", pid)
 
     def row(self, table, key, value):
-        r = self.db.one(f"SELECT * FROM {table} WHERE {key} = ?", value)
+        r = self.db.one(f"SELECT * FROM {table} WHERE {key} = ?", value)  # noqa: S608  names from the program
         if not r:
             raise Invalid(f"{value or key} does not exist")
         return r
