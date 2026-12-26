@@ -1306,5 +1306,12 @@
 "The posting of {} differs by {} from the invoice. Only one cent may be booked as rounding": "L'écriture de {} diffère de {} de la facture. Seul un centime peut être comptabilisé comme arrondi",
 "No posting rule for {} in {}": "Aucune règle de comptabilisation pour {} dans {}",
 "Choose a delivery address of {}": "Choisissez une adresse de livraison de {}",
-"This tax code does not apply on {}": "Ce code de taxe ne s'applique pas au {}"
+"This tax code does not apply on {}": "Ce code de taxe ne s'applique pas au {}",
+"Low value": "Faible valeur",
+"Other": "Autre",
+"Site": "Site",
+"Tax due": "Taxe due",
+"Tax point": "Fait générateur de la taxe",
+"Tax recoverable": "Taxe récupérable",
+"Tax tol": "Tolérance de taxe"
 }
