@@ -1,0 +1,639 @@
+"""Invoice, tax, posting, hand-over, catalogue and supervision rules on top of the buying rules."""
+import hashlib
+import json
+import re
+from datetime import timedelta
+from decimal import Decimal
+
+from . import tax, ubl
+from .buying import D0, GENESIS, INV, LTC, PAY, PAY_NODE, R2O, RCV, RFQ, SUP, Buying, Denied, Invalid, event_hash  # noqa: F401
+from .tax import money
+
+NEVER_ACCEPT = {"DUPLICATE", "BANK_MISMATCH", "NO_APPROVAL"}
+PAY_TEXT = {"pay_standard": "Voucher prepared for the pay cycle", "pay_direct_debit": "Voucher marked as direct debit",
+            "pay_card": "Cleared against card account", "pay_advance": "Advance booked for later deduction", "pay_credit": "Credit note offset against payables"}
+STATUS = {"approve": "In approval", "rfq_open": "Sourcing", "rfq_bids": "Sourcing", "rfq_award": "Sourcing", "order": "To order",
+          "receive": "Awaiting receipt", "invoice": "Awaiting invoice", "resolve": "Invoice exception", "post": "Invoice to release"}
+
+
+def plain(number):
+    return re.sub(r"[^A-Za-z0-9]", "", number or "").upper()
+
+
+class Engine(Buying):
+    # ---- supplier side (simulated) -----------------------------------------
+    def supplier_invoice(self, txn, kind="INVOICE", price_factor=1, wrong_iban=False, tax_rate=None):
+        """Builds the UBL document a supplier would send, then sends it through the normal intake."""
+        pr = self.row("requisition", "txn_id", txn)
+        po = self.db.one("SELECT * FROM purchase_order WHERE txn_id = ?", txn)
+        ent, s = self.row("ent", "ent_code", pr["ent_code"]), self.row("supplier", "supplier_id", pr["supplier_id"])
+        factor = Decimal(str(price_factor))
+        self.tick(days=1)
+        doc = dict(number=f"{s['supplier_id'][2:6]}-{self.now:%y%m}-{self.db.next_id('SN')[-3:]}", issue_date=self.now.date(), currency=pr["currency"],
+                   supplier_name=s["name"], supplier_tax_id=s["tax_id"], ent_code=ent["ent_code"], doc_type=kind,
+                   iban="FR76 9999 9999 9999 9999 9999 999" if wrong_iban else s["iban"])
+        lines = []
+
+        def add(cat_code, description, qty, price, po_line_no=None, net=None):
+            net = money(qty * price) if net is None else net
+            rules = tax.rules_for(self.db, ent, s, self.row("category", "category_code", cat_code), self.now.date())
+            shown = [x for x in tax.compute(rules, net, s) if x["treatment"] not in tax.SELF_ASSESSED]
+            rate, amount = sum((x["rate"] for x in shown), D0), sum((x["tax_amount"] for x in shown), D0)
+            if tax_rate is not None:
+                rate = Decimal(str(tax_rate))
+                amount = money(net * rate / 100)
+            lines.append(dict(description=description, qty=qty, unit_price=price, net=net, rate=rate, tax=amount, po_line_no=po_line_no))
+
+        if po:
+            doc["order_ref"] = po["po_id"]
+            for l in self.db.q("SELECT * FROM po_line WHERE po_id = ? ORDER BY line_no", po["po_id"]):
+                if kind == "ADVANCE":
+                    add(l["category_code"], f"Advance {po['advance_pct']:.0f} % on {l['description']}", Decimal(1),
+                        money(l["net_amount"] * po["advance_pct"] / 100), l["line_no"])
+                    continue
+                qty = (l["qty_received"] - l["qty_invoiced"]) * (-1 if kind == "CREDIT_NOTE" else 1)
+                if qty > 0:
+                    whole = qty == l["qty"] and factor == 1  # keeps awarded totals exact
+                    add(l["category_code"], l["description"], qty, money(l["unit_price"] * factor), l["line_no"], l["net_amount"] if whole else None)
+            if kind == "CREDIT_NOTE":
+                doc["corrects"] = self.db.val("SELECT supplier_invoice_no FROM invoice WHERE txn_id = ? AND doc_type = 'INVOICE' AND status = 'POSTED' LIMIT 1", txn)
+            if kind == "INVOICE":
+                for adv in self.open_advances(txn):
+                    for l in self.db.q("SELECT * FROM invoice_line WHERE invoice_id = ? ORDER BY line_no", adv["invoice_id"]):
+                        add(l["category_code"], f"Less advance invoice {adv['supplier_invoice_no']}", Decimal(1), -l["net_amount"])
+        else:
+            k = self.row("contract", "contract_id", pr["contract_id"])
+            n = self.planned(k["contract_id"])
+            doc["contract_ref"] = k["contract_id"]
+            doc["issue_date"] = max(n["due_date"], self.now.date())  # future instalments are invoiced ahead, the demo clock stays
+            add(k["category_code"], f"{k['title']}, {n['service_from']} to {n['service_to']}", Decimal(1), money(n["net_amount"] * factor))
+        if not lines:
+            raise Invalid("Nothing is left to invoice")
+        doc.update(lines=lines, net=sum(l["net"] for l in lines), tax=sum(l["tax"] for l in lines))
+        card = po and po["payment_type"] == "CARD"
+        channel = "CARD_FEED" if card else {"FR": "APPROVED_PLATFORM", "DE": "PEPPOL", "ES": "PEPPOL"}.get(ent["country"], "EMAIL")
+        return self.intake(ubl.build(doc), channel, txn)
+
+    def repeat_invoice(self, txn):
+        """Simulated supplier error: the same invoice again, with a slightly different spelling of its number."""
+        first = self.db.one("SELECT * FROM invoice WHERE txn_id = ? AND status = 'POSTED' ORDER BY invoice_id LIMIT 1", txn)
+        if not first:
+            raise Invalid("There is no posted invoice to repeat")
+        self.tick(days=1)
+        no = first["supplier_invoice_no"]
+        return self.intake(first["source_xml"].replace(no, no.replace("-", " ")), first["intake_channel"], txn)
+
+    def planned(self, contract_id):
+        return self.db.one("SELECT * FROM contract_schedule WHERE contract_id = ? AND status = 'PLANNED' ORDER BY seq LIMIT 1", contract_id)
+
+    def open_advances(self, txn):
+        return self.db.q("""SELECT * FROM invoice i WHERE txn_id = ? AND doc_type = 'ADVANCE' AND status = 'POSTED'
+                            AND NOT EXISTS (SELECT 1 FROM advance_settlement a WHERE a.advance_invoice_id = i.invoice_id)""", txn)
+
+    # ---- intake and matching -----------------------------------------------
+    def intake(self, xml, channel="EMAIL", txn=None):
+        d = ubl.parse(xml)
+        s = self.db.one("SELECT * FROM supplier WHERE tax_id = ?", d["supplier_tax_id"])
+        if not s:
+            raise Invalid(f"Supplier {d['supplier_name']} ({d['supplier_tax_id']}) is not in the PSFT supplier master")
+        po = self.db.one("SELECT * FROM purchase_order WHERE po_id = ?", d["order_ref"])
+        k = self.db.one("SELECT * FROM contract WHERE contract_id = ? AND contract_type = 'LONG_TERM'", d["contract_ref"])
+        base = po or k
+        if base and base["supplier_id"] != s["supplier_id"]:
+            raise Invalid("The order or contract belongs to another supplier")
+        ent = self.row("ent", "ent_code", base["ent_code"] if base else d["ent_code"])
+        if not txn and po:
+            txn = po["txn_id"]
+        elif not txn and k:
+            txn = self.db.val("SELECT txn_id FROM requisition WHERE contract_id = ?", k["contract_id"])
+        elif not txn:
+            txn = self.db.next_id("T")
+            self.db.ins("txn", txn_id=txn, title=f"Invoice {d['number']} without order", ent_code=ent["ent_code"], scenario=None, created_at=self.now)
+        inst = self.planned(k["contract_id"]) if k else None
+        credit = d["doc_type"] == "CREDIT_NOTE"
+        sign = -1 if credit else 1
+        gross = sign * (d["net"] + d["tax"])
+        doc_type = "CARD_CHARGE" if channel == "CARD_FEED" and not credit else d["doc_type"]
+        ptype = base["payment_type"] if base else "STANDARD"
+        debit = inst and ptype == "DIRECT_DEBIT"
+        due = inst["due_date"] if debit else d["issue_date"] + timedelta(days=(po or s)["payment_terms_days"])
+        deducts = [bool(po and not credit and l["net"] < 0 and not l["po_line_no"]) for l in d["lines"]]
+        inv = self.db.next_id("INV")
+        self.db.ins("invoice", invoice_id=inv, txn_id=txn, doc_type=doc_type, supplier_invoice_no=d["number"], ent_code=ent["ent_code"],
+                    supplier_id=s["supplier_id"], po_id=po and po["po_id"], contract_id=k and k["contract_id"], contract_seq=inst and inst["seq"],
+                    corrects_invoice_id=self.db.val("SELECT invoice_id FROM invoice WHERE supplier_id = ? AND supplier_invoice_no = ? AND status = 'POSTED'",
+                                                    s["supplier_id"], d["corrects"]),
+                    issue_date=d["issue_date"], due_date=due, currency=d["currency"], net_amount=sign * d["net"], tax_charged=sign * d["tax"],
+                    gross_amount=gross, advance_deducted=-sum((l["net"] for l, a in zip(d["lines"], deducts) if a), D0), payable_amount=gross, iban=d["iban"],
+                    payment_type=ptype, intake_channel=channel, status="EXCEPTION", posted_by=None, received_at=self.now, source_xml=xml,
+                    source_sha256=hashlib.sha256(xml.encode()).hexdigest())
+        if inst:
+            self.sys("Instalment due", txn, k["contract_id"], LTC, "wait_due", instalment=inst["seq"], due=inst["due_date"])
+        title = {"ADVANCE": "Advance invoice read", "CREDIT_NOTE": "Credit note read", "CARD_CHARGE": "Card charge read"}.get(doc_type, "Invoice read")
+        self.sys(title, txn, inv, INV, "read_invoice", number=d["number"], channel=channel, gross=gross, currency=d["currency"])
+        polines = {l["line_no"]: l for l in self.db.q("SELECT * FROM po_line WHERE po_id = ? ORDER BY line_no", po["po_id"])} if po else {}
+        for i, (l, deduct) in enumerate(zip(d["lines"], deducts), 1):
+            pl = polines.get(l["po_line_no"])
+            fallback = k["category_code"] if k else next(iter(polines.values()))["category_code"] if polines else "OFFICE"
+            cat = (pl or {}).get("category_code") or fallback
+            advance = doc_type == "ADVANCE" or deduct
+            ga = "409100" if advance else pl["group_acct"] if pl else self.row("category", "category_code", cat)["group_acct"]
+            self.db.ins("invoice_line", invoice_id=inv, line_no=i, po_line_no=l["po_line_no"], description=l["description"], category_code=cat, qty=l["qty"],
+                        unit_price=sign * l["unit_price"], net_amount=sign * l["net"], tax_charged_rate=l["rate"], group_acct=ga,
+                        local_acct=pl["local_acct"] if pl and not advance else self.default_local(ent["ent_code"], ga))
+        self.check(inv)
+        return inv
+
+    def set_tax(self, i, line, rules):
+        for t in tax.compute(rules, line["net_amount"], self.row("supplier", "supplier_id", i["supplier_id"])):
+            self.db.ins("invoice_tax", invoice_id=i["invoice_id"], line_no=line["line_no"], **t)
+
+    def taxes(self, inv, line_no=None):
+        extra = " AND line_no = ?" if line_no else ""
+        return self.db.q(f"SELECT * FROM invoice_tax WHERE invoice_id = ?{extra} ORDER BY line_no, component", inv, *([line_no] if line_no else []))
+
+    def invoice_lines(self, inv):
+        return self.db.q("SELECT * FROM invoice_line WHERE invoice_id = ? ORDER BY line_no", inv)
+
+    def check(self, inv):
+        """Tax per line, then duplicate, bank, price, quantity and contract checks."""
+        i = self.row("invoice", "invoice_id", inv)
+        txn, lines, found, no_rule = i["txn_id"], self.invoice_lines(inv), [], []
+        ent, s = self.row("ent", "ent_code", i["ent_code"]), self.row("supplier", "supplier_id", i["supplier_id"])
+        for l in lines:
+            rules = tax.rules_for(self.db, ent, s, self.row("category", "category_code", l["category_code"]), i["issue_date"])
+            self.set_tax(i, l, rules)
+            if not rules:
+                no_rule.append(l["line_no"])
+        taxes = self.taxes(inv)
+        self.sys("Tax determined per line", txn, inv, INV, "determine_tax", codes=sorted({t["tax_code"] for t in taxes}), lines_without_rule=no_rule)
+        if no_rule:
+            found.append(("TAX_REVIEW", f"No tax rule for a purchase from {s['country']} by {ent['ent_code']}. Choose the tax code.", "ACCOUNTANT"))
+        elif abs(tax.charged(taxes) - i["tax_charged"]) > Decimal("0.05"):
+            found.append(("TAX_MISMATCH", f"The supplier charged {i['tax_charged']:.2f} tax, the rules expect {tax.charged(taxes):.2f}.", "ACCOUNTANT"))
+        for o in self.db.q("SELECT invoice_id, supplier_invoice_no FROM invoice WHERE supplier_id = ? AND invoice_id <> ? AND status <> 'REFUSED'", i["supplier_id"], inv):
+            if plain(o["supplier_invoice_no"]) == plain(i["supplier_invoice_no"]):
+                found.append(("DUPLICATE", f"Same number as {o['invoice_id']} ({o['supplier_invoice_no']}).", "ACCOUNTANT"))
+                self.alert("Duplicate invoice", "MEDIUM", txn, f"{inv} repeats {o['invoice_id']}")
+        if i["iban"] and plain(i["iban"]) != plain(s["iban"]):
+            found.append(("BANK_MISMATCH", "The bank account on the invoice differs from the PSFT supplier master. Call the supplier on a known number.", "ACCOUNTANT"))
+            self.alert("Bank account differs", "HIGH", txn, f"{inv} from {s['name']} shows another bank account")
+        if i["po_id"]:
+            found += [f for l in lines for f in self.match_line(i, l)] if i["doc_type"] != "ADVANCE" else []
+        elif i["contract_id"]:
+            n = self.db.one("SELECT * FROM contract_schedule WHERE contract_id = ? AND seq = ?", i["contract_id"], i["contract_seq"])
+            if not n:
+                found.append(("AMOUNT", "The contract has no open instalment.", "PURCHASER"))
+            elif abs(n["net_amount"] - i["net_amount"]) > n["net_amount"] * self.policy("PRICE_TOL_PCT") / 100:
+                found.append(("AMOUNT", f"Instalment {n['seq']}: planned {n['net_amount']:.2f}, invoiced {i['net_amount']:.2f}.", "PURCHASER"))
+        else:
+            found.append(("NO_APPROVAL", "No order or contract covers this invoice.", "ACCOUNTANT"))
+            self.alert("Invoice without order", "MEDIUM", txn, f"{inv} from {s['name']} has no order")
+        for kind, detail, owner in found:
+            self.db.ins("invoice_exception", exception_id=self.db.next_id("EX"), invoice_id=inv, kind=kind, detail=detail, owner_role=owner, status="OPEN", resolved_by=None, resolution=None)
+        self.sys("Matched with contract" if i["contract_id"] else "Matched with order and receipt", txn, inv, INV, "match", exceptions=[f[0] for f in found])
+        if not found:
+            self.db.upd("invoice", dict(invoice_id=inv), status="READY")
+            if self.eur(abs(i["gross_amount"]), i["currency"]) <= self.policy("AUTO_POST_EUR"):
+                self.post(None, inv)
+
+    def match_line(self, i, l):
+        if not l["po_line_no"]:
+            return [] if l["group_acct"] == "409100" else [("AMOUNT", f"Line {l['line_no']} is not part of the order.", "PURCHASER")]
+        pl = self.db.one("SELECT * FROM po_line WHERE po_id = ? AND line_no = ?", i["po_id"], l["po_line_no"])
+        if not pl:
+            return [("AMOUNT", f"Order line {l['po_line_no']} does not exist.", "PURCHASER")]
+        if i["doc_type"] == "CREDIT_NOTE":
+            back = pl["qty_invoiced"] - pl["qty_received"]
+            return [("QUANTITY", f"{pl['description']}: credited {l['qty']:.0f}, returned {back:.0f}.", "PURCHASER")] if l["qty"] != back else []
+        out, diff = [], l["unit_price"] - pl["unit_price"]
+        if diff * 100 > pl["unit_price"] * self.policy("PRICE_TOL_PCT") or self.eur(diff * l["qty"], i["currency"]) > self.policy("PRICE_TOL_EUR"):
+            out.append(("PRICE", f"{pl['description']}: invoiced {l['unit_price']:.2f}, ordered {pl['unit_price']:.2f} per unit.", "PURCHASER"))
+        if pl["qty_invoiced"] + l["qty"] > pl["qty_received"]:
+            out.append(("QUANTITY", f"{pl['description']}: invoiced {pl['qty_invoiced'] + l['qty']:.0f}, received {pl['qty_received']:.0f}.", "PURCHASER"))
+        return out
+
+    # ---- decisions by accountant and purchaser -------------------------------
+    def not_involved(self, txn, actor, approvers=True):
+        if self.db.one("SELECT 1 FROM requisition WHERE txn_id = ? AND requester_id = ?", txn, actor):
+            raise Denied("Requesters cannot decide on invoices for their own purchase")
+        if approvers and self.db.one("SELECT 1 FROM approval_step JOIN requisition USING (pr_id) WHERE txn_id = ? AND acting_id = ?", txn, actor):
+            raise Denied("Whoever approved a purchase cannot post its invoice")
+
+    def resolve(self, actor, inv, accept, reason, rule_id=None):
+        """Decides all open exceptions of the invoice that belong to one role."""
+        i = self.row("invoice", "invoice_id", inv)
+        open_ = self.db.q("SELECT * FROM invoice_exception WHERE invoice_id = ? AND status = 'OPEN' ORDER BY exception_id", inv)
+        role, txn = open_[0]["owner_role"], i["txn_id"]
+        mine = [e for e in open_ if e["owner_role"] == role]
+        self.need_role(actor, role, i["ent_code"])
+        self.not_involved(txn, actor, role == "ACCOUNTANT")
+        if not (reason or "").strip():
+            raise Invalid("Give a reason for the decision")
+        kinds = {e["kind"] for e in open_}
+        if accept and kinds & NEVER_ACCEPT:
+            raise Invalid("Duplicates, changed bank accounts and invoices without order can only be refused")
+        if accept and "TAX_REVIEW" in {e["kind"] for e in mine}:
+            rule = self.db.one("SELECT * FROM tax_rule WHERE rule_id = ?", rule_id)
+            if not rule or rule["country"] != self.row("ent", "ent_code", i["ent_code"])["country"]:
+                raise Invalid("Choose a tax code of the buying entity")
+            for l in self.invoice_lines(inv):
+                if not self.taxes(inv, l["line_no"]):
+                    self.set_tax(i, l, [rule])
+            if abs(tax.charged(self.taxes(inv)) - i["tax_charged"]) > Decimal("0.05"):
+                raise Invalid("This tax code does not fit the tax charged on the invoice")
+        for e in mine:
+            self.db.upd("invoice_exception", dict(exception_id=e["exception_id"]), status="ACCEPTED" if accept else "REFUSED", resolved_by=actor, resolution=reason.strip())
+        self.log(actor, role, "Exception accepted" if accept else "Exception refused", txn, inv, INV, "resolve_ap" if role == "ACCOUNTANT" else "resolve_buyer",
+                 kinds=sorted(e["kind"] for e in mine), reason=reason)
+        if not accept:
+            self.db.con.execute("UPDATE invoice_exception SET status = 'REFUSED' WHERE invoice_id = ? AND status = 'OPEN'", [inv])
+            self.db.upd("invoice", dict(invoice_id=inv), status="REFUSED")
+            target = "APPROVED_PLATFORM" if i["intake_channel"] == "APPROVED_PLATFORM" else "SUPPLIER"
+            self.outbox(txn, target, "INVOICE_REFUSED", inv, dict(number=i["supplier_invoice_no"], status="Refusée", reason=reason))
+            self.sys("Refusal sent to supplier", txn, inv, INV, "refuse", reason=reason)
+            self.sys("Invoice closed as refused", txn, inv, INV, "end_refused")
+            return
+        if kinds & {"PRICE", "AMOUNT"} and role == "PURCHASER":
+            self.alert("Price difference accepted", "LOW", txn, f"{inv}: {reason}")
+        if len(mine) == len(open_):
+            self.db.upd("invoice", dict(invoice_id=inv), status="READY")
+
+    def recode(self, actor, inv, line_no, local_acct):
+        """1:n mapping: the accountant may switch to another local account of the same group account."""
+        i = self.row("invoice", "invoice_id", inv)
+        self.need_role(actor, "ACCOUNTANT", i["ent_code"])
+        self.not_involved(i["txn_id"], actor)
+        if i["status"] not in ("READY", "EXCEPTION"):
+            raise Invalid("The invoice is closed")
+        l = self.db.one("SELECT * FROM invoice_line WHERE invoice_id = ? AND line_no = ?", inv, line_no)
+        if not l or not self.db.one("SELECT 1 FROM local_acct WHERE ent_code = ? AND local_acct = ? AND group_acct = ?", i["ent_code"], local_acct, l["group_acct"]):
+            raise Invalid("Local and group account do not belong together")
+        self.db.upd("invoice_line", dict(invoice_id=inv, line_no=line_no), local_acct=local_acct)
+        self.log(actor, "ACCOUNTANT", "Local account changed", i["txn_id"], inv, INV, "review", line=line_no, old=l["local_acct"], new=local_acct)
+
+    # ---- posting -------------------------------------------------------------
+    def tax_local(self, ent, ga, t):
+        """Local tax account: by component (GST, QST), for Germany by rate and mechanism, else the default."""
+        if ent == "DE01" and ga == "445660":
+            return "1577" if t["treatment"] == "REVERSE_CHARGE" else "1571" if t["rate"] == 7 else "1576"
+        named = self.db.val("SELECT local_acct FROM local_acct WHERE ent_code = ? AND group_acct = ? AND name LIKE ?", ent, ga, t["component"] + " %")
+        return named or self.default_local(ent, ga)
+
+    def post(self, actor, inv):
+        i = self.row("invoice", "invoice_id", inv)
+        txn, ent, cur = i["txn_id"], i["ent_code"], i["currency"]
+        if i["status"] != "READY":
+            raise Invalid("The invoice is not ready for posting")
+        if actor:
+            self.need_role(actor, "ACCOUNTANT", ent)
+            self.not_involved(txn, actor)
+            self.log(actor, "ACCOUNTANT", "Reviewed and released", txn, inv, INV, "review")
+        pr = self.db.one("SELECT * FROM requisition WHERE txn_id = ?", txn)
+        lines, book, cost_total, assets, expense = self.invoice_lines(inv), {}, D0, [], 0
+
+        def add(ga, la, amount, coded, text):
+            key = (ga, la, coded, text)
+            book[key] = book.get(key, D0) + amount
+        for l in lines:
+            taxes = self.taxes(inv, l["line_no"])
+            cat = self.row("category", "category_code", l["category_code"])
+            ga, la = l["group_acct"], l["local_acct"]
+            asset = self.db.val("SELECT acct_type FROM group_acct WHERE group_acct = ?", ga) == "ASSET"
+            cost = l["net_amount"] + sum((t["tax_amount"] - t["recoverable_amount"] for t in taxes), D0)
+            if ga != "409100":
+                cost_total += cost
+                if asset and i["doc_type"] != "CREDIT_NOTE":
+                    assets.append((l, cat, cost))
+                expense += not asset
+                if cat["treatment"] == "PREPAID":
+                    self.defer(i, cost, ga)
+                    ga, la = "486000", self.default_local(ent, "486000")
+            add(ga, la, cost, True, l["description"])
+            for t in taxes:
+                rec = "445620" if asset else "445660"
+                add(rec, self.tax_local(ent, rec, t), t["recoverable_amount"], False, f"{t['tax_code']} recoverable")
+                if t["treatment"] in tax.SELF_ASSESSED:
+                    own = "447100" if t["treatment"] == "USE_TAX" else "445200"
+                    add(own, self.default_local(ent, own), -t["tax_amount"], False, f"{t['tax_code']} due, self-assessed")
+        diff = i["gross_amount"] - sum(book.values())
+        if diff:
+            add("658000", self.default_local(ent, "658000"), diff, True, "Rounding")
+        pay = "467000" if i["payment_type"] == "CARD" else "404000" if assets and not expense else "401000"
+        add(pay, self.default_local(ent, pay), -i["gross_amount"], False, i["supplier_invoice_no"])
+        for n, ((ga, la, coded, text), amount) in enumerate(((k, v) for k, v in book.items() if v), 1):
+            self.db.ins("posting_line", invoice_id=inv, seq=n, side="D" if amount > 0 else "C", local_acct=la, group_acct=ga, amount=abs(amount), text=text,
+                        dptmt_code=pr["dptmt_code"] if pr and coded else None, proj_code=pr["proj_code"] if pr and coded else None)
+        for l, cat, cost in assets:
+            self.db.ins("asset_candidate", asset_id=self.db.next_id("FA"), invoice_id=inv, line_no=l["line_no"], ent_code=ent, asset_class=cat["asset_class"],
+                        description=l["description"], cost=cost, currency=cur, in_service_date=i["issue_date"], useful_life_months=cat["useful_life_months"])
+        if i["po_id"] and i["doc_type"] != "ADVANCE":
+            for l in lines:
+                if l["po_line_no"]:
+                    self.db.con.execute("UPDATE po_line SET qty_invoiced = qty_invoiced + ? WHERE po_id = ? AND line_no = ?",
+                                        [-l["qty"] if i["doc_type"] == "CREDIT_NOTE" else l["qty"], i["po_id"], l["po_line_no"]])
+        for adv in self.open_advances(txn) if i["advance_deducted"] else []:
+            self.db.ins("advance_settlement", advance_invoice_id=adv["invoice_id"], final_invoice_id=inv, net_amount=adv["net_amount"])
+        self.db.upd("invoice", dict(invoice_id=inv), status="POSTED", posted_by=actor or "SYSTEM")
+        if i["contract_id"]:
+            self.db.upd("contract_schedule", dict(contract_id=i["contract_id"], seq=i["contract_seq"]), status="POSTED", invoice_id=inv)
+            if not self.planned(i["contract_id"]):
+                self.db.upd("contract", dict(contract_id=i["contract_id"]), status="ENDED")
+        self.charge_budget(i, pr, cost_total, lines)
+        node = {"ADVANCE": "pay_advance", "CREDIT_NOTE": "pay_credit"}.get(i["doc_type"]) or PAY_NODE[i["payment_type"]]
+        self.sys(PAY_TEXT[node], txn, inv, PAY, node, payable=i["payable_amount"], currency=cur)
+        self.hand_over(i, assets)
+        self.sys("Voucher confirmed by PSFT", txn, inv, INV, "end_posted", automatic=actor is None)
+        if i["contract_id"] and not self.planned(i["contract_id"]):
+            self.sys("Last instalment processed", txn, i["contract_id"], LTC, "end_contract")
+
+    def defer(self, i, cost, expense_acct):
+        n = self.db.one("SELECT service_from, service_to FROM contract_schedule WHERE contract_id = ? AND seq = ?", i["contract_id"], i["contract_seq"])
+        a = n["service_from"] if n else i["issue_date"]
+        months = (n["service_to"].year - a.year) * 12 + n["service_to"].month - a.month + 1 if n else 12
+        part, rest = money(cost / months), cost
+        for m in range(months):
+            y, mm = divmod(a.month - 1 + m, 12)
+            amount = rest if m == months - 1 else part
+            rest -= amount
+            self.db.ins("deferral", invoice_id=i["invoice_id"], period=f"{a.year + y}-{mm + 1:02d}", amount=amount, group_acct=expense_acct)
+
+    def charge_budget(self, i, pr, cost, lines):
+        """Turns the order commitment into actual cost. Advances are balance sheet only."""
+        if not pr or not pr["budget_id"] or i["doc_type"] == "ADVANCE":
+            return
+        doc, budget = i["po_id"] or i["contract_id"], pr["budget_id"]
+        if i["contract_id"]:
+            budget = self.budget_of_year(budget, self.db.val("SELECT due_date FROM contract_schedule WHERE contract_id = ? AND seq = ?", doc, i["contract_seq"]).year)
+        if i["doc_type"] != "CREDIT_NOTE":
+            open_ = self.balance("ENCUMBRANCE", doc, budget)
+            if i["po_id"]:
+                price = {l["line_no"]: l["unit_price"] for l in self.db.q("SELECT line_no, unit_price FROM po_line WHERE po_id = ?", i["po_id"])}
+                planned = sum((price[l["po_line_no"]] * l["qty"] for l in lines if l["po_line_no"] in price), D0)
+                done = not self.db.one("SELECT 1 FROM po_line WHERE po_id = ? AND qty_invoiced < qty", i["po_id"])
+            else:
+                planned, done = i["net_amount"], False
+            self.move(budget, "ENCUMBRANCE", "INVOICE", doc, -(open_ if done else min(open_, self.eur(planned, i["currency"]))))
+        self.move(budget, "ACTUAL", "INVOICE", i["invoice_id"], self.eur(cost, i["currency"]))
+
+    def hand_over(self, i, assets):
+        """Payload in the shape of the PSFT voucher staging tables; KYRIBA gets a forecast, never a payment order."""
+        inv, txn, ent = i["invoice_id"], i["txn_id"], i["ent_code"]
+        k = self.db.one("SELECT ifrs16_scope, mandate_ref FROM contract WHERE contract_id = ?", i["contract_id"])
+        self.outbox(txn, "PSFT", "VOUCHER", inv, {
+            "VCHR_HDR_STG": dict(BUSINESS_UNIT=ent, VCHR_BLD_KEY=inv, INVOICE_ID=i["supplier_invoice_no"], INVOICE_DT=i["issue_date"], VENDOR_ID=i["supplier_id"],
+                                 GROSS_AMT=i["gross_amount"], TXN_CURRENCY_CD=i["currency"], DUE_DT=i["due_date"], PYMNT_METHOD=i["payment_type"]),
+            "VCHR_LINE_STG": [dict(VOUCHER_LINE_NUM=l["line_no"], DESCR=l["description"], MERCHANDISE_AMT=l["net_amount"], PO_ID=i["po_id"]) for l in self.invoice_lines(inv)],
+            "VCHR_DIST_STG": [dict(DISTRIB_LINE_NUM=p["seq"], ACCOUNT=p["local_acct"], ALTACCT=p["group_acct"], DEPTID=p["dptmt_code"], PROJECT_ID=p["proj_code"],
+                                   MONETARY_AMOUNT=p["amount"] if p["side"] == "D" else -p["amount"]) for p in self.db.q("SELECT * FROM posting_line WHERE invoice_id = ? ORDER BY seq", inv)],
+            "lease_accounting_review": bool(k and k["ifrs16_scope"])})
+        for l, cat, cost in assets:
+            self.outbox(txn, "PSFT", "ASSET", inv, dict(BUSINESS_UNIT=ent, DESCR=l["description"], COST=cost, PROFILE_ID=cat["asset_class"], LIFE=cat["useful_life_months"], IN_SERVICE_DT=i["issue_date"]))
+        self.sys("Voucher and asset data loaded", txn, inv, PAY, "send_psft", assets=len(assets))
+        self.outbox(txn, "KYRIBA", "PAYMENT_FORECAST", inv, dict(entity=ent, value_date=i["due_date"], amount=-i["payable_amount"], currency=i["currency"], method=i["payment_type"], mandate=k and k["mandate_ref"]))
+        self.sys("Payment forecast sent", txn, inv, PAY, "send_kyriba", value_date=i["due_date"])
+        self.sys("Hand-over complete", txn, inv, PAY, "end_handed")
+
+    # ---- what is open --------------------------------------------------------
+    def next_action(self, txn):
+        """The open step of a transaction: who must act and on what. None when complete."""
+        pr = self.db.one("SELECT * FROM requisition WHERE txn_id = ?", txn)
+        inv = self.db.one("SELECT * FROM invoice WHERE txn_id = ? AND status IN ('EXCEPTION', 'READY') ORDER BY invoice_id LIMIT 1", txn)
+
+        def a(act, role, label, proc, node, person=None, doc=None, **kw):
+            return dict(action=act, role=role, label=label, process=proc, node=node, person=person, doc=doc, **kw)
+        if inv and inv["status"] == "READY":
+            return a("post", "ACCOUNTANT", "Review and release invoice", INV, "review", doc=inv["invoice_id"])
+        if inv:
+            owner = self.db.val("SELECT owner_role FROM invoice_exception WHERE invoice_id = ? AND status = 'OPEN' ORDER BY exception_id LIMIT 1", inv["invoice_id"])
+            return a("resolve", owner, "Decide on invoice exception", INV, "resolve_ap" if owner == "ACCOUNTANT" else "resolve_buyer", doc=inv["invoice_id"])
+        if not pr or pr["status"] in ("REJECTED", "BUDGET_BLOCKED"):
+            return None
+        pid, long_term = pr["pr_id"], pr["channel"] == "LONG_TERM"
+        if pr["status"] == "PENDING_APPROVAL":
+            who = self.db.val("SELECT acting_id FROM approval_step WHERE pr_id = ? AND status = 'PENDING'", pid)
+            return a("approve", "APPROVER", "Approve contract" if long_term else "Approve requisition", LTC if long_term else R2O, "approve_contract" if long_term else "approve", who, pid)
+        if pr["status"] == "SOURCING":
+            r = self.db.one("SELECT * FROM rfq WHERE pr_id = ?", pid)
+            if not r:
+                return a("rfq_open", "PURCHASER", "Select bidders", RFQ, "prepare_rfq", doc=pid)
+            if r["status"] == "OPEN":
+                return a("rfq_bids", "SUPPLIER", "Submit offers", RFQ, "submit_bid", doc=r["rfq_id"])
+            return a("rfq_award", "PURCHASER", "Compare offers and award", RFQ, "evaluate", doc=r["rfq_id"])
+        if pr["status"] == "APPROVED":
+            return a("order", "PURCHASER", "Place order", R2O, "place_order", doc=pid)
+        if long_term:
+            n = self.planned(pr["contract_id"])
+            return n and a("invoice", "SUPPLIER", f"Invoice for instalment {n['seq']}", LTC, "wait_due", doc=pr["contract_id"], due=n["due_date"], later=n["due_date"] > self.now.date())
+        po = self.row("purchase_order", "txn_id", txn)
+        if po["advance_pct"] and not self.db.one("SELECT 1 FROM invoice WHERE txn_id = ? AND doc_type = 'ADVANCE' AND status <> 'REFUSED'", txn):
+            return a("invoice", "SUPPLIER", "Advance invoice", INV, "start_invoice", doc=po["po_id"], kind="ADVANCE")
+        t = self.db.one("""SELECT BOOL_OR(qty_invoiced > qty_received) AS credit, BOOL_OR(qty_received > qty_invoiced) AS bill, BOOL_OR(qty_received < qty) AS missing
+                           FROM po_line WHERE po_id = ?""", po["po_id"])
+        if t["credit"]:
+            return a("invoice", "SUPPLIER", "Credit note for returned goods", INV, "start_invoice", doc=po["po_id"], kind="CREDIT_NOTE")
+        if t["bill"]:
+            return a("invoice", "SUPPLIER", "Invoice", INV, "start_invoice", doc=po["po_id"], kind="INVOICE")
+        returned = self.db.one("SELECT 1 FROM receipt_line JOIN receipt USING (receipt_id) WHERE po_id = ? AND qty < 0", po["po_id"])
+        if t["missing"] and not returned:
+            return a("receive", "REQUESTER", "Confirm receipt", RCV, "confirm", pr["requester_id"], po["po_id"])
+        return None
+
+    def status(self, txn, nxt):
+        pr = self.db.val("SELECT status FROM requisition WHERE txn_id = ?", txn)
+        if pr in ("REJECTED", "BUDGET_BLOCKED"):
+            return "Rejected" if pr == "REJECTED" else "Budget blocked"
+        if not nxt:
+            return "Complete" if self.db.one("SELECT 1 FROM invoice WHERE txn_id = ? AND status = 'POSTED'", txn) else "Refused"
+        return "Running contract" if nxt.get("later") else STATUS[nxt["action"]]
+
+    def people_for(self, nxt, ent, txn):
+        """Persons who may carry out the open step."""
+        if nxt["person"] or nxt["role"] == "SUPPLIER":
+            return [nxt["person"]] if nxt["person"] else []
+        bad = {r["p"] for r in self.db.q("SELECT requester_id AS p FROM requisition WHERE txn_id = ?", txn)}
+        if nxt["role"] == "ACCOUNTANT":
+            bad |= {r["p"] for r in self.db.q("SELECT acting_id AS p FROM approval_step JOIN requisition USING (pr_id) WHERE txn_id = ?", txn)}
+        return [r["person_id"] for r in self.db.q("SELECT person_id FROM role_assignment WHERE role = ? AND ent_code = ? ORDER BY person_id", nxt["role"], ent) if r["person_id"] not in bad]
+
+    def perform(self, txn, actor, action, p):
+        """One entry point for all steps on a transaction."""
+        self.row("txn", "txn_id", txn)
+        nxt = self.next_action(txn)
+        if action == "return":
+            if nxt:
+                raise Invalid("Finish the open step first")
+            try:
+                q = {str(k): -abs(Decimal(str(v or 0))) for k, v in (p.get("qtys") or {}).items()}
+            except ArithmeticError as e:
+                raise Invalid("Quantities must be numbers") from e
+            return self.receive(actor, txn, q, note=p.get("note"), returned=True)
+        if action == "duplicate":
+            return self.repeat_invoice(txn)
+        if action == "recode":
+            return self.recode(actor, p.get("invoice_id"), int(p.get("line_no") or 0), p.get("local_acct"))
+        if not nxt or nxt["action"] != action:
+            raise Invalid("This step is not open")
+        steps = {
+            "approve": lambda: self.decide(actor, txn, bool(p.get("approve", True)), p.get("comment", "")),
+            "rfq_open": lambda: self.rfq_open(actor, txn, p.get("suppliers") or [], p.get("days", 10)),
+            "rfq_bids": lambda: self.rfq_bids(txn, p.get("bids")),
+            "rfq_award": lambda: self.rfq_award(actor, txn, p.get("supplier_id"), p.get("reason")),
+            "order": lambda: self.place_order(actor, txn),
+            "receive": lambda: self.receive(actor, txn, p.get("qtys"), p.get("share"), p.get("note")),
+            "invoice": lambda: self.supplier_invoice(txn, nxt.get("kind", "INVOICE"), p.get("price_factor", 1), bool(p.get("wrong_iban")), p.get("tax_rate")),
+            "resolve": lambda: self.resolve(actor, nxt["doc"], bool(p.get("accept")), p.get("reason", ""), p.get("rule_id")),
+            "post": lambda: self.post(actor, nxt["doc"]),
+        }
+        return steps[action]()
+
+    # ---- catalogues ------------------------------------------------------------
+    def catalogue(self, actor, cat_id, source):
+        c = self.db.one("SELECT c.*, k.ent_code, k.currency FROM catalogue c JOIN contract k USING (contract_id) WHERE catalogue_id = ?", cat_id)
+        if not c or c["source"] != source:
+            raise Invalid("This catalogue is not maintained this way")
+        self.need_role(actor, "PURCHASER", c["ent_code"])
+        return c
+
+    def sync_catalogue(self, actor, cat_id):
+        self.catalogue(actor, cat_id, "API")
+        n = 0
+        for o in vendor_api(self.db.q("SELECT sku, price FROM catalogue_item WHERE catalogue_id = ? ORDER BY sku", cat_id)):
+            item = self.db.one("SELECT * FROM catalogue_item WHERE catalogue_id = ? AND sku = ?", cat_id, o["sku"])
+            if o["price"] == item["price"] or self.db.one("SELECT 1 FROM catalogue_change WHERE item_id = ? AND new_price = ?", item["item_id"], o["price"]):
+                continue
+            small = abs(o["price"] / item["price"] - 1) * 100 <= self.policy("CATALOGUE_TOL_PCT")
+            self.db.ins("catalogue_change", change_id=self.db.next_id("CC"), item_id=item["item_id"], old_price=item["price"], new_price=o["price"], source="API",
+                        status="ACCEPTED" if small else "PROPOSED", decided_by=None, created_at=self.now)
+            if small:
+                self.db.upd("catalogue_item", dict(item_id=item["item_id"]), price=o["price"])
+            n += 1
+        self.db.upd("catalogue", dict(catalogue_id=cat_id), last_sync=self.now)
+        self.log(actor, "PURCHASER", "Catalogue updated from supplier", doc=cat_id, changes=n)
+        return n
+
+    def decide_change(self, actor, change_id, accept):
+        c = self.row("catalogue_change", "change_id", change_id)
+        item = self.row("catalogue_item", "item_id", c["item_id"])
+        self.catalogue(actor, item["catalogue_id"], "API")
+        if c["status"] != "PROPOSED":
+            raise Invalid("The change is already decided")
+        self.db.upd("catalogue_change", dict(change_id=change_id), status="ACCEPTED" if accept else "REJECTED", decided_by=actor)
+        if accept:
+            self.db.upd("catalogue_item", dict(item_id=c["item_id"]), price=c["new_price"])
+        self.log(actor, "PURCHASER", "Price change accepted" if accept else "Price change rejected", doc=c["item_id"], old=c["old_price"], new=c["new_price"])
+
+    def save_item(self, actor, cat_id, d):
+        c = self.catalogue(actor, cat_id, "MANUAL")
+        sku, name = (d.get("sku") or "").strip().upper(), (d.get("name") or "").strip()
+        try:
+            price = money(str(d.get("price") or 0))
+        except ArithmeticError:
+            price = D0
+        if not sku or not name or price <= 0:
+            raise Invalid("Article number, name and a price above zero are required")
+        cat = self.row("category", "category_code", d.get("category_code"))["category_code"]
+        old = self.db.one("SELECT * FROM catalogue_item WHERE item_id = ?", sku)
+        if old and old["catalogue_id"] != cat_id:
+            raise Invalid("This article number belongs to another catalogue")
+        if old:
+            self.db.upd("catalogue_item", dict(item_id=sku), name=name, price=price, category_code=cat)
+        else:
+            self.db.ins("catalogue_item", item_id=sku, catalogue_id=cat_id, sku=sku, name=name, category_code=cat, unit="each", price=price, currency=c["currency"], lead_days=5, active=True)
+        self.log(actor, "PURCHASER", "Catalogue item saved", doc=sku, price=price)
+
+    # ---- supervision -----------------------------------------------------------
+    def supervisor(self, actor):
+        if not self.db.one("SELECT 1 FROM role_assignment WHERE person_id = ? AND role = 'SUPERVISOR'", actor):
+            raise Denied("Only supervision may do this")
+
+    def denied(self, actor, txn, action, reason):
+        """Called after the rollback, so that the attempt itself stays on record."""
+        self.log(actor, "NONE", "Blocked attempt", txn, attempted=action, reason=reason)
+        self.alert("Blocked attempt", "HIGH", txn, f"{self.person(actor)['name']} tried '{action}'. {reason}")
+
+    def verify_chain(self):
+        prev, n = GENESIS, 0
+        for e in self.db.q("SELECT * FROM event_log ORDER BY seq"):
+            fields = [e[k] for k in ("actor_id", "actor_role", "action", "txn_id", "doc_id", "process_id", "node_id", "detail", "prev_hash")]
+            if e["prev_hash"] != prev or e["hash"] != event_hash(e["seq"], e["occurred_at"], *fields):
+                return dict(ok=False, broken_seq=e["seq"], checked=n)
+            prev, n = e["hash"], n + 1
+        return dict(ok=True, broken_seq=None, checked=n)
+
+    def merkle(self, day):
+        level = [r["hash"] for r in self.db.q("SELECT hash FROM event_log WHERE CAST(occurred_at AS DATE) = ? ORDER BY seq", day)]
+        while len(level) > 1:
+            pairs = [(level[i], level[i + 1] if i + 1 < len(level) else level[i]) for i in range(0, len(level), 2)]
+            level = [hashlib.sha256((a + b).encode()).hexdigest() for a, b in pairs]
+        return level[0]
+
+    def run_controls(self, actor="SYSTEM"):
+        """Daily supervision run: rule checks, chain check and sealing of all closed days."""
+        role, today = "SYSTEM" if actor == "SYSTEM" else "SUPERVISOR", self.now.date()
+        if actor != "SYSTEM":
+            self.supervisor(actor)
+        thr = self.policy("RFQ_THRESHOLD_EUR")
+        since = today - timedelta(days=int(self.policy("SPLIT_WINDOW_DAYS")))
+        for r in self.db.q("""SELECT requester_id, supplier_id, COUNT(*) AS n, SUM(total_eur) AS s, MAX(txn_id) AS txn FROM requisition
+                              WHERE channel = 'ONE_OFF' AND supplier_id IS NOT NULL AND status NOT IN ('REJECTED', 'BUDGET_BLOCKED') AND total_eur < ?
+                              AND CAST(created_at AS DATE) >= ? GROUP BY requester_id, supplier_id HAVING COUNT(*) > 1 AND SUM(total_eur) >= ?""", thr, since, thr):
+            self.alert("Possible order splitting", "HIGH", r["txn"], f"{self.person(r['requester_id'])['name']}: {r['n']} requisitions with {r['supplier_id']}, together EUR {r['s']:,.2f}, each below the sourcing threshold")
+        for k in self.db.q("SELECT * FROM contract WHERE status = 'ACTIVE'"):
+            notice = k["end_date"] - timedelta(days=k["notice_days"])
+            if today <= notice <= today + timedelta(days=60):
+                self.alert("Contract notice date", "LOW", None, f"{k['title']}: decide on renewal by {notice}")
+        for s in self.db.q("SELECT * FROM supplier WHERE payment_terms_days > ?", self.policy("TERMS_MAX_DAYS")):
+            self.alert("Payment term above maximum", "MEDIUM", None, f"{s['name']}: {s['payment_terms_days']} days")
+        self.log(actor, role, "Automatic controls run", proc=SUP, node="run_controls", open_findings=self.db.val("SELECT COUNT(*) FROM control_alert WHERE status = 'OPEN'"))
+        chain = self.verify_chain()
+        self.log(actor, role, "Event log verified", proc=SUP, node="verify_chain", **chain)
+        if not chain["ok"]:
+            self.alert("Event log altered", "HIGH", None, f"Entry {chain['broken_seq']} does not match its fingerprint")
+            return chain
+        days = self.db.q("""SELECT CAST(occurred_at AS DATE) AS d, MAX(seq) AS s FROM event_log WHERE CAST(occurred_at AS DATE) < ?
+                            AND CAST(occurred_at AS DATE) NOT IN (SELECT anchor_date FROM ledger_anchor) GROUP BY 1 ORDER BY 1""", today)
+        for r in days:
+            self.db.ins("ledger_anchor", anchor_date=r["d"], last_seq=r["s"], root_hash=self.merkle(r["d"]), timestamp_token=None, provider="None in the prototype")
+        self.log(actor, role, "Closed days sealed", proc=SUP, node="anchor", days=len(days))
+        return chain
+
+    def review_alert(self, actor, alert_id, confirmed, conclusion):
+        self.supervisor(actor)
+        a = self.row("control_alert", "alert_id", alert_id)
+        if a["status"] != "OPEN" or not (conclusion or "").strip():
+            raise Invalid("Write a conclusion for an open finding")
+        self.db.upd("control_alert", dict(alert_id=alert_id), status="REVIEWED", reviewed_by=actor, conclusion=("Confirmed: " if confirmed else "No issue: ") + conclusion.strip())
+        self.log(actor, "SUPERVISOR", "Finding reviewed", a["txn_id"], alert_id, SUP, "corrective" if confirmed else "review_alert", confirmed=confirmed, conclusion=conclusion)
+        self.sys("Conclusion recorded", a["txn_id"], alert_id, SUP, "record_conclusion")
+
+    def tamper(self, actor, on):
+        """Demonstration: changes one stored approval behind the application's back, or restores it."""
+        self.supervisor(actor)
+        saved = self.db.state("tamper")
+        if on and not saved:
+            e = self.db.one("SELECT seq, detail FROM event_log WHERE action = 'Approved' ORDER BY seq LIMIT 1")
+            if not e:
+                raise Invalid("There is no approval to alter yet")
+            self.db.set_state("tamper", json.dumps([e["seq"], e["detail"]]))
+            self.db.upd("event_log", dict(seq=e["seq"]), detail='{"comment": "altered"}')
+        elif saved and not on:
+            seq, detail = json.loads(saved)
+            self.db.upd("event_log", dict(seq=seq), detail=detail)
+            self.db.con.execute("DELETE FROM demo_state WHERE k = 'tamper'")
+        return self.verify_chain()
+
+    def accruals(self):
+        """Received but not invoiced, to be accrued at period end."""
+        rows = self.db.q("""SELECT p.txn_id, p.po_id, p.ent_code, s.name AS supplier, l.description, l.qty_received - l.qty_invoiced AS qty, l.unit_price, p.currency, l.group_acct, l.local_acct
+                            FROM po_line l JOIN purchase_order p USING (po_id) JOIN supplier s USING (supplier_id) WHERE l.qty_received > l.qty_invoiced ORDER BY p.po_id, l.line_no""")
+        for r in rows:
+            r["amount"] = money(r["qty"] * r.pop("unit_price"))
+            r["amount_eur"] = self.eur(r["amount"], r["currency"])
+        return rows
+
+
+def vendor_api(items):
+    """Stand-in for the supplier's catalogue interface: one small and one large price change against the list price."""
+    new = {"DOCK-1": Decimal("151.98"), "MON-27": Decimal("315.00")}
+    return [dict(sku=i["sku"], price=new.get(i["sku"], i["price"])) for i in items]
