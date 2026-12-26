@@ -37,7 +37,7 @@ The full test suites were not run again in this review. Two experiments were run
 | Event log and evidence | 2 | 4 | 1 | Seals are written but never checked. The target function lets a writer choose the actor |
 | Approvals, budget, orders | 0 | 9 | 1 | No withdraw, change, close or escalation. One cost centre per requisition |
 | Data model | 1 | 8 | 2 | `invoice_reading` is missing from the data model document. Several states have no CHECK |
-| Documents | 2 | 13 | 5 | Several places still say "please confirm" or "assumed" for decided points. Test counts are stale |
+| Documents | 3 | 20 | 7 | Several places still say "please confirm" or "assumed" for decided points. Test counts are stale |
 | Prototype API and security | 0 | 6 | 2 | Demo-only endpoints are not separated. Reading rules differ between pages and invoices |
 | Tests and CI | 1 | 5 | 1 | One control is listed as "Automated test" but has no test |
 | Repository | 0 | 2 | 4 | No licence file in a public repository |
