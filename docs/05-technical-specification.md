@@ -89,7 +89,7 @@ stateDiagram-v2
 - **One set of files.** The prototype follows the same BPMN files in its built-in mode. A test plays all 26 cases both ways and compares every step.
 - **Asynchronous executor must be on.** A finished external task only queues the next step. Without the executor, processes stand still.
 - **Versions.** A new process version applies to new purchases. Running ones finish on their old version, except when a legal change requires migration.
-- **Drift check.** The daily control run compares the open steps in Flowable with those of the documents and raises the finding "Process out of step" when they differ.
+- **Drift check.** The daily control run compares the open steps in Flowable with those of the documents and raises the finding "Process out of step" when they differ. It waits one second before it reads Flowable and leaves purchases that moved in the meantime for the next run, so that a step in progress does not look lost.
 - **Failed steps.** After three failed attempts the job stops and supervision gets the finding "Process step failed".
 
 ## API

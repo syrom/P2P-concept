@@ -1,6 +1,7 @@
 """The same business rules driven by a real Flowable server. Needs an empty engine that belongs to the tests alone:
 FLOWABLE_TEST_URL=http://localhost:8090/flowable-rest python -m pytest tests/test_flowable.py"""
 import os
+import time
 from collections import Counter
 
 import pytest
@@ -32,6 +33,14 @@ def world(rest=None, full=True):
     return e
 
 
+def in_step(e, limit=5):
+    """Flowable finishes a step shortly after its answer, so the comparison may need a moment."""
+    end = time.monotonic() + limit
+    while e.flow.snapshot()[1] != e.open_steps() and time.monotonic() < end:
+        time.sleep(0.05)
+    assert e.flow.snapshot()[1] == e.open_steps()
+
+
 def same(a, b):
     """Equal steps per purchase, equal amounts and, in Flowable, exactly the open steps of the documents."""
     for x, y in zip(a.db.q(LOG), b.db.q(LOG), strict=True):
@@ -39,7 +48,7 @@ def same(a, b):
     for q in ("SELECT invoice_id, status, payable_amount FROM invoice ORDER BY 1", "SELECT * FROM posting_line ORDER BY ALL",
               "SELECT budget_id, kind, doc_type, doc_id, amount_eur FROM commitment ORDER BY ALL", "SELECT rule, txn_id FROM control_alert ORDER BY ALL", "SELECT target, message_type, txn_id, ref_id FROM outbound_message ORDER BY ALL"):
         assert a.db.q(q) == b.db.q(q), q
-    assert b.flow.snapshot()[1] == b.open_steps()
+    in_step(b)
     assert not b.db.q("SELECT * FROM process_command WHERE status <> 'DONE'")
 
 
@@ -70,7 +79,7 @@ def test_early_and_second_contract_invoice(pair):
 def test_lost_process_becomes_a_finding(pair):
     e = pair[1]
     t = scenarios.one(e, scenarios.start, "S01")
-    assert e.flow.person_steps()
+    in_step(e)  # Flowable refuses to delete a process that is still moving
     p = server()("GET", f"/service/runtime/process-instances?businessKey={t}")["data"][0]
     server()("DELETE", f"/service/runtime/process-instances/{p['id']}")
     scenarios.one(e, Engine.run_controls)
