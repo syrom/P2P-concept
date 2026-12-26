@@ -1,0 +1,128 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1668 526" role="img" aria-label="De la demande à la commande" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="13">
+<defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#4A545C"/></marker></defs>
+<rect width="1668" height="526" fill="#FFFFFF"/>
+<text x="14" y="28" font-size="16" font-weight="600" fill="#1D252B">De la demande à la commande</text>
+<rect x="14" y="48" width="1640" height="116" fill="#2F6B8F" fill-opacity="0.05" stroke="#C9D0D5"/>
+<rect x="14" y="48" width="118" height="116" fill="#2F6B8F"/>
+<text x="73.0" y="111.0" text-anchor="middle" fill="#fff" font-weight="600">Demandeur</text>
+<rect x="14" y="164" width="1640" height="116" fill="#8A5A00" fill-opacity="0.05" stroke="#C9D0D5"/>
+<rect x="14" y="164" width="118" height="116" fill="#8A5A00"/>
+<text x="73.0" y="227.0" text-anchor="middle" fill="#fff" font-weight="600">Approbateur</text>
+<rect x="14" y="280" width="1640" height="116" fill="#3C7044" fill-opacity="0.05" stroke="#C9D0D5"/>
+<rect x="14" y="280" width="118" height="116" fill="#3C7044"/>
+<text x="73.0" y="343.0" text-anchor="middle" fill="#fff" font-weight="600">Acheteur</text>
+<rect x="14" y="396" width="1640" height="116" fill="#55616B" fill-opacity="0.05" stroke="#C9D0D5"/>
+<rect x="14" y="396" width="118" height="116" fill="#55616B"/>
+<text x="73.0" y="459.0" text-anchor="middle" fill="#fff" font-weight="600">Système P2P</text>
+<path data-flow="start_need--capture" d="M244 106 L329 106" fill="none" stroke="#4A545C" stroke-width="1.4" marker-end="url(#arr)"/>
+<path data-flow="capture--check_budget" d="M394 137 L394 423" fill="none" stroke="#4A545C" stroke-width="1.4" marker-end="url(#arr)"/>
+<path data-flow="check_budget--gw_budget" d="M459 454 L540 454" fill="none" stroke="#4A545C" stroke-width="1.4" marker-end="url(#arr)"/>
+<path data-flow="gw_budget--end_blocked" d="M562 432 L562 124" fill="none" stroke="#4A545C" stroke-width="1.4" marker-end="url(#arr)"/>
+<path data-flow="gw_budget--build_route" d="M584 454 L665 454" fill="none" stroke="#4A545C" stroke-width="1.4" marker-end="url(#arr)"/>
+<path data-flow="build_route--approve" d="M730 423 L730 253" fill="none" stroke="#4A545C" stroke-width="1.4" marker-end="url(#arr)"/>
+<path data-flow="approve--gw_approved" d="M795 222 L876 222" fill="none" stroke="#4A545C" stroke-width="1.4" marker-end="url(#arr)"/>
+<path data-flow="gw_approved--release" d="M898 200 L898 106 L1001 106" fill="none" stroke="#4A545C" stroke-width="1.4" marker-end="url(#arr)"/>
+<path data-flow="gw_approved--gw_channel" d="M898 244 L898 338 L1044 338" fill="none" stroke="#4A545C" stroke-width="1.4" marker-end="url(#arr)"/>
+<path data-flow="release--end_rejected" d="M1131 106 L1216 106" fill="none" stroke="#4A545C" stroke-width="1.4" marker-end="url(#arr)"/>
+<path data-flow="gw_channel--sourcing" d="M1088 338 L1169 338" fill="none" stroke="#4A545C" stroke-width="1.4" marker-end="url(#arr)"/>
+<path data-flow="gw_channel--create_po" d="M1066 360 L1066 454 L1337 454" fill="none" stroke="#4A545C" stroke-width="1.4" marker-end="url(#arr)"/>
+<path data-flow="gw_channel--place_order" d="M1066 316 L1066 301 L1402 301 L1402 307" fill="none" stroke="#4A545C" stroke-width="1.4" marker-end="url(#arr)"/>
+<path data-flow="sourcing--gw_award" d="M1234 307 L1234 244" fill="none" stroke="#4A545C" stroke-width="1.4" marker-end="url(#arr)"/>
+<path data-flow="gw_award--build_route" d="M1212 222 L1004 222 L1004 454 L795 454" fill="none" stroke="#4A545C" stroke-width="1.4" marker-end="url(#arr)"/>
+<path data-flow="gw_award--place_order" d="M1256 222 L1402 222 L1402 307" fill="none" stroke="#4A545C" stroke-width="1.4" marker-end="url(#arr)"/>
+<path data-flow="place_order--create_po" d="M1402 369 L1402 423" fill="none" stroke="#4A545C" stroke-width="1.4" marker-end="url(#arr)"/>
+<path data-flow="create_po--end_ordered" d="M1467 454 L1552 454" fill="none" stroke="#4A545C" stroke-width="1.4" marker-end="url(#arr)"/>
+<g data-node="start_need" class="n n-start">
+<circle class="shape" cx="226.0" cy="106.0" r="18" fill="#fff" stroke="#2F6B8F" stroke-width="2"/>
+</g>
+<g data-node="capture" class="n n-user">
+<rect class="shape" x="329.0" y="75.0" width="130" height="62" rx="6" fill="#fff" stroke="#2F6B8F" stroke-width="1.6"/>
+<text x="394.0" y="88.0" text-anchor="middle" font-size="10" fill="#2F6B8F">Personne</text>
+<text x="394.0" y="117.0" text-anchor="middle" fill="#1D252B">Saisir le besoin</text>
+</g>
+<g data-node="check_budget" class="n n-service">
+<rect class="shape" x="329.0" y="423.0" width="130" height="62" rx="6" fill="#fff" stroke="#55616B" stroke-width="1.6"/>
+<text x="394.0" y="436.0" text-anchor="middle" font-size="10" fill="#55616B">Automatique</text>
+<text x="394.0" y="457.5" text-anchor="middle" fill="#1D252B">Vérifier et</text>
+<text x="394.0" y="472.5" text-anchor="middle" fill="#1D252B">réserver le budget</text>
+</g>
+<g data-node="gw_budget" class="n n-gw">
+<path class="shape" d="M562.0 432.0L584.0 454.0L562.0 476.0L540.0 454.0z" fill="#fff" stroke="#55616B" stroke-width="2"/>
+<path d="M555.0 447.0L569.0 461.0M569.0 447.0L555.0 461.0" stroke="#55616B" stroke-width="2.4"/>
+</g>
+<g data-node="end_blocked" class="n n-end">
+<circle class="shape" cx="562.0" cy="106.0" r="18" fill="#fff" stroke="#2F6B8F" stroke-width="4"/>
+</g>
+<g data-node="build_route" class="n n-service">
+<rect class="shape" x="665.0" y="423.0" width="130" height="62" rx="6" fill="#fff" stroke="#55616B" stroke-width="1.6"/>
+<text x="730.0" y="436.0" text-anchor="middle" font-size="10" fill="#55616B">Automatique</text>
+<text x="730.0" y="457.5" text-anchor="middle" fill="#1D252B">Établir le circuit</text>
+<text x="730.0" y="472.5" text-anchor="middle" fill="#1D252B">d'approbation</text>
+</g>
+<g data-node="approve" class="n n-user">
+<rect class="shape" x="665.0" y="191.0" width="130" height="62" rx="6" fill="#fff" stroke="#8A5A00" stroke-width="1.6"/>
+<text x="730.0" y="204.0" text-anchor="middle" font-size="10" fill="#8A5A00">Personne, une par approbateur</text>
+<text x="730.0" y="225.5" text-anchor="middle" fill="#1D252B">Approuver ou</text>
+<text x="730.0" y="240.5" text-anchor="middle" fill="#1D252B">rejeter</text>
+</g>
+<g data-node="gw_approved" class="n n-gw">
+<path class="shape" d="M898.0 200.0L920.0 222.0L898.0 244.0L876.0 222.0z" fill="#fff" stroke="#8A5A00" stroke-width="2"/>
+<path d="M891.0 215.0L905.0 229.0M905.0 215.0L891.0 229.0" stroke="#8A5A00" stroke-width="2.4"/>
+</g>
+<g data-node="release" class="n n-service">
+<rect class="shape" x="1001.0" y="75.0" width="130" height="62" rx="6" fill="#fff" stroke="#2F6B8F" stroke-width="1.6"/>
+<text x="1066.0" y="88.0" text-anchor="middle" font-size="10" fill="#2F6B8F">Automatique</text>
+<text x="1066.0" y="109.5" text-anchor="middle" fill="#1D252B">Libérer la</text>
+<text x="1066.0" y="124.5" text-anchor="middle" fill="#1D252B">réservation</text>
+</g>
+<g data-node="end_rejected" class="n n-end">
+<circle class="shape" cx="1234.0" cy="106.0" r="18" fill="#fff" stroke="#2F6B8F" stroke-width="4"/>
+</g>
+<g data-node="gw_channel" class="n n-gw">
+<path class="shape" d="M1066.0 316.0L1088.0 338.0L1066.0 360.0L1044.0 338.0z" fill="#fff" stroke="#3C7044" stroke-width="2"/>
+<path d="M1059.0 331.0L1073.0 345.0M1073.0 331.0L1059.0 345.0" stroke="#3C7044" stroke-width="2.4"/>
+</g>
+<g data-node="sourcing" class="n n-call">
+<rect class="shape" x="1169.0" y="307.0" width="130" height="62" rx="6" fill="#fff" stroke="#3C7044" stroke-width="3"/>
+<text x="1234.0" y="320.0" text-anchor="middle" font-size="10" fill="#3C7044">Sous-processus</text>
+<text x="1234.0" y="341.5" text-anchor="middle" fill="#1D252B">Lancer l'appel</text>
+<text x="1234.0" y="356.5" text-anchor="middle" fill="#1D252B">d'offres</text>
+</g>
+<g data-node="gw_award" class="n n-gw">
+<path class="shape" d="M1234.0 200.0L1256.0 222.0L1234.0 244.0L1212.0 222.0z" fill="#fff" stroke="#8A5A00" stroke-width="2"/>
+<path d="M1227.0 215.0L1241.0 229.0M1241.0 215.0L1227.0 229.0" stroke="#8A5A00" stroke-width="2.4"/>
+</g>
+<g data-node="place_order" class="n n-user">
+<rect class="shape" x="1337.0" y="307.0" width="130" height="62" rx="6" fill="#fff" stroke="#3C7044" stroke-width="1.6"/>
+<text x="1402.0" y="320.0" text-anchor="middle" font-size="10" fill="#3C7044">Personne</text>
+<text x="1402.0" y="341.5" text-anchor="middle" fill="#1D252B">Vérifier et passer</text>
+<text x="1402.0" y="356.5" text-anchor="middle" fill="#1D252B">la commande</text>
+</g>
+<g data-node="create_po" class="n n-service">
+<rect class="shape" x="1337.0" y="423.0" width="130" height="62" rx="6" fill="#fff" stroke="#55616B" stroke-width="1.6"/>
+<text x="1402.0" y="436.0" text-anchor="middle" font-size="10" fill="#55616B">Automatique</text>
+<text x="1402.0" y="457.5" text-anchor="middle" fill="#1D252B">Créer et envoyer</text>
+<text x="1402.0" y="472.5" text-anchor="middle" fill="#1D252B">la commande</text>
+</g>
+<g data-node="end_ordered" class="n n-end">
+<circle class="shape" cx="1570.0" cy="454.0" r="18" fill="#fff" stroke="#55616B" stroke-width="4"/>
+</g>
+<text x="226" y="139" text-anchor="middle" font-size="12" fill="#1D252B" stroke="#fff" stroke-width="3" paint-order="stroke">Besoin constaté</text>
+<text x="562" y="491" text-anchor="middle" font-size="12" fill="#1D252B" stroke="#fff" stroke-width="3" paint-order="stroke">Budget ?</text>
+<text x="562" y="81" text-anchor="middle" font-size="12" fill="#1D252B" stroke="#fff" stroke-width="3" paint-order="stroke">Budget bloqué</text>
+<text x="925" y="251" text-anchor="start" font-size="12" fill="#1D252B" stroke="#fff" stroke-width="3" paint-order="stroke">Approuvé ?</text>
+<text x="1234" y="139" text-anchor="middle" font-size="12" fill="#1D252B" stroke="#fff" stroke-width="3" paint-order="stroke">Rejeté</text>
+<text x="1066" y="375" text-anchor="middle" font-size="12" fill="#1D252B" stroke="#fff" stroke-width="3" paint-order="stroke">Canal d'achat ?</text>
+<text x="1234" y="179" text-anchor="middle" font-size="12" fill="#1D252B" stroke="#fff" stroke-width="3" paint-order="stroke">Au-dessus du</text>
+<text x="1234" y="193" text-anchor="middle" font-size="12" fill="#1D252B" stroke="#fff" stroke-width="3" paint-order="stroke">montant approuvé ?</text>
+<text x="1570" y="487" text-anchor="middle" font-size="12" fill="#1D252B" stroke="#fff" stroke-width="3" paint-order="stroke">Commande envoyée</text>
+<text x="568" y="417" text-anchor="start" font-size="12" fill="#1D252B" stroke="#fff" stroke-width="3" paint-order="stroke">Bloqué</text>
+<text x="589" y="448" text-anchor="start" font-size="12" fill="#1D252B" stroke="#fff" stroke-width="3" paint-order="stroke">Continuer</text>
+<text x="904" y="185" text-anchor="start" font-size="12" fill="#1D252B" stroke="#fff" stroke-width="3" paint-order="stroke">Non</text>
+<text x="904" y="267" text-anchor="start" font-size="12" fill="#1D252B" stroke="#fff" stroke-width="3" paint-order="stroke">Oui</text>
+<text x="1093" y="332" text-anchor="start" font-size="12" fill="#1D252B" stroke="#fff" stroke-width="3" paint-order="stroke">Mise en concurrence</text>
+<text x="1072" y="411" text-anchor="start" font-size="12" fill="#1D252B" stroke="#fff" stroke-width="3" paint-order="stroke">Catalogue</text>
+<text x="1060" y="301" text-anchor="end" font-size="12" fill="#1D252B" stroke="#fff" stroke-width="3" paint-order="stroke">Direct</text>
+<text x="1181" y="216" text-anchor="start" font-size="12" fill="#1D252B" stroke="#fff" stroke-width="3" paint-order="stroke">Oui</text>
+<text x="1261" y="216" text-anchor="start" font-size="12" fill="#1D252B" stroke="#fff" stroke-width="3" paint-order="stroke">Non</text>
+</svg>

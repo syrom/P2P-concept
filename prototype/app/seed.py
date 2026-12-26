@@ -6,9 +6,9 @@ START = datetime(2026, 11, 2, 8, 0)
 D0 = date(2020, 1, 1)
 
 ENTS = [
-    ("FR01", "COMP SA (MOTHER)", True, "FR", None, "EU_VAT", "EUR", False), ("DE01", "COMP Deutschland GmbH", False, "DE", None, "EU_VAT", "EUR", False),
-    ("ES01", "COMP Iberia SL", False, "ES", None, "EU_VAT", "EUR", False), ("CA01", "COMP Canada Inc.", False, "CA", "QC", "CA_GST", "CAD", True),
-    ("US01", "COMP USA LLC", False, "US", "TX", "US_SALES", "USD", False), ("SG01", "COMP Asia Pte Ltd", False, "SG", None, "OTHER_VAT", "SGD", False),
+    ("FR01", "COMP SA (MOTHER)", True, "FR", None, "EU_VAT", "EUR", False, "FR22000000001"), ("DE01", "COMP Deutschland GmbH", False, "DE", None, "EU_VAT", "EUR", False, "DE900000001"),
+    ("ES01", "COMP Iberia SL", False, "ES", None, "EU_VAT", "EUR", False, "ESB90000001"), ("CA01", "COMP Canada Inc.", False, "CA", "QC", "CA_GST", "CAD", True, "CA900000001RT0001"),
+    ("US01", "COMP USA LLC", False, "US", "TX", "US_SALES", "USD", False, "US-00-9000001"), ("SG01", "COMP Asia Pte Ltd", False, "SG", None, "OTHER_VAT", "SGD", False, "SG90000001"),
 ]
 FX = {"EUR": "1", "CAD": "0.62", "USD": "0.86", "SGD": "0.67", "GBP": "1.15"}
 
@@ -47,7 +47,7 @@ PEOPLE = [
     ("luc", "Luc Moreau", "FR01", "FR-FIN", "philippe", "Group controller", ["APPROVER"]),
     ("sofia", "Sofia Benali", "FR01", "FR-PUR", "philippe", "Senior purchaser", ["PURCHASER"]),
     ("marc", "Marc Petit", "FR01", "FR-PUR", "philippe", "Purchaser", ["PURCHASER"]),
-    ("claire", "Claire Dubois", "FR01", "FR-FIN", "luc", "AP accountant, EU and Asia", ["ACCOUNTANT"]),
+    ("claire", "Claire Dubois", "FR01", "FR-FIN", "luc", "AP accountant EU and Asia", ["ACCOUNTANT"]),
     ("nadia", "Nadia Fournier", "FR01", "FR-AUD", "philippe", "Head of internal audit", ["SUPERVISOR"]),
     ("karl", "Karl Brandt", "DE01", "DE-OPS", "philippe", "Managing director Germany", ["APPROVER"]),
     ("anna", "Anna Schmidt", "DE01", "DE-OPS", "karl", "Plant manager", ["APPROVER"]),
@@ -60,10 +60,15 @@ PEOPLE = [
     ("karen", "Karen Lee", "US01", "US-OPS", "philippe", "President North America", ["APPROVER"]),
     ("david", "David Clark", "US01", "US-OPS", "karen", "Facility manager", ["APPROVER"]),
     ("mia", "Mia Johnson", "US01", "US-OPS", "david", "Facility assistant", []),
-    ("ryan", "Ryan Cooper", "US01", "US-OPS", "karen", "AP accountant, North America", ["ACCOUNTANT"]),
+    ("ryan", "Ryan Cooper", "US01", "US-OPS", "karen", "AP accountant North America", ["ACCOUNTANT"]),
     ("priya", "Priya Nair", "SG01", "SG-OPS", "philippe", "Country manager Singapore", ["APPROVER"]),
     ("wei", "Wei Tan", "SG01", "SG-OPS", "priya", "Office manager", []),
 ]
+# Pseudonyms from HRTB for the event log: random, stable, never used again for another person.
+LOG_IDS = {"philippe": "HR-CD5B7D", "isabelle": "HR-MRVQPG", "hugo": "HR-AZ4TKF", "camille": "HR-4J9XQJ", "luc": "HR-68TVYS", "sofia": "HR-YVAT65",
+           "marc": "HR-5266Z2", "claire": "HR-2WZXYY", "nadia": "HR-TM9EDJ", "karl": "HR-MDZXYY", "anna": "HR-YCVQW8", "jonas": "HR-VA2DHN",
+           "lena": "HR-T8W5HT", "javier": "HR-2ZGK5F", "lucia": "HR-7GXM3K", "olivier": "HR-32RW7H", "emilie": "HR-D263D2", "karen": "HR-Z2KPMZ",
+           "david": "HR-5MK83X", "mia": "HR-YRWTB2", "ryan": "HR-49ZJ6A", "priya": "HR-8ABR6P", "wei": "HR-ZDERKA"}
 ACCOUNTANT_ENTS = {"claire": ["FR01", "DE01", "ES01", "SG01"], "ryan": ["CA01", "US01"]}
 DEPTS = [("FR-OPS", "Operations France", "FR01", "hugo"), ("FR-FIN", "Finance", "FR01", "philippe"), ("FR-PUR", "Purchasing", "FR01", "philippe"), ("FR-AUD", "Internal audit", "FR01", "philippe"),
          ("DE-OPS", "Production Germany", "DE01", "anna"), ("ES-OPS", "Operations Spain", "ES01", "javier"), ("CA-MKT", "Marketing Canada", "CA01", "olivier"),
@@ -94,6 +99,8 @@ SUPPLIERS = [
     ("S-LION", "Lion Office Pte Ltd", "SG", None, "SG00000001", None, "SGD", 30, "EMAIL", False),
     ("S-LONDON", "London Research Ltd", "GB", None, "GB000000001", "GB00 TEST 0000 0000 0000 01", "GBP", 30, "EMAIL", False),
 ]
+# Format in which each supplier sends invoices, UBL when not listed. PSFT does not know it, the reader recognises it from the file.
+SENDS = {**dict.fromkeys(("S-BUREAU", "S-SECUR", "S-IMMO", "S-CONV", "S-ENERGIE", "S-LEASE", "S-FUNK"), "HYBRID_PDF"), **dict.fromkeys(("S-BERATER", "S-FORDER"), "CII")}
 # code, name, supply, treatment, account, tax category, asset class, life, keywords
 CATEGORIES = [
     ("OFFICE", "Office supplies", "GOODS", "EXPENSE", "606300", "STANDARD", None, None, "paper pen chair office stationery toner coffee desk papier bureau stylo Stuhl Büro"),
@@ -135,7 +142,8 @@ POLICIES = [("RFQ_THRESHOLD_EUR", 50000, "Sourcing event needed from this net am
             ("TERMS_MAX_DAYS", 60, "Longest payment term before an alert is raised"), ("SPLIT_WINDOW_DAYS", 30, "Window for the order-splitting control in days"),
             ("VARIABLE_MAX_PCT", 50, "Contracts by use: largest accepted difference from the expected amount that may be agreed, in percent"),
             ("INDEX_MAX_PCT", 10, "Contracts with an index: largest yearly increase an approval may cover, in percent"),
-            ("SUBSTITUTE_MAX_DAYS", 60, "Longest period for which a substitute can be named, in days")]
+            ("SUBSTITUTE_MAX_DAYS", 60, "Longest period for which a substitute can be named, in days"),
+            ("TEXT_RETENTION_YEARS", 10, "Texts typed by people are deleted this many full years after the year of the log entry")]
 # Real published values, see the pages at INSEE. code, name, page, (quarter, value, published on)
 PUBLISHED = {"2025-Q1": date(2025, 6, 24), "2025-Q2": date(2025, 9, 23), "2025-Q3": date(2025, 12, 16), "2025-Q4": date(2026, 3, 24), "2026-Q1": date(2026, 6, 24), "2026-Q2": date(2026, 9, 23)}
 INDEXES = [("ILAT", "Indice des loyers des activités tertiaires", "https://www.insee.fr/fr/statistiques/serie/001617112", ["137.29", "137.15", "137.07", "137.21", "137.42", "138.01"]),
@@ -152,7 +160,7 @@ FRAMEWORKS = [("K-IT", "IT equipment framework", "FR01", "S-ITPLUS", "marc", 400
 
 def load(db):
     for e in ENTS:
-        db.ins("ent", **dict(zip("ent_code name is_mother country state_province tax_regime currency proj_code_mandatory".split(), e)), psft_business_unit=e[0])
+        db.ins("ent", **dict(zip("ent_code name is_mother country state_province tax_regime currency proj_code_mandatory tax_id".split(), e)), psft_business_unit=e[0])
     for ga, (name, typ, local) in ACCTS.items():
         db.ins("group_acct", group_acct=ga, name=name, acct_type=typ)
         for e in ENTS:
@@ -164,7 +172,7 @@ def load(db):
         for n, above in LEVELS:
             db.ins("approval_level", ent_code=e, level=n, above_eur=D(above), valid_from=D0, valid_to=None)
     for pid, name, ent, dept, mgr, title, roles in PEOPLE:
-        db.ins("person", person_id=pid, name=name, ent_code=ent, dptmt_code=dept, manager_id=mgr, job_title=title, active=True)
+        db.ins("person", person_id=pid, name=name, ent_code=ent, dptmt_code=dept, manager_id=mgr, job_title=title, active=True, log_id=LOG_IDS[pid])
         db.ins("role_assignment", person_id=pid, role="REQUESTER", ent_code=ent)
         for r in roles:
             scope = {"ACCOUNTANT": ACCOUNTANT_ENTS.get(pid), "APPROVER": [ent]}.get(r) or all_ents

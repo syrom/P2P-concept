@@ -1,18 +1,27 @@
 import { h, createContext } from "preact";
 import { useContext, useEffect, useState, useRef } from "preact/hooks";
 import htm from "htm";
+import { day as dayText, lang, LOCALE, tr } from "./i18n.js";
 
-export const html = htm.bind(h);
+/** Every text and every spoken attribute goes through the translation. Own components get theirs translated when they draw them. */
+const SPOKEN = ["aria-label", "title", "placeholder", "label"];
+const draw = (type, props, ...children) => {
+  if (typeof type !== "string") return h(type, props, ...children);
+  for (const k of SPOKEN) if (props?.[k]) props = { ...props, [k]: tr(props[k]) };
+  return h(type, props, ...(type === "pre" ? children : children.map((c) => typeof c === "string" ? tr(c) : c)));
+};
+export const html = htm.bind(draw);
 export const Ctx = createContext(null);
 export const useApp = () => useContext(Ctx);
 const base = window.API_BASE.startsWith("__") ? "" : window.API_BASE;
 
-export async function call(path, { method = "GET", body, persona, raw } = {}) {
+export async function call(path, { method = "GET", body, persona, raw, file } = {}) {
   let r;
   try {
     r = await fetch(`${base}/api/${path}`, { method, headers: { ...(persona ? { "X-Persona": persona } : {}), ...(body && !raw ? { "Content-Type": "application/json" } : {}) }, body: body && !raw ? JSON.stringify(body) : body });
   } catch { throw new Error("The server cannot be reached. Please try again in a moment."); }
   const type = r.headers.get("content-type") || "";
+  if (r.ok && file) return r.blob();
   const d = type.includes("json") ? await r.json() : await r.text();
   if (!r.ok) { const e = new Error(typeof d.detail === "string" ? d.detail : "The input is not complete or not valid."); e.blocked = d.blocked; throw e; }
   return d;
@@ -28,15 +37,15 @@ export function useData(path) {
   }, [path, persona, version]);
   return state.path === path ? { ...state, stale: state.version !== version } : {};
 }
-export const money = (v, cur) => v == null ? "–" : `${Number(v).toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}${cur ? " " + cur : ""}`;
-export const whole = (v) => Number(v || 0).toLocaleString("en-GB", { maximumFractionDigits: 0 });
-export const day = (v) => v ? new Date(v.slice(0, 10) + "T00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "–";
+export const money = (v, cur) => v == null ? "–" : `${Number(v).toLocaleString(LOCALE, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}${cur ? " " + cur : ""}`;
+export const whole = (v) => Number(v || 0).toLocaleString(LOCALE, { maximumFractionDigits: 0 });
+export const day = (v) => v ? dayText(v) : "–";
 export const stamp = (v) => v ? `${day(v)}, ${v.slice(11, 16)}` : "–";
 export const nice = (s) => { const t = (s || "").replace(/_/g, " ").toLowerCase(); return t.charAt(0).toUpperCase() + t.slice(1); };
 const WORDS = { DPTMT_HIERARCHY: "Reporting line", PROJECT_OWNER: "Project owner", PROJECT_RUNTIME: "Chosen for this requisition", PROJECT_LEVEL: "Reporting line of the project owner", BUDGET_OVERRIDE: "Budget overrun", ONE_OFF: "One-off purchase", LONG_TERM: "Long-term contract", AMENDMENT: "Contract change", FIXED: "Fixed price", VARIABLE: "By use", INDEXED: "Tied to an index", CEILING: "Above the approved maximum", SETTLEMENT: "Correction outside the plan", AMOUNT: "Amount differs",
-  CATALOGUE: "Catalogue order", CARD: "Company card", NO_APPROVAL: "No order", BANK_MISMATCH: "Bank account differs", TAX_REVIEW: "Tax code missing", TAX_MISMATCH: "Tax differs", PSFT: "PSFT", KYRIBA: "KYRIBA", OK: "Within budget", OVER: "Over budget", BLOCKED: "Blocked", NO_BUDGET: "No budget" };
+  CATALOGUE: "Catalogue order", CARD: "Company card", NO_APPROVAL: "No order", BANK_MISMATCH: "Bank account differs", TAX_REVIEW: "Tax code missing", TAX_MISMATCH: "Tax differs", HYBRID_PDF: "PDF with embedded data", UBL: "UBL", CII: "CII", PSFT: "PSFT", KYRIBA: "KYRIBA", OK: "Within budget", OVER: "Over budget", BLOCKED: "Blocked", NO_BUDGET: "No budget" };
 export const word = (s) => WORDS[s] || nice(s);
-export const why = (s) => word(s.basis) + (s.level ? `, level ${s.level}` : "");
+export const why = (s) => s.level ? `${word(s.basis)}, level ${s.level}` : word(s.basis);
 const TONE = { Complete: "good", Rejected: "bad", Refused: "bad", "Budget blocked": "bad", "Running contract": "good", POSTED: "good", REFUSED: "bad", EXCEPTION: "warn", READY: "open", APPROVED: "good", REJECTED: "bad", PENDING: "open", ACTIVE: "good", HIGH: "bad", MEDIUM: "warn", LOW: "", OPEN: "open", ACCEPTED: "good", PROPOSED: "open", CHANGED: "warn" };
 export const Tag = ({ s, tone }) => html`<span class=${"tag " + (tone ?? TONE[s] ?? "open")}>${/^[A-Z_]+$/.test(s) ? word(s) : s}</span>`;
 export const Panel = ({ title, aside, children, flush }) => html`<section class="panel"><header><h2>${title}</h2>${aside}</header>${flush ? children : html`<div class="body">${children}</div>`}</section>`;
@@ -56,11 +65,11 @@ const cache = {};
 export function Diagram({ id, seen = [], now, titles }) {
   const box = useRef();
   const [svg, set] = useState(cache[id]);
-  useEffect(() => { set(cache[id]); if (!cache[id]) call(`process/${id}.svg`).then((t) => set(cache[id] = t), () => set("")); }, [id]);
+  useEffect(() => { set(cache[id]); if (!cache[id]) call(`process/${id}.svg?lang=${lang}`).then((t) => set(cache[id] = t), () => set("")); }, [id]);
   useEffect(() => {
     const el = box.current; if (!el || !svg) return;
     el.innerHTML = svg; // own file from docs/diagrams
-    el.querySelectorAll("[data-node]").forEach((n) => { const k = n.dataset.node; if (seen.includes(k)) n.classList.add("seen"); if (k === now) n.classList.add("now"); if (titles?.[k]) { const t = document.createElementNS("http://www.w3.org/2000/svg", "title"); t.textContent = titles[k]; n.prepend(t); n.classList.add("titled"); } });
+    el.querySelectorAll("[data-node]").forEach((n) => { const k = n.dataset.node; if (seen.includes(k)) n.classList.add("seen"); if (k === now) n.classList.add("now"); if (titles?.[k]) { const t = document.createElementNS("http://www.w3.org/2000/svg", "title"); t.textContent = tr(titles[k]); n.prepend(t); n.classList.add("titled"); } });
     if (now) { const n = el.querySelector(`[data-node="${now}"]`); if (n) { const a = n.getBoundingClientRect(), b = el.getBoundingClientRect(); el.scrollLeft += a.left - b.left - b.width / 2; } }
   }, [svg, seen.join(), now]);
   return html`<div class="diagram" ref=${box} tabindex="0" role="region" aria-label="Process diagram"></div>`;

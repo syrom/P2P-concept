@@ -208,7 +208,7 @@ def test_receipt_by_the_substitute(fresh):
     one(e, Engine.perform, t, "jonas", "receive", {})
     r = e.db.one("SELECT * FROM receipt JOIN purchase_order USING (po_id) WHERE txn_id = ?", t)
     assert (r["received_by"], r["on_behalf_of"]) == ("jonas", "lena")
-    assert e.db.val("SELECT detail FROM event_log WHERE txn_id = ? AND action = 'Receipt confirmed'", t).find('"substitute_for": "lena"') > 0
+    assert f'"substitute_for": "{e.pseudonym("lena")}"' in e.db.val("SELECT detail FROM event_log WHERE txn_id = ? AND action = 'Receipt confirmed'", t)
     assert e.substitutions()[0]["decisions"] == 1
 
 

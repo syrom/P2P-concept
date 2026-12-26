@@ -92,8 +92,8 @@ def test_numbers(s, v):
 
 
 def test_invoice_import_round_trip():
-    txt = c.get("/api/invoices/INV-0001/xml").text
-    r = c.post("/api/invoices/import", headers=h("nadia"), content=txt.encode())
+    raw = c.get("/api/invoices/INV-0001/original").content
+    r = c.post("/api/invoices/import", headers=h("nadia"), content=raw)
     assert r.status_code == 200, r.text
     inv = [i for i in c.get("/api/txns/" + r.json()["txn_id"]).json()["invoices"] if i["invoice_id"] == r.json()["invoice_id"]][0]
     assert "DUPLICATE" in [x["kind"] for x in inv["exceptions"]]

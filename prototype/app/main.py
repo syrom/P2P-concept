@@ -22,6 +22,7 @@ from .flow import BuiltIn
 from .flowable import Flowable, Rest
 
 STATIC = Path(__file__).parents[1] / "static"
+MAX_FILE = 5_000_000
 app = FastAPI(title="COMP P2P prototype", version="0.1")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])  # no cookies, no real login: demo data only
 db = DB(os.getenv("P2P_DB", ":memory:"))
@@ -71,7 +72,8 @@ def unit(actor=None, txn=None, action="this step"):
 
 @app.exception_handler(Denied)
 def on_denied(_: Request, x: Denied):
-    return JSONResponse(dict(detail=str(x), blocked=True), 403)
+    with db.lock:
+        return JSONResponse(dict(detail=engine.named(str(x)), blocked=True), 403)
 
 
 @app.exception_handler(Invalid)
@@ -101,7 +103,7 @@ class Decision(BaseModel):
 @app.get("/api/meta")
 def meta():
     with unit() as e:
-        people = db.q("SELECT person_id, name, ent_code, dptmt_code, job_title AS title, manager_id FROM person ORDER BY ent_code, name")
+        people = db.q("SELECT person_id, name, ent_code, dptmt_code, job_title AS title, manager_id, log_id FROM person ORDER BY ent_code, name")
         roles = {}
         for r in db.q("SELECT person_id, role, ent_code FROM role_assignment"):
             roles.setdefault(r["person_id"], {}).setdefault(r["role"], []).append(r["ent_code"])
@@ -159,7 +161,7 @@ def work(x_persona: str = Header()):
         return out(dict(now=e.now, mine=[t for t in rows if t["open"] and x_persona in t["open"]["people"]],
                         suppliers=[t for t in rows if t["open"] and t["open"]["role"] == "SUPPLIER"],
                         own=[t for t in rows if t["requester_id"] == x_persona],
-                        findings=db.q("SELECT * FROM control_alert WHERE status = 'OPEN' ORDER BY alert_id DESC") if boss else [],
+                        findings=[a | dict(detail=e.named(a["detail"])) for a in db.q("SELECT * FROM control_alert WHERE status = 'OPEN' ORDER BY alert_id DESC")] if boss else [],
                         asked=[d for d in e.substitutions() if d["status"] == "PROPOSED" and d["delegate_id"] == x_persona],
                         price_changes=db.val("SELECT COUNT(*) FROM catalogue_change WHERE status = 'PROPOSED'") if buyer else 0))
 
@@ -193,7 +195,7 @@ def one_txn(txn: str):
         elif k and k["amends_contract_id"]:
             k["amends_txn"] = db.val("SELECT txn_id FROM requisition WHERE contract_id = ?", k["amends_contract_id"])
         t["schedule"] = db.q("SELECT * FROM contract_schedule WHERE contract_id = ? ORDER BY seq", pr["contract_id"]) if pr else []
-        t["invoices"] = db.q("SELECT i.* EXCLUDE (source_xml), s.name AS supplier FROM invoice i JOIN supplier s USING (supplier_id) WHERE txn_id = ? ORDER BY invoice_id", txn)
+        t["invoices"] = db.q("SELECT i.* EXCLUDE (source_file), s.name AS supplier FROM invoice i JOIN supplier s USING (supplier_id) WHERE txn_id = ? ORDER BY invoice_id", txn)
         for i in t["invoices"]:
             n = i["invoice_id"]
             i["lines"] = db.q("SELECT * FROM invoice_line WHERE invoice_id = ? ORDER BY line_no", n)
@@ -203,7 +205,7 @@ def one_txn(txn: str):
             i["assets"] = db.q("SELECT * FROM asset_candidate WHERE invoice_id = ?", n)
             i["deferrals"] = db.q("SELECT * FROM deferral WHERE invoice_id = ? ORDER BY period", n)
         t["messages"] = db.q("SELECT * FROM outbound_message WHERE txn_id = ? ORDER BY message_id", txn)
-        t["events"] = db.q("SELECT seq, occurred_at, actor_id, actor_role, action, doc_id, process_id, node_id, detail, hash FROM event_log WHERE txn_id = ? ORDER BY seq", txn)
+        t["events"] = e.readable(db.q("SELECT seq, occurred_at, actor_id, actor_role, action, doc_id, process_id, node_id, detail, hash FROM event_log WHERE txn_id = ? ORDER BY seq", txn))
         return out(t)
 
 
@@ -359,34 +361,33 @@ def change(change: str, body: Decision, x_persona: str = Header()):
 def finance():
     with unit() as e:
         return out(dict(
-            invoices=db.q("SELECT i.* EXCLUDE (source_xml), s.name AS supplier FROM invoice i JOIN supplier s USING (supplier_id) ORDER BY invoice_id DESC"),
+            invoices=db.q("SELECT i.* EXCLUDE (source_file), s.name AS supplier FROM invoice i JOIN supplier s USING (supplier_id) ORDER BY invoice_id DESC"),
             messages=db.q("SELECT * FROM outbound_message ORDER BY message_id DESC"), accruals=e.accruals(),
             assets=db.q("SELECT a.*, i.txn_id FROM asset_candidate a JOIN invoice i USING (invoice_id) ORDER BY asset_id DESC"),
             tax=db.q("""SELECT i.ent_code, i.currency, t.tax_code, t.treatment, t.rate, SUM(t.base_amount) AS base, SUM(t.tax_amount) AS tax, SUM(t.recoverable_amount) AS recoverable, MIN(t.legal_ref) AS legal_ref
                         FROM invoice_tax t JOIN invoice i USING (invoice_id) WHERE i.status = 'POSTED' GROUP BY ALL ORDER BY 1, 3""")))
 
 
-@app.get("/api/invoices/{inv}/xml")
-def invoice_xml(inv: str):
+@app.get("/api/invoices/{inv}/original")
+def invoice_original(inv: str):
+    """The file exactly as it arrived."""
     with db.lock:
-        x = db.val("SELECT source_xml FROM invoice WHERE invoice_id = ?", inv)
-    if not x:
+        i = db.one("SELECT source_file, source_format FROM invoice WHERE invoice_id = ?", inv)
+    if not i:
         raise HTTPException(404, "Invoice not found")
-    return Response(x, media_type="application/xml", headers={"X-Content-Type-Options": "nosniff"})
+    pdf = i["source_format"] == "HYBRID_PDF"
+    return Response(i["source_file"], media_type="application/pdf" if pdf else "application/xml",
+                    headers={"X-Content-Type-Options": "nosniff", "Content-Disposition": f'attachment; filename="{inv}.{"pdf" if pdf else "xml"}"'})
 
 
 @app.post("/api/invoices/import")
 async def import_invoice(request: Request, x_persona: str = Header()):
     raw = await request.body()
-    if len(raw) > 1_000_000:
-        raise Invalid("The file is larger than 1 MB")
-    try:
-        xml = raw.decode("utf-8")
-    except UnicodeDecodeError as x:
-        raise Invalid("The file is not UTF-8 XML") from x
+    if len(raw) > MAX_FILE:
+        raise Invalid("The file is larger than 5 MB")
     with unit(x_persona) as e:
         try:
-            inv = e.intake(xml, "EMAIL")
+            inv = e.intake(raw, "EMAIL")
         except ValueError as x:
             raise Invalid(str(x)) from x
         return dict(invoice_id=inv, txn_id=db.val("SELECT txn_id FROM invoice WHERE invoice_id = ?", inv))
@@ -398,7 +399,7 @@ def controls():
     with unit() as e:
         both = db.q("""SELECT p.name, a.ent_code, STRING_AGG(a.role, ', ' ORDER BY a.role) AS roles FROM role_assignment a JOIN person p USING (person_id)
                        WHERE a.role IN ('PURCHASER', 'ACCOUNTANT', 'SUPERVISOR') GROUP BY 1, 2 HAVING COUNT(DISTINCT a.role) > 1""")
-        return out(dict(chain=e.verify_chain(), tampered=bool(db.state("tamper")), alerts=db.q("SELECT * FROM control_alert ORDER BY status, alert_id DESC"),
+        return out(dict(chain=e.verify_chain(), tampered=bool(db.state("tamper")), alerts=[a | dict(detail=e.named(a["detail"])) for a in db.q("SELECT * FROM control_alert ORDER BY status, alert_id DESC")],
                         anchors=db.q("SELECT * FROM ledger_anchor ORDER BY anchor_date DESC"), role_conflicts=both, ai=db.q("SELECT * FROM ai_suggestion ORDER BY suggestion_id DESC"),
                         events=db.q("SELECT seq, occurred_at, actor_id, actor_role, action, txn_id, doc_id, hash FROM event_log ORDER BY seq DESC LIMIT 60"), policies=db.q("SELECT * FROM policy ORDER BY policy_key"),
                         levels=db.q("SELECT level, above_eur, STRING_AGG(ent_code, ', ' ORDER BY ent_code) AS ents FROM approval_level WHERE valid_to IS NULL OR valid_to >= ? GROUP BY 1, 2 ORDER BY 1, 2", e.now.date())))
@@ -446,8 +447,8 @@ def start(code: str):
 
 
 @app.get("/api/process/{pid}.svg")
-def process_svg(pid: str):
-    f = ROOT / "docs" / "diagrams" / f"process-{pid.replace('_', '-')}.svg"
+def process_svg(pid: str, lang: str = "en"):
+    f = ROOT / "docs" / "diagrams" / f"process-{pid.replace('_', '-')}{'.fr' if lang == 'fr' else ''}.svg"
     if not re.fullmatch(r"[a-z_]+", pid) or not f.exists():
         raise HTTPException(404, "Unknown process")
     return Response(f.read_text(encoding="utf-8"), media_type="image/svg+xml")

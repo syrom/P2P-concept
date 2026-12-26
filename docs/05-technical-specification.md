@@ -82,7 +82,7 @@ stateDiagram-v2
 
 ## Rules for Flowable
 
-- **PostgreSQL is the truth.** Flowable knows which step is next. It holds only keys such as `txn_id`, the approver list and the result of a step. Amounts and documents stay in the P2P tables.
+- **PostgreSQL is the truth.** Flowable knows which step is next. It holds only keys such as `txn_id`, the approver list and the result of a step. The approvers appear there with their personnel number, so its history needs a deletion period of its own. Amounts and documents stay in the P2P tables.
 - **Commands wait in the database.** A decision and its message to Flowable (`process_command`) are stored in one transaction. The worker sends it afterwards. If Flowable is down, nothing is lost: the decision is saved and the next steps follow when it is back.
 - **Tasks can repeat.** A worker may receive a task twice. The result of every task is stored with its job number (`process_step`), so a repeat returns the stored result and has no second effect.
 - **Approvals can change hands.** When an absence starts or ends, the rules decide again who takes the open steps. The command `ASSIGN` gives the open task to that person and updates the approver list for the tasks that follow. The number of steps never changes.
@@ -103,13 +103,22 @@ FastAPI publishes the complete interface description under `/docs`. The main gro
 | `GET /api/work` | What waits for me |
 | `GET /api/txns/{txn}`, `POST /api/txns/{txn}/do` | One purchase with all documents; perform the next action |
 | `GET` and `POST /api/delegations`, `POST /api/delegations/{id}/answer` and `/end` | See and name substitutes, accept or decline, end early |
-| `POST /api/invoices/import`, `GET /api/invoices/{inv}/xml` | Read an e-invoice (UBL), return the original |
+| `POST /api/invoices/import`, `GET /api/invoices/{inv}/original` | Read an e-invoice (UBL, CII, PDF with embedded XML), return the original |
 | `POST /api/catalogues/{cat}/sync`, `POST /api/changes/{change}` | Fetch vendor prices, decide on changes |
 | `GET /api/budgets`, `/api/contracts`, `/api/finance`, `/api/controls` | Overviews |
 | `POST /api/contracts/{contract}/ceiling`, `POST /api/index-values` | Request a higher maximum, record a published index value |
 | `POST /api/ai/intake` | Turn a sentence into a draft |
 
 Target rules: version in the path, token from Keycloak, an idempotency key on every writing call, errors as `application/problem+json`. The prototype sends the person in the header `X-Persona`. This is not a security feature.
+
+## Languages
+
+- The program texts are English. `prototype/static/fr.json` holds the French text for each, with `{}` for values. All texts pass through one function (`i18n.js`), also the messages of the server.
+- A test collects every text in the code, the process files and the test cases. It fails if a French text is missing, so a new screen cannot go live half translated.
+- Numbers and dates follow the language. Process diagrams are drawn in both languages.
+- The prototype keeps the chosen language in the page address. In production, it is a personal setting, and HRTB delivers the first value. For Québec it is French.
+- Not translated: names, article and category names, job titles, local accounts, comments, and the log itself. The log keeps one language as evidence, its screen shows the fixed terms in French. French names for articles, categories and accounts must come from the master data.
+- A further language needs one more file of the same kind.
 
 ## Security
 
@@ -203,7 +212,7 @@ All ENTs share one installation. For the group's data volume, one cluster is eno
 | --- | --- |
 | BPMN and DMN files on the Flowable 8.0.0 engine | 14 of 14 passed |
 | Business rules driven by a Flowable 8.0.0 server: all 32 cases equal to the built-in mode, early and second contract invoice, substitutes for running approvals, lost process, broken connections | 5 of 5 passed |
-| SQL model, triggers, reading and writing rights of every person, full demo data on PostgreSQL 19 | 19 of 19 passed |
+| SQL model, triggers, reading and writing rights of every person, full demo data on PostgreSQL 19 | 21 of 21 passed |
 | Prototype functions | All passed, see [Test cases](09-test-cases.md) |
 | Load, failover, penetration, real PSFT load | Not done. They need COMP's environment |
 

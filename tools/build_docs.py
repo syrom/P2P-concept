@@ -124,7 +124,7 @@ def parse():
         elif cur and (m := re.match(r"\s+PRIMARY KEY \((.+?)\)", ln)):
             pk = [c.strip() for c in m[1].split(",")]
             cur[2][:] = [(n, t, "PK, FK" if k == "FK" and n in pk else "PK" if n in pk else k, r, d) for n, t, k, r, d in cur[2]]
-        elif cur and (m := re.match(r"\s+(\w+) (VARCHAR|INTEGER|BIGINT|BOOLEAN|DATE|TIMESTAMP|DECIMAL\(\d+,\d+\))(.*?)-- (.+)", ln)):
+        elif cur and (m := re.match(r"\s+(\w+) (VARCHAR|INTEGER|BIGINT|BOOLEAN|DATE|TIMESTAMP|BYTEA|DECIMAL\(\d+,\d+\))(.*?)-- (.+)", ln)):
             ref = re.search(r"REFERENCES (\w+)", m[3])
             key = ", ".join(k for k, on in (("PK", "PRIMARY KEY" in m[3]), ("FK", ref)) if on)
             cur[2].append((m[1], m[2] + ("" if "NOT NULL" in m[3] or "PRIMARY KEY" in m[3] else ", optional"), key, ref and ref[1], m[4]))

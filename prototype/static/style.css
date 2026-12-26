@@ -24,6 +24,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .brand { display: flex; align-items: center; gap: 0.625rem; font-weight: 600; }
 .brand svg { width: 28px; height: 28px; flex: none; }
 .top .who { margin-left: auto; display: flex; align-items: center; gap: 0.75rem; min-width: 0; }
+.top .who .lang { width: auto; flex: none; }
 .top .who label { font-size: var(--text-sm); color: var(--muted); white-space: nowrap; }
 .clock { font-size: var(--text-sm); color: var(--muted); font-variant-numeric: tabular-nums; }
 .nav { padding: 1.25rem 0.75rem; border-right: 1px solid var(--line); background: var(--surface); }

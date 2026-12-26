@@ -1,0 +1,1 @@
+Official sample invoices from the [XRechnung test suite of KoSIT](https://github.com/itplr-kosit/xrechnung-testsuite), commit `ccc5018b5e5793794728e362407b95aa025b607f`, unchanged. Licence: Apache 2.0, see `LICENSE`.

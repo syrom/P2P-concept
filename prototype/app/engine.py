@@ -5,10 +5,11 @@ import re
 from datetime import timedelta
 from decimal import Decimal
 
-from . import tax, ubl
-from .buying import FND, GENESIS, INV, PAY, PAY_NODE, R2O, RCV, RFQ, SUP, Buying, event_hash
+from . import einvoice, tax
+from .buying import FND, GENESIS, INV, PAY, PAY_NODE, R2O, RCV, RFQ, SUP, Buying, event_hash, jdump, text_hash
 from .contracts import D0, LTC, number
 from .errors import Denied, Invalid
+from .seed import SENDS
 from .substitutes import SUB
 from .tax import money
 
@@ -36,15 +37,15 @@ class Engine(Buying):
 
     # ---- supplier side (simulated) -----------------------------------------
     def supplier_invoice(self, txn, kind="INVOICE", price_factor=1, wrong_iban=False, tax_rate=None, settle=None):
-        """Builds the UBL document a supplier would send, then sends it through the normal intake."""
+        """Builds the document a supplier would send, in the format of that supplier, then sends it through the normal intake."""
         pr = self.row("requisition", "txn_id", txn)
         po = self.db.one("SELECT * FROM purchase_order WHERE txn_id = ?", txn)
         ent, s = self.row("ent", "ent_code", pr["ent_code"]), self.row("supplier", "supplier_id", pr["supplier_id"])
         factor = Decimal(str(price_factor))
         self.tick(days=1)
         doc = dict(number=f"{s['supplier_id'][2:6]}-{self.now:%y%m}-{self.db.next_id('SN')[-3:]}", issue_date=self.now.date(), currency=pr["currency"],
-                   supplier_name=s["name"], supplier_tax_id=s["tax_id"], ent_code=ent["ent_code"], doc_type=kind,
-                   iban="FR76 9999 9999 9999 9999 9999 999" if wrong_iban else s["iban"])
+                   supplier_name=s["name"], supplier_tax_id=s["tax_id"], ent_code=ent["ent_code"], buyer_name=ent["name"], buyer_tax_id=ent["tax_id"], doc_type=kind,
+                   ibans=[x for x in ["FR76 9999 9999 9999 9999 9999 999" if wrong_iban else s["iban"]] if x])
         lines = []
 
         def add(cat_code, description, qty, price, po_line_no=None, net=None):
@@ -55,7 +56,8 @@ class Engine(Buying):
             if tax_rate is not None:
                 rate = Decimal(str(tax_rate))
                 amount = money(net * rate / 100)
-            lines.append(dict(description=description, qty=qty, unit_price=price, net=net, rate=rate, tax=amount, po_line_no=po_line_no))
+            category = {"REVERSE_CHARGE": "AE", "ACQUISITION": "K", "IMPORT": "G", "EXEMPT": "E"}.get(rules[0]["treatment"] if rules else None, "S" if rate else "E")
+            lines.append(dict(description=description, qty=qty, unit_price=price, net=net, rate=rate, tax=amount, po_line_no=po_line_no, category=category if not rate else "S"))
 
         if po:
             doc["order_ref"] = po["po_id"]
@@ -73,7 +75,7 @@ class Engine(Buying):
             if kind == "INVOICE":
                 for adv in self.open_advances(txn):
                     for l in self.db.q("SELECT * FROM invoice_line WHERE invoice_id = ? ORDER BY line_no", adv["invoice_id"]):
-                        add(l["category_code"], f"Less advance invoice {adv['supplier_invoice_no']}", Decimal(1), -l["net_amount"])
+                        add(l["category_code"], f"Less advance invoice {adv['supplier_invoice_no']}", Decimal(-1), l["net_amount"], net=-l["net_amount"])
         else:
             k = self.row("contract", "contract_id", pr["contract_id"])
             n = self.planned(k["contract_id"])
@@ -92,7 +94,7 @@ class Engine(Buying):
         doc.update(lines=lines, net=sum(l["net"] for l in lines), tax=sum(l["tax"] for l in lines))
         card = po and po["payment_type"] == "CARD"
         channel = "CARD_FEED" if card else {"FR": "APPROVED_PLATFORM", "DE": "PEPPOL", "ES": "PEPPOL"}.get(ent["country"], "EMAIL")
-        return self.intake(ubl.build(doc), channel, txn)
+        return self.intake(einvoice.write(doc, "UBL" if card else SENDS.get(s["supplier_id"], "UBL")), channel, txn)
 
     def repeat_invoice(self, txn):
         """Simulated supplier error: the same invoice again, with a slightly different spelling of its number."""
@@ -100,16 +102,17 @@ class Engine(Buying):
         if not first:
             raise Invalid("There is no posted invoice to repeat")
         self.tick(days=1)
-        no = first["supplier_invoice_no"]
-        return self.intake(first["source_xml"].replace(no, no.replace("-", " ")), first["intake_channel"], txn)
+        doc = einvoice.read(first["source_file"])
+        return self.intake(einvoice.write(dict(doc, number=doc["number"].replace("-", " ")), doc["format"]), first["intake_channel"], txn)
 
     def open_advances(self, txn):
         return self.db.q("""SELECT * FROM invoice i WHERE txn_id = ? AND doc_type = 'ADVANCE' AND status = 'POSTED'
                             AND NOT EXISTS (SELECT 1 FROM advance_settlement a WHERE a.advance_invoice_id = i.invoice_id)""", txn)
 
     # ---- intake and matching -----------------------------------------------
-    def intake(self, xml, channel="EMAIL", txn=None):
-        d = ubl.parse(xml)
+    def intake(self, raw, channel="EMAIL", txn=None):
+        """Takes in the original bytes of an e-invoice: UBL, CII or a PDF with embedded XML."""
+        d = einvoice.read(raw)
         s = self.db.one("SELECT * FROM supplier WHERE tax_id = ?", d["supplier_tax_id"])
         if not s:
             raise Invalid(f"Supplier {d['supplier_name']} ({d['supplier_tax_id']}) is not in the PSFT supplier master")
@@ -118,7 +121,11 @@ class Engine(Buying):
         base = po or k
         if base and base["supplier_id"] != s["supplier_id"]:
             raise Invalid("The order or contract belongs to another supplier")
-        ent = self.row("ent", "ent_code", base["ent_code"] if base else d["ent_code"])
+        ent = self.db.one("SELECT * FROM ent WHERE ent_code = ?", base["ent_code"] if base else d["ent_code"]) or self.db.one("SELECT * FROM ent WHERE tax_id = ?", d["buyer_tax_id"])
+        if not ent:
+            raise Invalid("The invoice names no order, contract or entity of the group")
+        if d["buyer_tax_id"] and d["buyer_tax_id"] != ent["tax_id"]:
+            raise Invalid(f"The invoice is addressed to {d['buyer_name']} ({d['buyer_tax_id']}), not to {ent['name']} ({ent['tax_id']}). Ask the supplier for a corrected invoice")
         if not txn and po:
             txn = po["txn_id"]
         elif not txn and k:
@@ -140,9 +147,9 @@ class Engine(Buying):
                     corrects_invoice_id=self.db.val("SELECT invoice_id FROM invoice WHERE supplier_id = ? AND supplier_invoice_no = ? AND status = 'POSTED'",
                                                     s["supplier_id"], d["corrects"]),
                     issue_date=d["issue_date"], due_date=due, currency=d["currency"], net_amount=sign * d["net"], tax_charged=sign * d["tax"],
-                    gross_amount=gross, advance_deducted=-sum((l["net"] for l in d["lines"] if self.deducts(d, l, po)), D0), payable_amount=gross, iban=d["iban"],
-                    payment_type=ptype, intake_channel=channel, status="RECEIVED", posted_by=None, received_at=self.now, source_xml=xml,
-                    source_sha256=hashlib.sha256(xml.encode()).hexdigest())
+                    gross_amount=gross, advance_deducted=-sum((l["net"] for l in d["lines"] if self.deducts(d, l, po)), D0), payable_amount=gross, iban=next((x for x in d["ibans"] if plain(x) == plain(s["iban"])), next(iter(d["ibans"]), None)),
+                    payment_type=ptype, intake_channel=channel, status="RECEIVED", posted_by=None, received_at=self.now, source_format=d["format"],
+                    source_profile=d["profile"], source_file=raw, source_sha256=hashlib.sha256(raw).hexdigest())
         if inst:
             self.sys("Instalment due", txn, k["contract_id"], LTC, "wait_due", instalment=inst["seq"], due=inst["due_date"])
             self.flow.signal(LTC, "await_invoice", txnId=txn, invoiceId=inv)
@@ -157,18 +164,18 @@ class Engine(Buying):
 
     @staticmethod
     def deducts(d, l, po):
-        """An earlier advance deducted on the final invoice: a negative line without order line."""
-        return bool(po and d["doc_type"] != "CREDIT_NOTE" and l["net"] < 0 and not l["po_line_no"])
+        """An earlier advance deducted on the final invoice: a negative line without order line. A discount on the whole invoice is not one."""
+        return bool(po and d["doc_type"] != "CREDIT_NOTE" and l["net"] < 0 and not l["po_line_no"] and not l["extra"])
 
     def step_read_invoice(self, v):
         """Turns the original document into invoice lines with category and accounts."""
         i = self.row("invoice", "invoice_id", v["invoiceId"])
-        inv, d, doc_type = i["invoice_id"], ubl.parse(i["source_xml"]), i["doc_type"]
+        inv, d, doc_type = i["invoice_id"], einvoice.read(i["source_file"]), i["doc_type"]
         po = self.db.one("SELECT * FROM purchase_order WHERE po_id = ?", i["po_id"])
         k = self.db.one("SELECT * FROM contract WHERE contract_id = ?", i["contract_id"])
         sign = -1 if doc_type == "CREDIT_NOTE" else 1
         title = {"ADVANCE": "Advance invoice read", "CREDIT_NOTE": "Credit note read", "CARD_CHARGE": "Card charge read"}.get(doc_type, "Invoice read")
-        self.sys(title, i["txn_id"], inv, INV, "read_invoice", number=d["number"], channel=i["intake_channel"], gross=i["gross_amount"], currency=d["currency"])
+        self.sys(title, i["txn_id"], inv, INV, "read_invoice", number=d["number"], channel=i["intake_channel"], format=i["source_format"], profile=i["source_profile"], gross=i["gross_amount"], currency=d["currency"])
         polines = {l["line_no"]: l for l in self.db.q("SELECT * FROM po_line WHERE po_id = ? ORDER BY line_no", po["po_id"])} if po else {}
         for n, l in enumerate(d["lines"], 1):
             pl = polines.get(l["po_line_no"])
@@ -235,10 +242,13 @@ class Engine(Buying):
         if i["po_id"]:
             found += [f for l in lines for f in self.match_line(i, l)] if i["doc_type"] != "ADVANCE" else []
         elif i["contract_id"]:
-            found += self.match_contract(i, ubl.parse(i["source_xml"]))
+            found += self.match_contract(i, einvoice.read(i["source_file"]))
         else:
             found.append(("NO_APPROVAL", "No order or contract covers this invoice.", "ACCOUNTANT"))
             self.alert("Invoice without order", "MEDIUM", txn, f"{inv} from {s['name']} has no order")
+        d = einvoice.read(i["source_file"])
+        if d["due"] != d["gross"]:
+            found.append(("AMOUNT", f"The invoice asks for {d['due']:.2f} of {d['gross']:.2f}. This system pays the full amount. Refuse it if a part is already paid.", "ACCOUNTANT"))
         self.add_exceptions(inv, found)
         open_ = self.open_exceptions(inv)
         self.sys("Matched with contract" if i["contract_id"] else "Matched with order and receipt", txn, inv, INV, "match", exceptions=[x["kind"] for x in open_])
@@ -248,7 +258,7 @@ class Engine(Buying):
 
     def match_line(self, i, l):
         if not l["po_line_no"]:
-            return [] if l["group_acct"] == "409100" else [("AMOUNT", f"Line {l['line_no']} is not part of the order.", "PURCHASER")]
+            return [] if l["group_acct"] == "409100" or (l["net_amount"] < 0 and i["doc_type"] != "CREDIT_NOTE") else [("AMOUNT", f"Line {l['line_no']} is not part of the order.", "PURCHASER")]
         pl = self.db.one("SELECT * FROM po_line WHERE po_id = ? AND line_no = ?", i["po_id"], l["po_line_no"])
         if not pl:
             return [("AMOUNT", f"Order line {l['po_line_no']} does not exist.", "PURCHASER")]
@@ -304,7 +314,7 @@ class Engine(Buying):
             self.db.con.execute("UPDATE invoice_exception SET status = 'REFUSED' WHERE invoice_id = ? AND status = 'OPEN'", [inv])
             self.db.upd("invoice", dict(invoice_id=inv), status="REFUSED")
             return self.flow.complete(INV, node, txnId=txn, invoiceId=inv, accepted=False)
-        same = i["contract_id"] and "AMOUNT" not in {x[0] for x in self.match_contract(i, ubl.parse(i["source_xml"]))}  # index recorded or contract changed meanwhile
+        same = i["contract_id"] and "AMOUNT" not in {x[0] for x in self.match_contract(i, einvoice.read(i["source_file"]))}  # index recorded or contract changed meanwhile
         if kinds & {"PRICE", "AMOUNT"} and role == "PURCHASER" and not same:
             self.alert("Price difference accepted", "LOW", txn, f"{inv}: {reason}")
         rest = [e for e in open_ if e["owner_role"] != role]
@@ -655,16 +665,43 @@ class Engine(Buying):
     def denied(self, actor, txn, action, reason):
         """Called after the rollback, so that the attempt itself stays on record."""
         self.log(actor, "NONE", "Blocked attempt", txn, attempted=action, reason=reason)
-        self.alert("Blocked attempt", "HIGH", txn, f"{self.person(actor)['name']} tried '{action}'. {reason}")
+        self.alert("Blocked attempt", "HIGH", txn, f"{self.pseudonym(actor)} tried '{action}'. {reason}")
 
     def verify_chain(self):
-        prev, n = GENESIS, 0
+        prev, n, texts = GENESIS, 0, {(t["seq"], t["field"]): t for t in self.db.q("SELECT * FROM event_text")}
         for e in self.db.q("SELECT * FROM event_log ORDER BY seq"):
             fields = [e[k] for k in ("actor_id", "actor_role", "action", "txn_id", "doc_id", "process_id", "node_id", "detail", "prev_hash")]
             if e["prev_hash"] != prev or e["hash"] != event_hash(e["seq"], e["occurred_at"], *fields):
                 return dict(ok=False, broken_seq=e["seq"], checked=n)
+            for k, v in json.loads(e["detail"]).items():
+                if isinstance(v, dict) and "sha256" in v:  # a typed text: unchanged, or deleted after its period and not before
+                    t = texts.get((e["seq"], k))
+                    if text_hash(t["salt"], t["text"]) != v["sha256"] if t else not self.expired(e["occurred_at"]):
+                        return dict(ok=False, broken_seq=e["seq"], checked=n)
             prev, n = e["hash"], n + 1
         return dict(ok=True, broken_seq=None, checked=n)
+
+    def expired(self, at):
+        return at.year + int(self.policy("TEXT_RETENTION_YEARS")) < self.now.year
+
+    def delete_expired_texts(self):
+        """Typed texts leave after their period. The fingerprint stays in the log, so the chain remains valid."""
+        old = [r["seq"] for r in self.db.q("SELECT t.seq, occurred_at FROM event_text t JOIN event_log USING (seq) ORDER BY t.seq") if self.expired(r["occurred_at"])]
+        if old:
+            self.db.con.execute("DELETE FROM event_text WHERE seq BETWEEN ? AND ?", [old[0], old[-1]])
+            self.sys("Expired texts deleted", None, None, SUP, "run_controls", texts=len(old), first_entry=old[0], last_entry=old[-1])
+
+    def readable(self, events):
+        """Log entries for the screen: names for pseudonyms, and the typed texts where they still exist."""
+        texts = {(t["seq"], t["field"]): t["text"] for e in events for t in self.db.q("SELECT * FROM event_text WHERE seq = ?", e["seq"])}
+        for e in events:
+            d = json.loads(e["detail"])
+            for k, v in d.items():
+                if isinstance(v, dict) and "sha256" in v:
+                    v = texts.get((e["seq"], k), "Deleted after the retention period")
+                d[k] = self.named(v) if isinstance(v, str) else [self.named(x) for x in v] if isinstance(v, list) and all(isinstance(x, str) for x in v) else v
+            e["detail"] = jdump(d)
+        return events
 
     def merkle(self, day):
         level = [r["hash"] for r in self.db.q("SELECT hash FROM event_log WHERE CAST(occurred_at AS DATE) = ? ORDER BY seq", day)]
@@ -709,7 +746,7 @@ class Engine(Buying):
             process, node, key = place
             txn = self.db.val("SELECT txn_id FROM invoice WHERE invoice_id = ?", key) or (key if self.db.one("SELECT 1 FROM txn WHERE txn_id = ?", key) else None)
             if key not in moved and txn not in moved:
-                self.alert("Process out of step", "HIGH", txn, f"{process}.{node} for {key} is open only in " + ("P2P" if place in here else "Flowable"))
+                self.alert("Process out of step", "HIGH", txn, f"{process}.{node} for {key} is open only in {'P2P' if place in here else 'Flowable'}")
 
     def step_run_controls(self, v):
         actor, today = v.get("actor") or "SYSTEM", self.now.date()
@@ -719,16 +756,16 @@ class Engine(Buying):
         for r in self.db.q("""SELECT requester_id, supplier_id, COUNT(*) AS n, SUM(total_eur) AS s, MAX(txn_id) AS txn FROM requisition
                               WHERE channel = 'ONE_OFF' AND supplier_id IS NOT NULL AND status NOT IN ('REJECTED', 'BUDGET_BLOCKED') AND total_eur < ?
                               AND CAST(created_at AS DATE) >= ? GROUP BY requester_id, supplier_id HAVING COUNT(*) > 1 AND SUM(total_eur) >= ?""", thr, since, thr):
-            self.alert("Possible order splitting", "HIGH", r["txn"], f"{self.person(r['requester_id'])['name']}: {r['n']} requisitions with {r['supplier_id']}, together EUR {r['s']:,.2f}, each below the sourcing threshold")
+            self.alert("Possible order splitting", "HIGH", r["txn"], f"{self.pseudonym(r['requester_id'])}: {r['n']} requisitions with {r['supplier_id']}, together EUR {r['s']:,.2f}, each below the sourcing threshold")
         for r in self.db.q("""SELECT q.requester_id, q.supplier_id, l.level, l.above_eur, COUNT(*) AS n, SUM(q.total_eur) AS s, MAX(q.txn_id) AS txn
                               FROM requisition q JOIN approval_level l ON l.ent_code = q.ent_code AND l.valid_from <= ? AND (l.valid_to IS NULL OR l.valid_to >= ?)
                               WHERE q.supplier_id IS NOT NULL AND q.status NOT IN ('REJECTED', 'BUDGET_BLOCKED') AND q.total_eur <= l.above_eur AND CAST(q.created_at AS DATE) >= ?
                               GROUP BY 1, 2, 3, 4 HAVING COUNT(*) > 1 AND SUM(q.total_eur) > l.above_eur ORDER BY 1, 2, 3""", today, today, since):
-            self.alert("Possible splitting below an approval level", "HIGH", r["txn"], f"{self.person(r['requester_id'])['name']}: {r['n']} requisitions with {r['supplier_id']}, together EUR {r['s']:,.2f}, each without approval level {r['level']} (above EUR {r['above_eur']:,.0f})")
+            self.alert("Possible splitting below an approval level", "HIGH", r["txn"], f"{self.pseudonym(r['requester_id'])}: {r['n']} requisitions with {r['supplier_id']}, together EUR {r['s']:,.2f}, each without approval level {r['level']} (above EUR {r['above_eur']:,.0f})")
         for r in self.db.q("""SELECT q.txn_id, q.total_eur, s.level, s.approver_id, s.acting_id FROM approval_step s JOIN requisition q USING (pr_id)
                               WHERE s.status = 'APPROVED' AND s.acting_id <> s.approver_id AND q.total_eur > (SELECT MIN(above_eur) FROM approval_level l
                               WHERE l.ent_code = q.ent_code AND l.level > 1 AND l.valid_from <= ? AND (l.valid_to IS NULL OR l.valid_to >= ?)) ORDER BY s.step_id""", today, today):
-            self.alert("Large approval by a substitute", "LOW", r["txn_id"], f"{self.person(r['acting_id'])['name']} approved EUR {r['total_eur']:,.2f} for {self.person(r['approver_id'])['name']}")
+            self.alert("Large approval by a substitute", "LOW", r["txn_id"], f"{self.pseudonym(r['acting_id'])} approved EUR {r['total_eur']:,.2f} for {self.pseudonym(r['approver_id'])}")
         for k in self.db.q("SELECT * FROM contract WHERE status = 'ACTIVE'"):
             notice = k["end_date"] - timedelta(days=k["notice_days"])
             if today <= notice <= today + timedelta(days=60):
@@ -737,6 +774,7 @@ class Engine(Buying):
             self.alert("Payment term above maximum", "MEDIUM", None, f"{s['name']}: {s['payment_terms_days']} days")
         self.apply_index()
         self.compare_with_engine()
+        self.delete_expired_texts()
         self.log(actor, role, "Automatic controls run", proc=SUP, node="run_controls", open_findings=self.db.val("SELECT COUNT(*) FROM control_alert WHERE status = 'OPEN'"))
 
     def step_verify_chain(self, v):

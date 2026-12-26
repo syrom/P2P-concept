@@ -6,6 +6,8 @@ Persons' actions end with self.flow.start, complete or signal, which moves the p
 """
 import hashlib
 import json
+import re
+import secrets
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 
@@ -23,6 +25,14 @@ GENESIS = "0" * 64
 
 def jdump(x):
     return json.dumps(x, ensure_ascii=False, default=lambda v: float(v) if isinstance(v, Decimal) else str(v))
+
+
+TYPED = ("comment", "note", "reason", "conclusion")  # details that people write themselves
+PSEUDONYM = re.compile(r"\bHR-[2-9A-Z]{6}\b")
+
+
+def text_hash(salt, text):
+    return hashlib.sha256((salt + text).encode()).hexdigest()
 
 
 def event_hash(seq, at, *fields):
@@ -78,11 +88,25 @@ class Buying(Contracts, Substitutes):
         return money(amount * rate)
 
     def log(self, actor, role, action, txn=None, doc=None, proc=None, node=None, **detail):
-        at = self.tick()
+        """Adds one entry to the chain. People appear only under their pseudonym from HRTB, typed texts only as a fingerprint."""
+        at, texts = self.tick(), {k: detail[k] for k in TYPED if detail.get(k)}
+        actor = self.pseudonym(actor)
+        salts = {k: secrets.token_hex(16) for k in texts}
+        detail |= {k: dict(sha256=text_hash(salts[k], t)) for k, t in texts.items()}
         last = self.db.one("SELECT seq, hash FROM event_log ORDER BY seq DESC LIMIT 1") or dict(seq=0, hash=GENESIS)
         fields = (actor, role, action, txn, doc, proc, node, jdump(detail), last["hash"])
         self.db.ins("event_log", seq=last["seq"] + 1, occurred_at=at, actor_id=actor, actor_role=role, action=action, txn_id=txn, doc_id=doc,
                     process_id=proc, node_id=node, detail=fields[7], prev_hash=last["hash"], hash=event_hash(last["seq"] + 1, at, *fields))
+        for k, t in texts.items():
+            self.db.ins("event_text", seq=last["seq"] + 1, field=k, salt=salts[k], text=t)
+
+    def pseudonym(self, pid):
+        """The ID under which the log knows a person. SYSTEM and suppliers keep theirs."""
+        return self.db.val("SELECT log_id FROM person WHERE person_id = ?", pid) or pid
+
+    def named(self, text):
+        """For the screen only: puts the names back in place of the pseudonyms."""
+        return PSEUDONYM.sub(lambda m: self.db.val("SELECT name FROM person WHERE log_id = ?", m[0]) or m[0], text)
 
     def sys(self, action, txn, doc, proc, node, **detail):
         self.log("SYSTEM", "SYSTEM", action, txn, doc, proc, node, **detail)
@@ -96,7 +120,7 @@ class Buying(Contracts, Substitutes):
 
     def need_role(self, actor, role, ent):
         if not self.db.one("SELECT 1 FROM role_assignment WHERE person_id = ? AND role = ? AND ent_code = ?", actor, role, ent):
-            raise Denied(f"{self.person(actor)['name']} does not hold the role {role.lower()} for {ent}")
+            raise Denied(f"{self.pseudonym(actor)} does not hold the role {role.lower()} for {ent}")
 
     def outbox(self, txn, target, typ, ref, payload):
         self.db.ins("outbound_message", message_id=self.db.next_id("MSG"), txn_id=txn, target=target, message_type=typ, ref_id=ref,
@@ -331,7 +355,7 @@ class Buying(Contracts, Substitutes):
             self.db.ins("approval_step", step_id=self.db.next_id("AS"), pr_id=pid, round=rnd, seq=i, approver_id=who, acting_id=act, basis=basis, level=level,
                         status="PENDING" if i == 1 else "WAITING", decided_at=None, comment=None)
         self.db.upd("requisition", dict(pr_id=pid), status="PENDING_APPROVAL")
-        names = [f"{self.person(a)['name']} ({b.replace('_', ' ').lower()}{f', level {n}' if n else ''})" for _, a, b, n in steps]
+        names = [f"{self.pseudonym(a)} ({b.replace('_', ' ').lower()}{f', level {n}' if n else ''})" for _, a, b, n in steps]
         self.sys("Approval route built", pr["txn_id"], pid, proc, node, route=names, round=rnd)
         return dict(approvers=[dict(id=s[1]) for s in steps])
 
@@ -346,13 +370,13 @@ class Buying(Contracts, Substitutes):
         if actor == pr["requester_id"]:
             raise Denied("Requesters cannot approve their own requisition")
         if actor != step["acting_id"]:
-            raise Denied(f"This approval belongs to {self.person(step['acting_id'])['name']}")
+            raise Denied(f"This approval belongs to {self.pseudonym(step['acting_id'])}")
         if not approve and not (comment or "").strip():
             raise Invalid("Give a reason for the rejection")
         self.db.upd("approval_step", dict(step_id=step["step_id"]), status="APPROVED" if approve else "REJECTED", decided_at=self.now, comment=comment or None)
         info = dict(comment=comment or None, basis=step["basis"])
         if step["acting_id"] != step["approver_id"]:
-            info["substitute_for"] = self.person(step["approver_id"])["name"]
+            info["substitute_for"] = self.pseudonym(step["approver_id"])
         self.log(actor, "APPROVER", "Approved" if approve else "Rejected", txn, pid, proc, node, **info)
         nxt = approve and self.db.one("SELECT step_id FROM approval_step WHERE pr_id = ? AND status = 'WAITING' ORDER BY seq LIMIT 1", pid)
         if nxt:
@@ -502,7 +526,7 @@ class Buying(Contracts, Substitutes):
             raise Denied(reason)
         if actor not in self.receivers(pr):
             raise Denied("Only the requester or the named substitute confirms the receipt")
-        absent = dict(substitute_for=me) if actor != me else {}
+        absent = dict(substitute_for=self.pseudonym(me)) if actor != me else {}
         rec = {}
         for l in self.db.q("SELECT * FROM po_line WHERE po_id = ? ORDER BY line_no", po["po_id"]):
             left = l["qty"] - l["qty_received"]

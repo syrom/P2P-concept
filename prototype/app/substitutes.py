@@ -82,7 +82,7 @@ class Substitutes:
         for r, (who, act, *_) in self.seating(pr):
             if (who, act) != (r["approver_id"], r["acting_id"]):
                 self.db.upd("approval_step", dict(step_id=r["step_id"]), approver_id=who, acting_id=act)
-                moved.append(f"{r['acting_id']} to {act}")
+                moved.append(f"{self.pseudonym(r['acting_id'])} to {self.pseudonym(act)}")
         if moved:
             self.sys("Open approvals handed over", pr["txn_id"], pr["pr_id"], process, node, moved=moved)
             rows = self.db.q("SELECT acting_id, status FROM approval_step WHERE pr_id = ? AND round = (SELECT MAX(round) FROM approval_step WHERE pr_id = ?) ORDER BY seq", pr["pr_id"], pr["pr_id"])
@@ -137,7 +137,7 @@ class Substitutes:
         self.check_substitute(d)
         did = self.db.next_id("SB")
         self.db.ins("delegation", delegation_id=did, **d, named_by=actor, status="PROPOSED", created_at=self.now, changed_at=self.now)
-        self.log(actor, "REQUESTER", "Substitute named", None, did, SUB, "name_substitute", task=d["task"], person_away=me, substitute=d["delegate_id"], first_day=start, last_day=end)
+        self.log(actor, "REQUESTER", "Substitute named", None, did, SUB, "name_substitute", task=d["task"], person_away=self.pseudonym(me), substitute=self.pseudonym(d["delegate_id"]), first_day=start, last_day=end)
         self.flow.start(SUB, delegationId=did, delegateId=d["delegate_id"])
         self.flow.complete(SUB, "name_substitute", delegationId=did)
         return did
