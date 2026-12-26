@@ -1,0 +1,97 @@
+# Compliance
+
+As of 26 December 2026. This is a working basis for legal, tax and internal audit, not legal advice. Every rule must be confirmed before it goes live.
+
+## The whole in one picture
+
+| Goal | How the system reaches it |
+| --- | --- |
+| Traceable | One number per purchase connects request, approval, order, receipt, invoice, posting and voucher |
+| Unchangeable | Originals under object lock, log entries linked by fingerprints, closed documents frozen |
+| Provable | A qualified timestamp per day proves that the log existed in this form |
+| Separated duties | The system blocks forbidden combinations and logs the attempt |
+| Reproducible | Tax rules, limits and process versions carry dates |
+
+## France
+
+| Rule | What it means here | Status |
+| --- | --- | --- |
+| E-invoicing since 1 September 2026: all receive, large and mid-size companies issue, through an approved platform ([service-public.gouv.fr](https://entreprendre.service-public.gouv.fr/actualites/A18953)) | A contract with an approved platform is needed. There were 159 on 14 December 2026 ([Facture Sereine](https://facturesereine.fr/observatoire-plateformes-agreees/)) | Interface designed, provider open |
+| A company that cannot receive risks EUR 500 after notice, then EUR 1,000 every three months ([service-public.gouv.fr](https://entreprendre.service-public.gouv.fr/actualites/A18802)) | Check now for every French ENT | Open |
+| The buyer refuses an invoice with the status "Refusée" ([Chorus Pro](https://portail.chorus-pro.gouv.fr/aife_documentation?id=kb_article_view&sysparm_article=KB0012866)) | A refusal creates this message with the reason | In the prototype |
+| Payment at most 60 days after the invoice date, or 45 days end of month if agreed ([Code de commerce, version of 1 January 2027](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000054567689/2027-01-01)) | Terms above 60 days create a finding | In the prototype |
+| Late payment: fine up to EUR 2 million ([Code de commerce](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000043750778)) | The due date is calculated on receipt. Work lists sort by due date | Partly |
+| A reliable audit trail links invoice and delivery ([BOFiP](https://bofip.impots.gouv.fr/bofip/8865-PGP.html/identifiant=BOI-TVA-DECLA-30-20-30-20-20131018)) | The transaction number and the match provide it. It must be described in writing | Basis in these documents |
+| Six years of tax retention ([Livre des procédures fiscales](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000041471233/)), ten years for accounting records ([BOFiP](https://bofip.impots.gouv.fr/export/pdf/4868)) | Ten years for invoices, orders and the log | Target |
+| Sapin II, article 17: measures against corruption, including accounting controls ([Légifrance](https://www.legifrance.gouv.fr/loda/article_lc/LEGIARTI000051752923)) | Segregation of duties, sourcing with reasons, splitting check, findings | In the prototype. The third-party check is outside this system |
+| VAT rules move into a new code by ordinance 2025-1247 ([Légifrance](https://www.legifrance.gouv.fr/loda/id/JORFARTI000053092098)) | References are data and can be updated | Entry into force to be confirmed by tax |
+
+## European Union
+
+| Rule | What it means here | Status |
+| --- | --- | --- |
+| Mandatory invoice content, article 226 of the VAT Directive ([EUR-Lex](https://eur-lex.europa.eu/eli/dir/2006/112/oj/eng)) | Completeness check on receipt | Partly |
+| Digital reporting for trade within the EU from 1 July 2030 ([European Commission](https://taxation-customs.ec.europa.eu/taxation/vat/vat-digital-age-vida_en)) | Structured data per line are already stored | Prepared |
+| Germany: receiving since 2025. Suppliers with more than EUR 800,000 turnover must issue e-invoices from **1 January 2027**, all others from 2028 ([Finanzamt Mittelfranken-Ost](https://www.finanzamt-mittelfranken-ost.de/steuerinfos/weitere-themen/e-rechnung)) | German ENTs will receive far more structured invoices within days | Check the current receiving route now |
+| Belgium: e-invoicing between companies since 1 January 2026 ([FPS Finance](https://finance.belgium.be/en/enterprises/vat/e-invoicing/mandatory-use-structured-electronic-invoices-2026)) | Peppol access point, if there is a Belgian ENT | Open |
+| Germany: ten years for books, eight years for vouchers, readable and machine-analysable ([§ 147 AO](https://www.gesetze-im-internet.de/ao_1977/__147.html)) | Export for tax auditors | Target |
+| GDPR ([EUR-Lex](https://eur-lex.europa.eu/legal-content/EN-DE-FR/TXT/?uri=CELEX:32016R0679)) | See data protection below | Target |
+| AI Act: transparency since 2 August 2026, high-risk rules from 2 December 2027 ([Bundesnetzagentur](https://www.bundesnetzagentur.de/EN/Areas/Digitalisation/AI/01_Objectives/start.html)) | AI drafts are labelled. The planned uses do not rate employees. Legal confirms the classification | Labelled in the prototype |
+| IFRS 16 for leases ([IFRS](https://www.ifrs.org/issued-standards/list-of-standards/ifrs-16-leases/)) | Lease contracts carry a marker and go to group accounting | In the prototype. The calculation is outside |
+
+The other EU countries with an ENT need the same short check. The brief does not name them.
+
+## Canada
+
+| Rule | What it means here | Status |
+| --- | --- | --- |
+| For input tax credits the required invoice details increase at CAD 100 and CAD 500 ([CRA](https://www.canada.ca/en/revenue-agency/services/forms-publications/publications/news118/news118-excise-gst-hst-news-no-118.html)) | Check on receipt, including the supplier's tax number | Target |
+| Records for six years, kept in Canada unless the CRA permits otherwise ([CRA](https://www.canada.ca/en/revenue-agency/services/tax/technical-information/excise-taxes-other-levies/memoranda/x6-1-books-records.html)) | **Decision needed:** ask for permission or keep a copy in Canada | Open |
+| GST 5 % and QST 9.975 % in Québec ([Revenu Québec](https://www.revenuquebec.ca/en/businesses/consumption-taxes/gsthst-and-qst/basic-rules-for-applying-the-gsthst-and-qst/)). Other provinces differ ([CRA](https://www.canada.ca/en/revenue-agency/services/tax/businesses/topics/gst-hst-businesses/charge-collect-which-rate/calculator.html)) | One tax row per component and line | Québec in the prototype. Others are added as data |
+| Québec: software in French, including in-house software ([OQLF](https://www.oqlf.gouv.qc.ca/francisation/entreprises/outils-logiciels.html)) | The user interface needs French before go-live in Québec | The prototype is in English only |
+
+## United States
+
+| Rule | What it means here | Status |
+| --- | --- | --- |
+| Sales tax by state and place, for example up to 8.25 % in Texas ([Texas Comptroller](https://comptroller.texas.gov/taxes/sales//)) | No input tax. The tax is part of the cost | Texas in the prototype. A rate service is needed for more places |
+| Use tax when the supplier charges none ([Texas Comptroller](https://comptroller.texas.gov/taxes/sales/use-tax.php)) | The system calculates it and posts a liability | In the prototype |
+| Form 1099-NEC from USD 2,000 for 2026 ([IRS](https://www.irs.gov/businesses/small-businesses-self-employed/am-i-required-to-file-a-form-1099-or-other-information-return)) | The marker sits in the PSFT supplier master. PSFT reports | In PSFT |
+| Electronic records need an audit trail from the record to the books, and system documentation ([IRS, Rev. Proc. 98-25](https://www.irs.gov/pub/irs-tege/epche403.pdf)) | Transaction number, data model and process documents | Basis in these documents |
+| Records at least until the limitation period ends, often three years ([IRS](https://www.irs.gov/businesses/small-businesses-self-employed/how-long-should-i-keep-records)) | The group rule of ten years covers this | Target |
+
+COMP is listed in France. If it also had securities registered in the USA, further control duties would apply. Please confirm that this is not the case.
+
+## Tax determination with examples
+
+The rule table asks four questions: who buys, from where, what, and goods or service. The result is one or more tax rows per line.
+
+| Case | Line | Rule | Result | Test |
+| --- | --- | --- | --- | --- |
+| Two rates on one invoice | Books and office supplies | 5.5 % and 20 % ([Code général des impôts](https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006069577/LEGISCTA000006147022/)) | Two codes, tax of EUR 262.00 | S04 |
+| Service from another EU country | Consulting, EUR 18,000 | Reverse charge at 20 % | EUR 3,600 due and deductible. Payable stays EUR 18,000 | S02 |
+| Goods from the USA into France | Vibration sensors, USD 6,200 | Import VAT, declared by the buyer ([French customs](https://www.douane.gouv.fr/fiche/tva-limportation-les-essentiels)) | USD 1,240 due and deductible | S23 |
+| Campaign in Québec | Service | GST 5 % and QST 9.975 % | CAD 2,770.38 in two components | S12 |
+| Card purchase in Texas | Supplier charges no tax | Use tax 8.25 % | USD 59.40 as cost and liability | S08 |
+| Annual insurance in France | Insurance | VAT exempt ([BOFiP](https://bofip.impots.gouv.fr/bofip/14279-PGP.html/identifiant=BOI-TVA-CHAMP-30-10-70-20240724)) | No VAT. Twelve monthly expenses | S06 |
+| No rule found | Service from a country without a rule | An accountant chooses the code | Logged with a reason | S24 |
+
+Further rates in the demo data: Germany 19 % and 7 % ([Finanzamt Nürnberg](https://www.finanzamt-nuernberg.de/fileadmin/RESSOURCEN/INFORMATIONEN/Steuerinfos/Steuerarten/Umsatzsteuer/Wissenswertes_zur_Umsatzsteuer_Jan_2026.pdf)) with reverse charge under [§ 13b UStG](https://www.gesetze-im-internet.de/ustg_1980/__13b.html), Spain 21 % ([Agencia Tributaria](https://sede.agenciatributaria.gob.es/Sede/iva/calculo-iva-repercutido-clientes/tipos-impositivos-iva.html)) and Singapore 9 % ([IRAS](https://www.iras.gov.sg/taxes/goods-services-tax-(gst)/charging-gst-(output-tax)/when-to-charge-goods-and-services-tax-(gst)/prevailing-rate-of-9)).
+
+## Retention
+
+| Data | Proposed period | Afterwards |
+| --- | --- | --- |
+| Invoices, orders, contracts, postings, event log | 10 years after the end of the year. Contracts: 10 years after they end | Delete with a record of the deletion |
+| Rejected requisitions, losing offers | 3 years, to be confirmed | Delete |
+| AI inputs | 1 year, to be confirmed | Delete text, keep the decision |
+| Asset invoices in the USA | Until the limitation period after disposal | Delete |
+
+**Deletion and an unchangeable log.** The log holds only personnel numbers and keys. Names sit in a separate table. After the retention period, that link is deleted. The chain remains valid, but the person can no longer be read from it. Data protection must confirm this approach. In the prototype, log details still contain some names and reasons in clear text.
+
+## Data protection
+
+- Purpose: purchasing and evidence only, no performance rating of employees.
+- A data protection impact assessment before the pilot, because all 15,000 employees are recorded.
+- Works councils early. In Germany they have a say in technical systems suited to monitoring employees ([§ 87 BetrVG](https://www.gesetze-im-internet.de/betrvg/__87.html)).
+- If AI runs in the cloud: EU region, no training with COMP data, contract on data processing. Own GPUs avoid the transfer.

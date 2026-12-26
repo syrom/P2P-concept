@@ -1,0 +1,84 @@
+# P2P system for COMP: concept
+
+Version 1.0, 26 December 2026. Start here. The other documents give the details.
+
+## The whole in one picture
+
+![Technical setup](diagrams/architecture.svg)
+
+One system covers everything from the need to the approved voucher. It keeps its own rules, approvals and evidence. PSFT stays the ledger and pays; KYRIBA plans the cash.
+
+Every purchase is one numbered transaction. Requisition, approvals, order, receipt, invoice, tax, posting and hand-over share that number, so audit can follow a purchase in either direction.
+
+## Decisions
+
+| Question | Decision | Why | Decided by |
+| --- | --- | --- | --- |
+| Framework | Python service, PostgreSQL, Flowable for processes and rules | Processes stay readable for auditors, no licence cost, all data in one database | COMP, 26 Dec 2026 |
+| Added scope | Budget and commitment check, sourcing events (RFQ) | Missing in the brief | COMP, 26 Dec 2026 |
+| Added scope | Receipts, tolerances, approval limits, substitutes, currencies, accruals for goods received | Without them the invoice check does not work | Concept, please confirm |
+| Not included | Supplier onboarding, intercompany purchases | Offered, not chosen. PSFT stays master for suppliers | COMP, 26 Dec 2026 |
+| Blockchain | A hash-chained log in PostgreSQL plus a daily qualified timestamp, no shared chain | Same proof of integrity without partners, tokens or a second system | Concept, please confirm |
+| AI | Drafts and suggestions. Rules and people decide | Every result can be explained and repeated | Concept, please confirm |
+| Payment | Only voucher and forecast leave the system | Boundary set in the brief | COMP |
+
+## What the system covers
+
+| Area | Covered |
+| --- | --- |
+| Buying | Free-text request, catalogue, sourcing event, order, long-term contract |
+| Contracts | Framework with ceiling and catalogue, rent, insurance, leasing, notice dates |
+| Goods and services | Direct expense, assets with class and useful life, services |
+| Payment types | Standard invoice, recurring invoice, direct debit, card, one-off advance, prepaid annual service, credit note |
+| Tax | EU VAT, reverse charge, import VAT, GST and QST, US sales and use tax, other VAT; one or more treatments per invoice line. HST and further countries are added as rule data |
+| Coding | DPTMT_CODE always, PROJ_CODE optional or mandatory per ENT, GROUP_ACCTS with one or more LOCAL_ACCTS |
+| Approval | DPTMT_CODE along the HRTB hierarchy, PROJ_CODE with approvers chosen per requisition, also from other ENTs |
+| Supervision | Automatic controls, findings, tamper check, full history per purchase |
+
+## Documents
+
+| No. | Document | For |
+| --- | --- | --- |
+| 02 | [Framework evaluation](02-framework-evaluation.md) | Decision makers, architects |
+| 03 | [Data model](03-data-model.md) | Developers, data and audit |
+| 04 | [Processes and roles](04-processes-and-roles.md) | All roles, audit |
+| 05 | [Technical specification](05-technical-specification.md) | Developers, operations |
+| 06 | [Integrations](06-integrations.md) | PSFT, KYRIBA and HRTB teams |
+| 07 | [Compliance](07-compliance.md) | Legal, tax, internal audit |
+| 08 | [AI and event log](08-ai-and-event-log.md) | Audit, data protection, developers |
+| 09 | [Test cases](09-test-cases.md) | Testers |
+| 10 | [Roadmap and open points](10-roadmap.md) | Project management |
+
+## Prototype and target
+
+The prototype shows the functions. It is not the production system.
+
+| Topic | Prototype | Target |
+| --- | --- | --- |
+| Database | DuckDB, one file or memory | PostgreSQL cluster. The same SQL model is already tested there |
+| Processes | Python follows the steps of the BPMN files | Flowable runs the BPMN files. They are already tested on the engine |
+| Sign-in | Choose a person from a list | Single sign-on |
+| Reading rights | Everyone sees everything | Own purchases, own ENT, supervision sees all |
+| PSFT, KYRIBA, suppliers | Simulated, messages can be viewed | Real interfaces |
+| AI intake | Simple rules, labelled as such; a model can be connected | Model behind a gateway, with tests |
+| Event log | Hash chain and tamper check, daily seal without timestamp | Append-only database rights, qualified timestamp |
+
+## Assumptions to confirm
+
+These values are placeholders, not COMP policy.
+
+| Item | Assumed |
+| --- | --- |
+| Sourcing event required from | EUR 50,000 net |
+| Price tolerance | 2 % and EUR 50 per line |
+| Automatic posting of clean invoices up to | EUR 2,000 gross |
+| Asset only from a unit price of | EUR 500 |
+| Catalogue price increase accepted automatically up to | 3 % |
+| Volume for sizing | 60,000 requisitions and 120,000 invoices per year |
+| Approval limits, budgets, accounts, tax IDs in the demo | Invented |
+
+## The three points that need attention first
+
+1. **E-invoicing platform.** Large French companies had to be able to receive and issue e-invoices from 1 September 2026, through an approved platform ([service-public.gouv.fr](https://entreprendre.service-public.gouv.fr/actualites/A18953)). A self-built P2P system does not replace that platform. If COMP has none yet, this comes before everything else.
+2. **PSFT interface.** The hand-over uses the PSFT voucher staging tables ([Oracle](https://docs.oracle.com/cd/F46511_01/fscm92pbr41/eng/fscm/fapy/UnderstandingVoucherBuildProcessing-9f7138.html)). A test load in COMP's own PSFT must confirm fields and business units early.
+3. **Works councils and data protection.** The log records what each employee does. In Germany, technical systems suited to monitoring employees need works council agreement ([§ 87 BetrVG](https://www.gesetze-im-internet.de/betrvg/__87.html)).

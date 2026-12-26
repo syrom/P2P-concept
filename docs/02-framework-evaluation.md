@@ -1,0 +1,78 @@
+# Framework evaluation
+
+## Result
+
+COMP chose **Python, PostgreSQL and Flowable** on 26 December 2026 from three finalists.
+
+## What decides
+
+The requirement is unusual in three ways. Approvers are only known at run time. Auditors must be able to read the process. And PSFT remains the ledger, so a second full ERP brings overlap.
+
+## Long list
+
+| Option | Idea | Outcome |
+| --- | --- | --- |
+| Python + PostgreSQL + Flowable | Own service, open process engine | Finalist |
+| Python + PostgreSQL + Temporal | Own service, processes written as code | Finalist |
+| ERPNext, extended | Open ERP with buying functions | Finalist |
+| Camunda 8 | Process platform | Out: production use needs a paid Enterprise licence ([Camunda](https://docs.camunda.io/docs/reference/licenses/)) |
+| Operaton | Open successor of Camunda 7 | Reserve. Active releases ([Operaton](https://operaton.org/2026/12/18/operaton-2-2-3-and-2-3-0-m1-released/)). Runs BPMN, so it is the exit route from Flowable |
+| Odoo Community | Open ERP | Out: the free edition lacks full accounting ([ERP Pilot](https://www.erp-pilot.com/de/erp/odoo-community-vs-enterprise)) |
+| PeopleSoft eProcurement | Oracle's own module in the existing ERP | The option to beat, see below |
+| Hyperledger Fabric or another shared chain | Shared ledger with partners | Out as a base. See [AI and event log](08-ai-and-event-log.md) |
+| BetterSpend, HexProcure and similar small projects | Ready open-source P2P | Out: too small a community for a system of record |
+
+## The three finalists
+
+### 1. Python + PostgreSQL + Flowable
+
+**How it works.** One Python service holds the business rules. Flowable runs the flows as BPMN diagrams and the rule tables as DMN. PostgreSQL holds all data.
+
+- **For:** the diagram that audit reads is the file that runs. Flowable uses the Apache 2.0 licence ([Oreon IT](https://www.oreonit.com/camunda-vs-temporal-vs-flowable-workflow-engines/)). The approver list is passed in per requisition, which we tested on Flowable 8.0.0.
+- **Against:** the free edition has no user interface, form engine or operations dashboard ([Oreon IT](https://www.oreonit.com/camunda-vs-temporal-vs-flowable-workflow-engines/)). We build work lists and monitoring ourselves. It also adds one Java service to a Python stack.
+
+### 2. Python + PostgreSQL + Temporal
+
+**How it works.** The flow is ordinary Python code. Temporal makes sure it continues after a crash, even if it waits for months.
+
+- **For:** one programming language, excellent recovery and tests, MIT licence ([Temporal](https://github.com/temporalio/temporal)).
+- **Against:** the process is code. Audit cannot read it without help, and diagrams must be kept in step by hand. Changing long-running flows needs careful versioning.
+
+### 3. ERPNext, extended
+
+**How it works.** ERPNext already has requests, supplier quotations, orders, receipts and invoices ([ERPNext manual](https://docs.frappe.io/erpnext/user/manual/en/buying)). COMP would extend it and connect it to PSFT.
+
+- **For:** fastest first version, many standard screens.
+- **Against:** it brings its own ledger, suppliers and accounts next to PSFT. Changes to core behaviour make upgrades harder. The licence is GPL-3.0 ([ERPNext](https://github.com/frappe/erpnext)). One implementer says that more than about 500 users need deliberate infrastructure design ([Mith](https://mith.tech/blog/erpnext-for-large-enterprises-india)); COMP has 15,000.
+
+## Comparison
+
+Scores from 1 (weak) to 5 (strong). The weights and scores are our judgement, not measurements.
+
+| Criterion | Weight | Flowable | Temporal | ERPNext |
+| --- | --- | --- | --- | --- |
+| Audit can read and verify the process | 25 % | 5 | 2 | 3 |
+| Flexible approval at run time | 15 % | 5 | 5 | 3 |
+| Fits next to PSFT without a second ledger | 15 % | 5 | 5 | 2 |
+| Tax, accounts and coding per ENT | 10 % | 4 | 4 | 3 |
+| Time to a first productive version | 10 % | 3 | 3 | 5 |
+| Operation with in-house skills | 10 % | 3 | 4 | 3 |
+| Licence and independence | 10 % | 4 | 5 | 3 |
+| Room for AI and new functions | 5 % | 5 | 5 | 3 |
+| **Weighted result** | 100 % | **4.40** | **3.85** | **3.05** |
+
+The result depends mainly on the first criterion. Temporal draws level if readability for audit weighs only about 8 % instead of 25 %.
+
+## Compared with PeopleSoft eProcurement
+
+COMP already runs PSFT, and Oracle has committed to PeopleSoft support through at least 2037 ([Oracle](https://www.oracle.com/europe/support/premier/software/peoplesoft/)). Its eProcurement module covers requisitions, approvals and catalogues ([Oracle](https://docs.oracle.com/en/applications/peoplesoft/financials-and-supply-chain-management/9.2.057/peoplesoft-eprocurement/peoplesoft-eprocurement.pdf)).
+
+The own system is justified if COMP values run-time project approval across ENTs, independent evidence and AI support. Check the module's licence status and price before the pilot decision. This is the cheapest way to avoid an unnecessary build.
+
+## Risks of the choice
+
+| Risk | Answer |
+| --- | --- |
+| Flowable's free edition slows down or changes | Processes are standard BPMN and DMN. Operaton is the exit route. Business rules sit in Python, not in the engine |
+| Own code needs an own team | Small core, automated tests, documentation generated from code. At least two people must know each part |
+| Two languages in operation | Flowable runs as a standard container. COMP writes no Java for production, only process files |

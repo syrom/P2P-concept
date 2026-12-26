@@ -1,0 +1,111 @@
+# Integrations
+
+## The whole in one picture
+
+| Partner | Direction | Content | When | Way |
+| --- | --- | --- | --- | --- |
+| HRTB | In | People, DPTMT_CODE, manager, ENT, absence | Every night and on change | API or file |
+| PSFT | In | Suppliers with bank account and terms, accounts, projects, budgets, rates | Every night, suppliers hourly | Read-only view or API |
+| PSFT | Out | Voucher, accounting lines, payment data, assets, prepaid schedule | After posting | Staging tables |
+| PSFT | In | Voucher number, errors, payment status | Hourly | Read-only view |
+| KYRIBA | Out | Expected payment: ENT, date, amount, currency, method | After posting | File or API |
+| Approved e-invoicing platform | Both | Invoices in, status out | Continuous | Platform API |
+| Suppliers | Both | Orders, catalogue prices, offers | On event | API, PunchOut, Peppol, email with PDF |
+| Card provider | In | Card transactions | Daily | File |
+| Rates | In | Daily currency rates | Daily | From PSFT, so both systems use the same rate |
+
+General rule: every message has a unique key. If a message is sent twice, the receiver recognises it.
+
+## Who owns which data
+
+| Data | Master | In this system |
+| --- | --- | --- |
+| Supplier, bank account, payment term | PSFT | Read-only copy. A different bank account on an invoice stops it |
+| GROUP_ACCTS, LOCAL_ACCTS and their mapping | PSFT | Read-only copy |
+| Person, manager, department | HRTB | Read-only copy |
+| Budget | PSFT or the planning system, to be decided | Copy plus own commitments |
+| Requisition, contract, order, receipt, invoice check | P2P system | Master |
+| Voucher, payment, asset, depreciation, ledger | PSFT | Only the reference |
+| Cash position | KYRIBA | None |
+
+## PSFT: voucher
+
+PeopleSoft's Voucher Build reads vouchers from staging tables and turns them into real vouchers ([Oracle](https://docs.oracle.com/cd/F46511_01/fscm92pbr41/eng/fscm/fapy/UnderstandingVoucherBuildProcessing-9f7138.html)). The P2P system fills these tables. It never writes to the final voucher tables.
+
+| Staging table | Filled from | Main fields |
+| --- | --- | --- |
+| `VCHR_HDR_STG` | `invoice` | `BUSINESS_UNIT`, `VCHR_BLD_KEY` = invoice key, `INVOICE_ID`, `INVOICE_DT`, `VENDOR_ID`, `GROSS_AMT`, `TXN_CURRENCY_CD` |
+| `VCHR_LINE_STG` | `invoice_line` | `VOUCHER_LINE_NUM`, `DESCR`, `MERCHANDISE_AMT` |
+| `VCHR_DIST_STG` | `posting_line` | `ACCOUNT` = LOCAL_ACCT, `ALTACCT` = GROUP_ACCT, `DEPTID`, `PROJECT_ID`, amount |
+| `VCHR_PYMNT_STG` | `invoice`, `contract` | Due date, payment method, amount, hold |
+
+The field list is a proposal. It must be checked against COMP's PSFT version and configuration. Two points need a decision by the PSFT team:
+
+- **Which account is which.** The proposal uses the local account as `ACCOUNT` and the group account as `ALTACCT`. If COMP has set this up the other way round, only the mapping changes.
+- **Who calculates tax.** The P2P system sends finished tax amounts per line. PSFT must accept them and not calculate again.
+
+### Payment types
+
+| Type | Voucher in PSFT | Paid by |
+| --- | --- | --- |
+| Standard, recurring | Normal voucher with due date | PSFT pay cycle |
+| Direct debit | Voucher with method direct debit and mandate | Supplier collects. PSFT records it |
+| Card | Posting against the card clearing account | Monthly card statement |
+| Advance | Prepayment voucher against account 409100 | PSFT pay cycle |
+| Final invoice after advance | Voucher for the rest. The advance is deducted | PSFT pay cycle |
+| Annual service paid in advance | Voucher to prepaid expense 486000, with a monthly release schedule | PSFT pay cycle. PSFT releases the expense month by month |
+| Credit note | Negative voucher with reference | Netted by PSFT |
+
+### Assets
+
+An item to be capitalised leaves as an asset record with class, cost and useful life. PSFT loads it with the Transaction Loader ([Oracle](https://docs.oracle.com/en/applications/peoplesoft/financials-and-supply-chain-management/9.2.057/asset-lifecycle-management-fundamentals/running-transaction-loader.html)). Its tables are `INTFC_FIN` and `INTFC_PHY_A` ([State of Minnesota training guide](https://mn.gov/mmb-stat/documents/swift/training/trainingguides/swift-am-inter9-load-assets-into-am.pdf)). PSFT calculates depreciation.
+
+### Orders and budgets
+
+- **Orders stay in the P2P system.** An Oracle support answer quoted in the user forum calls the usual load of external orders unsupported ([Oracle community](https://community.oracle.com/mosc/discussion/4501371/peoplesoft-purchasing-loading-purchase-orders-from-third-party)). The voucher carries the order number as information.
+- **One system checks the budget.** PSFT offers Commitment Control for the same purpose ([Oracle](https://docs.oracle.com/en/applications/peoplesoft/financials-and-supply-chain-management/9.2.056/peoplesoft-commitment-control/commitment-accounting.html)). If COMP already uses it, both must not reserve the same amount. This is an open point.
+
+### Errors
+
+```mermaid
+stateDiagram-v2
+  [*] --> QUEUED: written with the posting
+  QUEUED --> SENT: loaded into staging
+  SENT --> CONFIRMED: voucher number returned
+  SENT --> FAILED: PSFT reports an error
+  FAILED --> QUEUED: corrected and sent again
+```
+
+Every day a comparison lists all posted invoices without a voucher number and all vouchers from this source without an invoice.
+
+## KYRIBA
+
+One message per invoice after posting: ENT, due date, amount, currency, method and mandate. It improves the cash forecast. It is never an order to pay. If PSFT already sends open vouchers to KYRIBA, only orders and contract instalments should come from here. Otherwise the same payment appears twice.
+
+## HRTB
+
+- The nightly import brings people, managers and departments. The route is calculated when the requisition is submitted and is then fixed for that requisition.
+- If an approver leaves or moves, open steps go to the new manager and the change is logged.
+- The import stops and raises a finding if a manager chain has a loop or ends early, or if more than 5 % of people changed. The 5 % is a proposal.
+- Approval limits are not HR data. They are maintained in this system with two-person release.
+
+## Suppliers and catalogues
+
+| Way | For | How prices are controlled |
+| --- | --- | --- |
+| API | Large vendors with an interface | The system fetches prices. Small increases pass, larger ones need a purchaser |
+| Manual | Small vendors | A purchaser edits or imports a list |
+| PunchOut | Vendors with a large shop | The basket comes back as a requisition. PunchOut is described in cXML ([SAP](https://help.sap.com/docs/business-network-for-supply-chain/cxml-solutions/developing-punchout-site)). Not in the prototype |
+
+## E-invoicing
+
+The internal format follows the European standard EN 16931. All channels lead into the same check.
+
+| Source | Format | Prototype |
+| --- | --- | --- |
+| French approved platform | UBL, CII or Factur-X | UBL only |
+| German suppliers | XRechnung, ZUGFeRD | UBL only |
+| Peppol | UBL | UBL only |
+| Canada, USA, others | PDF or supplier portal | Target: AI reads the PDF, a person confirms |
+
+Oracle offers its own French e-invoicing functions in PeopleSoft ([Oracle blog](https://blogs.oracle.com/peoplesoft/managing-france-e-invoicing-in-peoplesoft)). Decide on one entry point. The recommendation is that the platform delivers to the P2P system, because the check against order and receipt happens here. PSFT then only receives checked vouchers.
