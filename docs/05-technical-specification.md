@@ -116,7 +116,7 @@ Target rules: version in the path, token from Keycloak, an idempotency key on ev
 - The program texts are English. `prototype/static/fr.json` holds the French text for each, with `{}` for values. All texts pass through one function (`i18n.js`), also the messages of the server.
 - A test collects every text in the code, the process files and the test cases. It fails if a French text is missing, so a new screen cannot go live half translated.
 - Numbers and dates follow the language. Process diagrams are drawn in both languages.
-- The language is a personal choice in the browser. In production, HRTB delivers the first setting. For Québec it is French.
+- The prototype keeps the chosen language in the page address. In production, it is a personal setting, and HRTB delivers the first value. For Québec it is French.
 - Not translated: names, article and category names, job titles, local accounts, comments, and the log itself. The log keeps one language as evidence, its screen shows the fixed terms in French. French names for articles, categories and accounts must come from the master data.
 - A further language needs one more file of the same kind.
 

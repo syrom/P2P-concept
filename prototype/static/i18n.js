@@ -1,12 +1,12 @@
 /** Language of the interface. The sources are English; fr.json holds the French text for each English one, with {} for values.
     Everything on the screen passes through tr(), also messages of the server. Texts without an entry, for example names and titles, stay as they are. */
-const stored = () => { try { return localStorage.getItem("lang"); } catch { return null; } };
-const asked = new URLSearchParams(location.search).get("lang");
-export const lang = (asked || stored()) === "fr" ? "fr" : "en";
+// The choice is part of the address, so a bookmark or a sent link keeps it.
+export const lang = new URLSearchParams(location.search).get("lang") === "fr" ? "fr" : "en";
 export const LOCALE = lang === "fr" ? "fr-FR" : "en-GB";
 export function setLang(l) {
-  try { localStorage.setItem("lang", l); } catch { /* the address keeps it */ }
-  const u = new URL(location.href); u.searchParams.set("lang", l); location.replace(u); if (u.href === location.href) location.reload();
+  const u = new URL(location.href);
+  u.searchParams.set("lang", l);
+  location.replace(u);
 }
 const nbsp = (s) => s.replace(/ ([?!:;%»])/g, "\u00a0$1").replace(/« /g, "«\u00a0");
 const exact = lang === "fr" ? await fetch("./fr.json").then((r) => r.json()).catch(() => ({})) : {};
