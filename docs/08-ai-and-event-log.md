@@ -77,7 +77,7 @@ flowchart LR
 | A user changes an entry | The database refuses |
 | An administrator changes one entry | The fingerprint no longer fits. The check names the entry |
 | An administrator recalculates the whole chain | The chain fits again, but not the seal. The check names the first seal that no longer fits |
-| An administrator recalculates the chain and all seals | Only the outside timestamp shows it. It is not built yet ([issue 9](https://github.com/syrom/P2P-concept/issues/9)) |
+| An administrator recalculates the chain and all seals | Only the outside timestamp shows it. It is not built yet ([issue 9](https://github.com/syrom/P2P-concept/issues/9)). The table `ledger_timestamp` for it exists: the token arrives after the seal, and seals never change |
 | Someone deletes the last entries | Not provable before the next hourly seal. Answer: copy the log live to audit storage |
 | Two users write at the same time | A database lock keeps the order, a known weak point of simple hash chains ([Faiz Ahmed](https://faizahmed.in/append-only-audit-log-postgres-hash-chain/)) |
 | Somebody changes or removes a comment stored beside the log | Its fingerprint is in the log. The check names the entry |

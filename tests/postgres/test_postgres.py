@@ -145,7 +145,7 @@ KEYS = dict(txn="txn_id", requisition="pr_id", requisition_line="pr_id", approva
             receipt="receipt_id", receipt_line="receipt_id", contract="contract_id", contract_schedule="contract_id", invoice="invoice_id", invoice_line="invoice_id",
             invoice_tax="invoice_id", invoice_exception="exception_id", posting_line="invoice_id", asset_candidate="asset_id", deferral="invoice_id", psft_voucher="invoice_id",
             advance_settlement="final_invoice_id", budget="budget_id", commitment="commitment_id", outbound_message="message_id", event_log="seq", event_text="seq",
-            ledger_anchor="anchor_hour", control_alert="alert_id", ai_suggestion="suggestion_id", invoice_reading="reading_id")
+            ledger_anchor="anchor_hour", ledger_timestamp="anchor_hour", control_alert="alert_id", ai_suggestion="suggestion_id", invoice_reading="reading_id")
 
 
 def expected(src, who):
@@ -174,6 +174,7 @@ def expected(src, who):
     see["rfq_bid"] = {r["rfq_id"] for r in T["rfq"] if pr[r["pr_id"]]["ent_code"] in wide}
     see["outbound_message"] = {r["message_id"] for r in T["outbound_message"] if ent[r["txn_id"]] in wide}
     see["event_log"] = {r["seq"] for r in T["event_log"] if r["actor_id"] == alias or r["txn_id"] in own_txn or ent.get(r["txn_id"]) in wide or boss and not r["txn_id"]}
+    see["ledger_timestamp"] = set()  # empty in the prototype
     see["ledger_anchor"] = {r["anchor_hour"] for r in T["ledger_anchor"] if boss}
     see["control_alert"] = {r["alert_id"] for r in T["control_alert"] if boss}
     see["ai_suggestion"] = {r["suggestion_id"] for r in T["ai_suggestion"] if boss or r["person_id"] == who}
@@ -507,3 +508,24 @@ def test_persons_queue_messages_and_only_the_worker_answers(demo):
         pg.execute("SET LOCAL ROLE p2p_app")
         assert a.changed(change, "CONFIRMED", m["message_id"]) is None
         assert a.changed(change, "QUEUED", m["message_id"]) == 1
+
+
+def test_a_timestamp_arrives_after_its_seal(demo):
+    """The seal never changes. The token of the provider gets a row of its own, once."""
+    pg, _ = demo
+    hour = pg.execute("SELECT min(anchor_hour) FROM ledger_anchor").fetchone()[0]
+    add = "INSERT INTO ledger_timestamp VALUES (%s, 'Provider', 'token', now())"
+    with pg.transaction(force_rollback=True):
+        pg.execute(add, (hour,))
+        for sql in ("UPDATE ledger_timestamp SET token = 'other'", "DELETE FROM ledger_timestamp", "UPDATE ledger_anchor SET root_hash = 'x'"):
+            with pytest.raises(psycopg.errors.InsufficientPrivilege), pg.transaction():
+                pg.execute(sql)
+        with pytest.raises(psycopg.errors.UniqueViolation), pg.transaction():
+            pg.execute(add, (hour,))
+
+
+def test_a_person_belongs_to_a_known_department(demo):
+    pg, _ = demo
+    with pytest.raises(psycopg.errors.ForeignKeyViolation), pg.transaction():
+        pg.execute("UPDATE person SET dptmt_code = 'NOWHERE' WHERE person_id = 'camille'")
+        pg.execute("SET CONSTRAINTS ALL IMMEDIATE")

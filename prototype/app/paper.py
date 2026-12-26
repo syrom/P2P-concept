@@ -201,7 +201,7 @@ class Paper:
         read = [{k: value(k, l[k]["value"]) for k in LINE} for l in proposal["lines"]]
         second = bool(SENSITIVE & set(changed))
         self.db.upd("invoice_reading", dict(reading_id=rid), confirmed=json.dumps(c), status="CONFIRMED", second_person=second, checked_by=actor, checked_at=self.now, txn_id=txn, ent_code=ent)
-        inv = self.intake(self.db.val("SELECT source_file FROM invoice_reading WHERE reading_id = ?", rid), r["channel"], None, d)
+        inv = self.intake(self.db.val("SELECT source_file FROM invoice_reading WHERE reading_id = ?", rid), r["channel"], None, dict(d, profile=METHOD[r["method"]]))
         txn = self.db.val("SELECT txn_id FROM invoice WHERE invoice_id = ?", inv)
         self.db.upd("invoice_reading", dict(reading_id=rid), invoice_id=inv, txn_id=txn)
 
@@ -281,8 +281,8 @@ class Paper:
         """The content of an invoice: from its file, or from the values confirmed by an accountant."""
         if i["source_format"] != "PAGE":
             return einvoice.read(i["source_file"])
-        return self.as_invoice(json.loads(self.db.val("SELECT confirmed FROM invoice_reading WHERE source_sha256 = ? AND status = 'CONFIRMED'", i["source_sha256"])))
+        return self.as_invoice(json.loads(self.db.val("SELECT confirmed FROM invoice_reading WHERE invoice_id = ?", i["invoice_id"])))
 
     def typed_by(self, inv):
         """Who typed an amount, the bank account or the supplier of this invoice by hand. This person does not release it."""
-        return self.db.val("SELECT checked_by FROM invoice_reading r JOIN invoice i USING (source_sha256) WHERE i.invoice_id = ? AND r.status = 'CONFIRMED' AND r.second_person", inv)
+        return self.db.val("SELECT checked_by FROM invoice_reading WHERE invoice_id = ? AND second_person", inv)

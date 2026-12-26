@@ -79,7 +79,7 @@ END $$;
 DO $$
 DECLARE t TEXT;
 BEGIN
-  FOREACH t IN ARRAY ARRAY['event_log','ledger_anchor','commitment','posting_line','receipt','receipt_line',
+  FOREACH t IN ARRAY ARRAY['event_log','ledger_anchor','ledger_timestamp','commitment','posting_line','receipt','receipt_line',
                            'invoice_tax','advance_settlement','deferral'] LOOP
     EXECUTE format('CREATE TRIGGER no_update_delete BEFORE UPDATE OR DELETE ON %I FOR EACH ROW EXECUTE FUNCTION forbid_change()', t);
     EXECUTE format('CREATE TRIGGER no_truncate BEFORE TRUNCATE ON %I FOR EACH STATEMENT EXECUTE FUNCTION forbid_change()', t);
@@ -172,6 +172,9 @@ BEGIN
 END $$;
 CREATE TRIGGER freeze_reading BEFORE UPDATE OR DELETE ON invoice_reading FOR EACH ROW EXECUTE FUNCTION freeze_reading();
 
+-- Persons and departments refer to each other, so this link is checked at commit.
+ALTER TABLE person ADD CONSTRAINT person_dptmt FOREIGN KEY (dptmt_code) REFERENCES dptmt(dptmt_code) DEFERRABLE INITIALLY DEFERRED;
+
 -- 3. Debits must equal credits at commit -------------------------------------
 CREATE FUNCTION check_posting_balance() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE v NUMERIC;
@@ -252,7 +255,7 @@ GRANT INSERT, UPDATE ON txn, requisition, requisition_line, approval_step, rfq, 
                         delegation, catalogue, catalogue_item, catalogue_change TO p2p_app;
 GRANT INSERT ON commitment, receipt, receipt_line, invoice_tax, advance_settlement, posting_line, deferral, process_command, index_value, event_text TO p2p_app;
 GRANT DELETE ON event_text TO p2p_worker;             -- the trigger allows it only after the period
-REVOKE UPDATE ON event_log, ledger_anchor, commitment, posting_line, receipt, receipt_line,
+REVOKE UPDATE ON event_log, ledger_anchor, ledger_timestamp, commitment, posting_line, receipt, receipt_line,
                  invoice_tax, advance_settlement, deferral, index_value, event_text FROM p2p_worker;
 REVOKE INSERT ON event_log FROM p2p_worker;           -- only through append_event()
 REVOKE SELECT ON process_command, process_step FROM p2p_app;
@@ -357,7 +360,7 @@ BEGIN
     ('outbound_message', '{TXN} IN {ALL})', '{TXN} IN {ACT})', NULL),
     ('event_log', 'actor_id = {LOG} OR txn_id IN (SELECT p2p_txns(false)) OR {SUP} AND txn_id IS NULL OR {TXN} IN {ALL})', NULL, NULL),
     ('event_text', 'EXISTS (SELECT 1 FROM event_log x WHERE x.seq = {T}.seq)', 'EXISTS (SELECT 1 FROM event_log x WHERE x.seq = {T}.seq AND x.actor_id = {LOG})', NULL),
-    ('ledger_anchor', '{SUP}', NULL, NULL),
+    ('ledger_anchor', '{SUP}', NULL, NULL), ('ledger_timestamp', '{SUP}', NULL, NULL),
     -- A blocked attempt raises a finding which its author cannot see.
     ('control_alert', '{SUP}', 'status = ''OPEN'' AND {ME} IS NOT NULL', '{SUP}'),
     ('ai_suggestion', 'person_id = {ME} OR {SUP}', 'person_id = {ME}', NULL),

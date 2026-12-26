@@ -132,13 +132,16 @@ def parse():
         elif m := re.match(r"-- @table (\w+) \| (.+)", ln):
             cur = (m[1], m[2], [])
             out[-1][1].append(cur)
+        elif m := re.match(r"CREATE TABLE (\w+)", ln):
+            assert cur and cur[0] == m[1] and not cur[2], f"core.sql: {m[1]} has no @table line of its own"
         elif cur and (m := re.match(r"\s+PRIMARY KEY \((.+?)\)", ln)):
             pk = [c.strip() for c in m[1].split(",")]
             cur[2][:] = [(n, t, "PK, FK" if k == "FK" and n in pk else "PK" if n in pk else k, r, d) for n, t, k, r, d in cur[2]]
         elif cur and (m := re.match(r"\s+(\w+) (VARCHAR|INTEGER|BIGINT|BOOLEAN|DATE|TIMESTAMP|BYTEA|DECIMAL\(\d+,\d+\))(.*?)-- (.+)", ln)):
             ref = re.search(r"REFERENCES (\w+)", m[3])
             key = ", ".join(k for k, on in (("PK", "PRIMARY KEY" in m[3]), ("FK", ref)) if on)
-            cur[2].append((m[1], m[2] + ("" if "NOT NULL" in m[3] or "PRIMARY KEY" in m[3] else ", optional"), key, ref and ref[1], m[4]))
+            allowed = re.search(r"CHECK \(\w+ IN \((.+?)\)\)", m[3])
+            cur[2].append((m[1], m[2] + ("" if "NOT NULL" in m[3] or "PRIMARY KEY" in m[3] else ", optional"), key, ref and ref[1], m[4] + (". Values: " + ", ".join(f"`{v}`" for v in re.findall(r"'(.+?)'", allowed[1])) if allowed else "")))
     return out
 
 
@@ -165,7 +168,7 @@ def data_model():
          "- **Closed documents stay closed.** A posted or refused invoice is frozen with its lines, taxes, exceptions and postings. A decided requisition, a decided approval and a sent order are frozen too, except for the state and the received and invoiced quantities. Corrections are new documents that point to the old one.",
          "- **Two accounts on every line.** `group_acct` and `local_acct` are stored together. One group account has one or more local accounts per ENT.",
          "- **Tax per line and component.** `invoice_tax` holds one row per invoice line and tax type, so one invoice can mix rates and mechanisms.",
-         "- **Dated rules.** Tax rules, approval levels and substitutes have validity dates. Old documents keep the rule that applied then.",
+         "- **Dated rules.** Tax rules, approval levels, exchange rates and substitutes have dates. Several periods can stand side by side, and old documents keep the rule that applied then.",
          "- **Masters stay where they are.** PSFT owns suppliers and accounts, HRTB owns people and hierarchy. This system keeps read-only copies.",
          "- **Access by person.** Row-level security on every document table: purchasers and accountants see their ENTs, requesters their own purchases, approvers only what they approve. See [Technical specification](05-technical-specification.md#who-sees-which-rows).", ""]
     for i, (dom, tables) in enumerate(doms):
@@ -173,6 +176,7 @@ def data_model():
         o += [er(tables)] if i else ["Reference data is linked from every other domain, so the diagram shows only the links inside this domain.", "", er(tables)]
         for name, desc, cols in tables:
             o += [f"### `{name}`", "", desc + ".", "", table(["Column", "Type", "Key", "Meaning"], [(f"`{c}`", t, k + (f" to `{r}`" if r else ""), d) for c, t, k, r, d in cols])]
+    o.append((DOCS / "parts" / "data-model-outro.md").read_text(encoding="utf-8"))
     return "\n".join(o)
 
 

@@ -1,6 +1,6 @@
 """Tax by place and day, the comparison with the invoice, and the accounts from the rule table."""
 import re
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal as D
 from itertools import product
 
@@ -143,6 +143,18 @@ def test_most_specific_rule_wins_as_a_whole(fresh):
     r = fresh.db.one("SELECT * FROM tax_rule WHERE place_region = 'QC' AND tax_category = 'STANDARD' AND component = 'GST' LIMIT 1")
     fresh.db.ins("tax_rule", **dict(r, rule_id="T-X", supplier_region="ON", tax_code="TEST", component="HST"))
     assert set(expected(fresh, "CA01", QC, ("CA", "ON"), "OFFICE")) == {"TEST"}, "never mixed with the wider rule"
+
+
+def test_a_new_rate_applies_from_its_first_day(fresh):
+    """Germany lowered the rate from 19 to 16 percent for half a year in 2020. Both periods stay in the table."""
+    db, end = fresh.db, date(2026, 6, 30)
+    old = db.one("SELECT * FROM tax_rule WHERE place_country = 'DE' AND supplier_from = 'DE' AND tax_category = 'STANDARD'")
+    db.upd("tax_rule", dict(rule_id=old["rule_id"]), valid_to=end)
+    db.ins("tax_rule", **dict(old, rule_id="TR-NEW", rate=D(16), valid_from=end + timedelta(days=1), valid_to=None))
+    ent, supplier = db.one("SELECT * FROM ent WHERE ent_code = 'DE01'"), dict(country="DE", state_province=None)
+    for day, rate in ((end, 19), (end + timedelta(days=1), 16)):
+        got = tax.rules_for(db, ent, dict(country="DE", region=None), supplier, dict(supply_type="GOODS", tax_category="STANDARD"), day)
+        assert [r["rate"] for r in got] == [rate]
 
 
 def test_rules_never_tie(full):
