@@ -11,6 +11,8 @@ HERE = Path(__file__).parent
 OUT_SVG = HERE.parent / "docs" / "diagrams"
 
 REQ, APP, PUR, ACC, SUP, SYS, EXT = "Requester", "Approver", "Purchaser", "AP accountant", "Supervision", "P2P system", "Supplier"
+GROUPS = {REQ: "REQUESTER", APP: "APPROVER", PUR: "PURCHASER", ACC: "ACCOUNTANT", SUP: "SUPERVISOR"}
+RETURNS = {"sourcing_event": ["awardAboveApproval"], "post_and_hand_over": ["moreInstalments", "nextDueDate"], "invoice_to_voucher": ["moreInstalments", "nextDueDate"]}
 COLORS = {REQ: "#2F6B8F", APP: "#8A5A00", PUR: "#3C7044", ACC: "#8B3A52", SUP: "#5B4B8A", SYS: "#55616B", EXT: "#7A6A55"}
 
 # node: id -> (type, label, lane, column[, options])
@@ -100,7 +102,8 @@ PROCESSES = {
             ("gw_exception", "gw_owner", "Yes", "exceptions == true"), ("gw_exception", "gw_auto", "No", "exceptions == false"),
             ("gw_owner", "resolve_buyer", "Order", "exceptionOwner == 'PURCHASER'"), ("gw_owner", "resolve_ap", "Tax, bank", "exceptionOwner == 'ACCOUNTANT'"),
             ("resolve_buyer", "gw_resolved"), ("resolve_ap", "gw_resolved"),
-            ("gw_resolved", "refuse", "No", "accepted == false"), ("gw_resolved", "review", "Yes", "accepted == true"),
+            ("gw_resolved", "refuse", "No", "accepted == false"), ("gw_resolved", "review", "Yes", "accepted == true && moreOpen == false"),
+            ("gw_resolved", "gw_owner", "Other role", "accepted == true && moreOpen == true"),
             ("refuse", "end_refused"),
             ("gw_auto", "review", "No", "autoPost == false"), ("gw_auto", "hand_over", "Yes", "autoPost == true"),
             ("review", "hand_over"), ("hand_over", "end_posted"),
@@ -135,37 +138,49 @@ PROCESSES = {
         nodes={
             "start_contract": ("start", "Contract needed", PUR, 0),
             "draft_contract": ("user", "Record terms and instalments", PUR, 1),
-            "approve_contract": ("user", "Approve contract", APP, 2),
-            "gw_contract": ("gw", "Approved?", APP, 3),
-            "end_declined": ("end", "Declined", PUR, 3),
-            "plan": ("service", "Create instalment plan", SYS, 4),
-            "wait_due": ("timer", "Next instalment due", SYS, 5),
-            "invoice": ("call", "Process invoice", SYS, 6, {"called": "invoice_to_voucher"}),
-            "gw_more": ("gw", "More to come?", SYS, 7),
-            "end_contract": ("end", "Contract ended", SYS, 8),
+            "check_contract": ("service", "Check budget, build route", SYS, 1),
+            "gw_fund": ("gw", "Budget?", SYS, 2),
+            "end_blocked": ("end", "Budget blocked", PUR, 2),
+            "approve_contract": ("user", "Approve contract", APP, 3, {"multi": True}),
+            "gw_contract": ("gw", "Approved?", APP, 4),
+            "release_contract": ("service", "Release reservation", PUR, 5),
+            "end_declined": ("end", "Declined", PUR, 6),
+            "plan": ("service", "Create instalment plan", SYS, 5),
+            "wait_due": ("timer", "Next instalment due", SYS, 6),
+            "await_invoice": ("receive", "Receive instalment invoice", SYS, 7),
+            "invoice": ("call", "Process invoice", SYS, 8, {"called": "invoice_to_voucher"}),
+            "gw_more": ("gw", "More to come?", SYS, 9),
+            "end_contract": ("end", "Contract ended", SYS, 10),
         },
-        flows=[("start_contract", "draft_contract"), ("draft_contract", "approve_contract"), ("approve_contract", "gw_contract"),
-               ("gw_contract", "end_declined", "No", "approved == false"), ("gw_contract", "plan", "Yes", "approved == true"),
-               ("plan", "wait_due"), ("wait_due", "invoice"), ("invoice", "gw_more"),
+        flows=[("start_contract", "draft_contract"), ("draft_contract", "check_contract"), ("check_contract", "gw_fund"),
+               ("gw_fund", "end_blocked", "Blocked", "budgetResult == 'BLOCKED'"), ("gw_fund", "approve_contract", "Proceed", "budgetResult != 'BLOCKED'"),
+               ("approve_contract", "gw_contract"),
+               ("gw_contract", "release_contract", "No", "approved == false"), ("release_contract", "end_declined"),
+               ("gw_contract", "plan", "Yes", "approved == true"),
+               ("plan", "wait_due"), ("wait_due", "await_invoice"), ("await_invoice", "invoice"), ("invoice", "gw_more"),
                ("gw_more", "wait_due", "Yes", "moreInstalments == true"), ("gw_more", "end_contract", "No", "moreInstalments == false")]),
     "supervision": dict(
-        name="Supervision and audit", lanes=[SUP, SYS],
+        name="Daily supervision run", lanes=[SYS],
         nodes={
             "start_daily": ("start", "Every day", SYS, 0),
             "run_controls": ("service", "Run automatic controls", SYS, 1),
             "verify_chain": ("service", "Verify event log", SYS, 2),
-            "anchor": ("service", "Seal the day with a timestamp", SYS, 3),
-            "gw_findings": ("gw", "Findings?", SYS, 4),
-            "review_alert": ("user", "Review finding", SUP, 5),
-            "gw_confirmed": ("gw", "Confirmed?", SUP, 6),
-            "corrective": ("user", "Agree corrective action", SUP, 7),
-            "record_conclusion": ("service", "Record conclusion", SYS, 8),
-            "end_supervision": ("end", "Closed", SYS, 9),
+            "anchor": ("service", "Seal the closed days", SYS, 3),
+            "end_daily": ("end", "Day checked", SYS, 4),
         },
-        flows=[("start_daily", "run_controls"), ("run_controls", "verify_chain"), ("verify_chain", "anchor"), ("anchor", "gw_findings"),
-               ("gw_findings", "review_alert", "Yes", "findings == true"), ("gw_findings", "record_conclusion", "No", "findings == false"),
-               ("review_alert", "gw_confirmed"), ("gw_confirmed", "corrective", "Yes", "confirmed == true"),
-               ("gw_confirmed", "record_conclusion", "No", "confirmed == false"), ("corrective", "record_conclusion"), ("record_conclusion", "end_supervision")]),
+        flows=[("start_daily", "run_controls"), ("run_controls", "verify_chain"), ("verify_chain", "anchor"), ("anchor", "end_daily")]),
+    "finding_review": dict(
+        name="Review of a finding", lanes=[SUP, SYS],
+        nodes={
+            "start_finding": ("start", "Finding raised", SYS, 0),
+            "review_alert": ("user", "Review finding", SUP, 1),
+            "gw_confirmed": ("gw", "Confirmed?", SUP, 2),
+            "corrective": ("user", "Agree corrective action", SUP, 3),
+            "record_conclusion": ("service", "Record conclusion", SYS, 4),
+            "end_finding": ("end", "Closed", SYS, 5),
+        },
+        flows=[("start_finding", "review_alert"), ("review_alert", "gw_confirmed"), ("gw_confirmed", "corrective", "Yes", "confirmed == true"),
+               ("gw_confirmed", "record_conclusion", "No", "confirmed == false"), ("corrective", "record_conclusion"), ("record_conclusion", "end_finding")]),
 }
 
 COL_W, ROW_H, HEAD_W, PAD = 168, 116, 128, 14
@@ -403,13 +418,14 @@ def bpmn(pid, p, lanes, boxes, paths, W, H):
             o.append(f'<serviceTask id="{nid}" name={label} flowable:type="external-worker" flowable:topic="{pid}.{nid}"/>')
         elif t == "call":
             o.append(f'<callActivity id="{nid}" name={label} calledElement="{opt["called"]}" flowable:inheritVariables="true"><extensionElements>'
-                     + '<flowable:out source="awardAboveApproval" target="awardAboveApproval"/>' * (opt["called"] == "sourcing_event") + "</extensionElements></callActivity>")
+                     + "".join(f'<flowable:out source="{v}" target="{v}"/>' for v in RETURNS[opt["called"]]) + "</extensionElements></callActivity>")
         elif t == "user":
             if opt.get("multi"):
                 # Approvers are decided at run time: the route is a list variable, one task per entry, stop at the first rejection.
-                o.append(f'<userTask id="{nid}" name={label} flowable:assignee="${{approver}}"><multiInstanceLoopCharacteristics isSequential="true" flowable:collection="approvers" flowable:elementVariable="approver"><completionCondition>${{approved == false}}</completionCondition></multiInstanceLoopCharacteristics></userTask>')
+                # Entries are objects: a plain JSON string arrives as assignee with its quotation marks when sent over REST.
+                o.append(f'<userTask id="{nid}" name={label} flowable:assignee="${{approver.id}}"><multiInstanceLoopCharacteristics isSequential="true" flowable:collection="approvers" flowable:elementVariable="approver"><completionCondition>${{approved == false}}</completionCondition></multiInstanceLoopCharacteristics></userTask>')
             else:
-                o.append(f'<userTask id="{nid}" name={label} flowable:candidateGroups="{n[2].split()[-1].upper()}"/>')
+                o.append(f'<userTask id="{nid}" name={label} flowable:candidateGroups="{GROUPS[n[2]]}"/>')
     for i, f in enumerate(p["flows"]):
         name = f" name={quoteattr(f[2])}" if len(f) > 2 and f[2] else ""
         cond = f'<conditionExpression xsi:type="tFormalExpression">{escape("${" + f[3] + "}")}</conditionExpression>' if len(f) > 3 else ""

@@ -260,8 +260,8 @@ CREATE TABLE requisition (
   payment_type VARCHAR NOT NULL CHECK (payment_type IN ('STANDARD','RECURRING','DIRECT_DEBIT','CARD')), -- Payment type
   advance_pct DECIMAL(9,4) NOT NULL, -- Advance payment in percent
   budget_id VARCHAR REFERENCES budget(budget_id), -- Budget checked
-  budget_result VARCHAR, -- OK, OVER or NO_BUDGET
-  status VARCHAR NOT NULL, -- DRAFT, PENDING_APPROVAL, SOURCING, APPROVED, ORDERED, REJECTED, BUDGET_BLOCKED
+  budget_result VARCHAR, -- OK, OVER, NO_BUDGET or BLOCKED
+  status VARCHAR NOT NULL, -- SUBMITTED, PENDING_APPROVAL, SOURCING, AWARDED, APPROVED, ORDERING, ORDERED, REJECTED, BUDGET_BLOCKED
   created_at TIMESTAMP NOT NULL -- Created
 );
 -- @table requisition_line | Requisition line with accounting coding
@@ -298,7 +298,7 @@ CREATE TABLE rfq (
   pr_id VARCHAR NOT NULL REFERENCES requisition(pr_id), -- Requisition
   buyer_id VARCHAR NOT NULL REFERENCES person(person_id), -- Purchaser
   due_date DATE NOT NULL, -- Deadline
-  status VARCHAR NOT NULL, -- OPEN, BIDS_IN or AWARDED
+  status VARCHAR NOT NULL, -- PREPARED, OPEN, BIDS_IN or AWARDED
   awarded_supplier_id VARCHAR REFERENCES supplier(supplier_id), -- Winner
   award_reason VARCHAR -- Justification kept for audit
 );
@@ -385,7 +385,7 @@ CREATE TABLE invoice (
   iban VARCHAR, -- Bank account printed on the invoice
   payment_type VARCHAR NOT NULL, -- Payment type
   intake_channel VARCHAR NOT NULL, -- APPROVED_PLATFORM, PEPPOL, EMAIL or CARD_FEED
-  status VARCHAR NOT NULL, -- EXCEPTION, READY, POSTED, REFUSED
+  status VARCHAR NOT NULL, -- RECEIVED, EXCEPTION, READY, RELEASED, POSTED, REFUSED
   posted_by VARCHAR, -- Accountant or SYSTEM for automatic posting
   received_at TIMESTAMP NOT NULL, -- Arrival
   source_xml VARCHAR, -- Original structured invoice
@@ -531,4 +531,27 @@ CREATE TABLE ai_suggestion (
   person_id VARCHAR REFERENCES person(person_id), -- User
   outcome VARCHAR NOT NULL, -- PROPOSED, ACCEPTED, CHANGED or DISCARDED
   created_at TIMESTAMP NOT NULL -- Created
+);
+
+-- @domain Link to the process engine
+-- @table process_command | Order to the process engine, written in the same transaction as the business change
+CREATE TABLE process_command (
+  seq BIGINT PRIMARY KEY, -- Order of sending
+  business_key VARCHAR NOT NULL, -- Purchase, finding or run; sent one after the other per key
+  action VARCHAR NOT NULL CHECK (action IN ('START','COMPLETE','SIGNAL')), -- Start a process, finish a person's step, report an outside event
+  process_id VARCHAR NOT NULL, -- BPMN process
+  node_id VARCHAR, -- BPMN step, empty for a start
+  assignee_id VARCHAR, -- Approver whose step is finished
+  variables VARCHAR NOT NULL, -- JSON values for the process
+  target_id VARCHAR, -- Task or waiting place found in the engine, stored before sending
+  status VARCHAR NOT NULL CHECK (status IN ('QUEUED','DONE','FAILED')), -- State
+  created_at TIMESTAMP NOT NULL -- Created
+);
+-- @table process_step | Automatic step already carried out, so that a repeated job has no second effect
+CREATE TABLE process_step (
+  job_id VARCHAR PRIMARY KEY, -- Job of the process engine
+  process_id VARCHAR NOT NULL, -- BPMN process
+  node_id VARCHAR NOT NULL, -- BPMN step
+  result VARCHAR NOT NULL, -- JSON values returned to the process
+  created_at TIMESTAMP NOT NULL -- Done
 );

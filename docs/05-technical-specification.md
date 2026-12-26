@@ -33,10 +33,11 @@ sequenceDiagram
   participant W as Worker
   participant P as PSFT
   E->>S: Invoice file
-  S->>D: Original, fingerprint, event
-  S->>F: Start invoice_to_voucher
+  S->>D: Original, fingerprint, event and start command in one transaction
+  W->>F: Start invoice_to_voucher
+  Note over S,F: The steps below run one by one: read, tax, match
   F->>W: Task: tax, match, checks
-  W->>D: Taxes, exceptions, events
+  W->>D: Taxes, exceptions, events, step result
   W->>F: Result
   alt Exception
     F->>S: Work item for purchaser or accountant
@@ -54,31 +55,42 @@ sequenceDiagram
 ```mermaid
 stateDiagram-v2
   state Requisition {
-    [*] --> PENDING_APPROVAL
-    [*] --> BUDGET_BLOCKED
+    [*] --> SUBMITTED
+    SUBMITTED --> PENDING_APPROVAL
+    SUBMITTED --> BUDGET_BLOCKED
     PENDING_APPROVAL --> REJECTED
     PENDING_APPROVAL --> SOURCING
-    SOURCING --> PENDING_APPROVAL: award above approval
+    SOURCING --> AWARDED
+    AWARDED --> SUBMITTED: award above approval
+    AWARDED --> APPROVED
     PENDING_APPROVAL --> APPROVED
-    SOURCING --> APPROVED
-    APPROVED --> ORDERED
+    PENDING_APPROVAL --> ORDERING: catalogue
+    APPROVED --> ORDERING
+    ORDERING --> ORDERED
   }
   state Invoice {
-    [*] --> READY: all checks passed
-    [*] --> EXCEPTION
+    [*] --> RECEIVED
+    RECEIVED --> RELEASED: all checks passed, small amount
+    RECEIVED --> READY: all checks passed
+    RECEIVED --> EXCEPTION
     EXCEPTION --> READY: accepted
     EXCEPTION --> REFUSED
-    READY --> POSTED
+    READY --> RELEASED: accountant
+    RELEASED --> POSTED
   }
 ```
 
 ## Rules for Flowable
 
 - **PostgreSQL is the truth.** Flowable knows which step is next. It holds only keys such as `txn_id`, the approver list and the result of a step. Amounts and documents stay in the P2P tables.
-- **Tasks can repeat.** A worker may receive a task twice. Every task checks first whether its result already exists.
+- **Commands wait in the database.** A decision and its message to Flowable (`process_command`) are stored in one transaction. The worker sends it afterwards. If Flowable is down, nothing is lost: the decision is saved and the next steps follow when it is back.
+- **Tasks can repeat.** A worker may receive a task twice. The result of every task is stored with its job number (`process_step`), so a repeat returns the stored result and has no second effect.
+- **One instalment at a time.** A contract waits for the due date and then for the invoice. An early invoice brings the date forward. A second one, while the first is open, needs a decision by accounting.
+- **One set of files.** The prototype follows the same BPMN files in its built-in mode. A test plays all 25 cases both ways and compares every step.
 - **Asynchronous executor must be on.** A finished external task only queues the next step. Without the executor, processes stand still.
 - **Versions.** A new process version applies to new purchases. Running ones finish on their old version, except when a legal change requires migration.
-- **Drift check.** A daily job compares the state in Flowable with the state in the P2P tables and raises a finding when they differ.
+- **Drift check.** The daily control run compares the open steps in Flowable with those of the documents and raises the finding "Process out of step" when they differ.
+- **Failed steps.** After three failed attempts the job stops and supervision gets the finding "Process step failed".
 
 ## API
 
@@ -103,14 +115,28 @@ Target rules: version in the path, token from Keycloak, an idempotency key on ev
 | Sign-in | Single sign-on with a second factor. Approval of high amounts asks for it again |
 | Roles | A role is always bound to an ENT, for example purchaser for FR01 |
 | Segregation of duties | Checked in Python and, for approving and ordering, again by database triggers |
-| Database | The application role cannot delete or change the structure and cannot write to the event log directly |
-| Reading | Row-level security by ENT on requisition, order, invoice, contract and budget |
+| Database | The application role cannot delete or change the structure and cannot write to the event log directly. Roles, limits, tax rules and other master data are read only for it |
+| Reading and writing | Row-level security on every document table, see below |
 | Files | Virus scan, size limit, XML parser without external entities |
 | Secrets | In a vault, never in code. Interfaces use certificates |
 | Transport and storage | TLS everywhere, encrypted disks and backups |
 | Administrators | Named accounts, time-limited rights, sessions recorded |
 
-**Two gaps to close before the pilot.** The row rules cover the header tables; the line tables and `approval_step` need the same rules. And an approver from another ENT must see exactly the requisition to approve, not the whole ENT.
+### Who sees which rows
+
+The service tells the database only who is signed in. The database derives the rest from the roles and documents, so a mistake in a web page cannot show too much. The rules are one table in [`postgres_hardening.sql`](../db/postgres_hardening.sql).
+
+| Person | Sees | Changes |
+| --- | --- | --- |
+| Requester | Own purchases with order, receipt, invoice and history | Own requisitions and receipts |
+| Approver, from any ENT | Only the requisition to approve with its lines, route and sourcing status. For a long-term contract also its terms and instalments. Not the order, the invoice, the offers or other purchases | The approval |
+| Purchaser, accountant | Everything in the ENTs of the role | Documents in these ENTs |
+| Supervision | Everything in its ENTs, all findings and daily seals | Only findings |
+| Department manager, project owner | The own budget and its movements | |
+| Everybody | Catalogue, framework contracts, master data | Own substitute |
+| Nobody signed in, or a person who has left | No documents | |
+
+Two further database roles exist: `p2p_worker` for automatic steps and master data, and `p2p_audit`, which reads everything and changes nothing. A cancelled approval step gives no access. The state of a document, for example whether a requisition may still be changed, is checked in Python, not by these rules.
 
 ## Availability
 
@@ -136,7 +162,7 @@ These are design targets. A load test must confirm them.
 
 ## Sizing
 
-Assumed: 60,000 requisitions, 120,000 invoices and about 2 million log entries per year. This is around 500 invoices per working day.
+Example load, not the figures of COMP: 60,000 requisitions, 120,000 invoices and about 2 million log entries per year. This is around 500 invoices per working day. The load test uses the real volumes, which are kept outside this repository.
 
 | Part | Start value per instance | Instances |
 | --- | --- | --- |
@@ -163,7 +189,7 @@ All ENTs share one installation. For the group's data volume, one cluster is eno
 | --- | --- | --- |
 | Event log altered | Fingerprint does not match | Do not repair. Freeze access, inform internal audit, compare with the sealed copy |
 | Message open for more than 30 minutes | PSFT or KYRIBA not reachable or data refused | Read the error, correct the master data in PSFT, send again. The key prevents double vouchers |
-| Flowable job failed | A step could not finish | Read the exception, fix, restart the job |
+| Process step failed | A step could not finish after three attempts | Read the exception, fix, restart the job |
 | Database copy behind | Risk at failover | Check disk and network |
 | E-invoicing platform silent | No invoices for one working day | Check the connection, contact the platform |
 
@@ -171,8 +197,9 @@ All ENTs share one installation. For the group's data volume, one cluster is eno
 
 | Test | Result |
 | --- | --- |
-| BPMN and DMN files on Flowable 8.0.0 | 10 of 10 passed |
-| SQL model, triggers, rights and full demo data on PostgreSQL 19 | 10 of 10 passed |
+| BPMN and DMN files on the Flowable 8.0.0 engine | 12 of 12 passed |
+| Business rules driven by a Flowable 8.0.0 server: all 25 cases equal to the built-in mode, early and second contract invoice, lost process, broken connections | 4 of 4 passed |
+| SQL model, triggers, reading and writing rights of every person, full demo data on PostgreSQL 19 | 16 of 16 passed |
 | Prototype functions | All passed, see [Test cases](09-test-cases.md) |
 | Load, failover, penetration, real PSFT load | Not done. They need COMP's environment |
 

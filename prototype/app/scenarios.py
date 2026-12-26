@@ -205,10 +205,18 @@ def advance(e: Engine, txn):
     return dict(action=action, actor=actor)
 
 
+def one(e: Engine, what, *args):
+    """One action in its own transaction, then all automatic steps that follow from it."""
+    with e.db.tx():
+        result = what(e, *args)
+    e.flow.settle()
+    return result
+
+
 def play(e: Engine, txn, stop=None):
     """Runs to the end, or until the step 'action' (or its n-th occurrence, 'action:n') is open."""
     for _ in range(60):
-        if reached(e, txn, stop) or not advance(e, txn):
+        if reached(e, txn, stop) or not one(e, advance, txn):
             return
     raise RuntimeError(f"{txn} does not finish")
 
@@ -230,16 +238,16 @@ def load_demo(e: Engine, full=False):
             e.tick(days=1)
             e.same_day = True
             for code in waiting[:5]:
-                running[start(e, code)] = None if full else SCENARIOS[code].get("stop")
+                running[one(e, start, code)] = None if full else SCENARIOS[code].get("stop")
             waiting = waiting[5:]
             for txn, stop in list(running.items()):
-                if reached(e, txn, stop) or not advance(e, txn):
+                if reached(e, txn, stop) or not one(e, advance, txn):
                     running.pop(txn)
         if not full:
             # Two fresh requisitions so that approvers and purchasers have simple cases to try.
-            e.submit("camille", dict(title="Whiteboards for project rooms", justification="Three new rooms", supplier_id="S-BUREAU", lines=[line("Whiteboard 180 x 120", "OFFICE", 3, 260)]))
-            t = e.submit("jonas", dict(title="Calibration of measuring devices", justification="Yearly calibration required by ISO 9001", supplier_id="S-BERATER", lines=[line("Calibration service", "CONSULT", 1, 3900)]))
+            one(e, Engine.submit, "camille", dict(title="Whiteboards for project rooms", justification="Three new rooms", supplier_id="S-BUREAU", lines=[line("Whiteboard 180 x 120", "OFFICE", 3, 260)]))
+            t = one(e, Engine.submit, "jonas", dict(title="Calibration of measuring devices", justification="Yearly calibration required by ISO 9001", supplier_id="S-BERATER", lines=[line("Calibration service", "CONSULT", 1, 3900)]))
             play(e, t, "order")
-        e.run_controls()
+        one(e, Engine.run_controls)
     finally:
         e.same_day = False

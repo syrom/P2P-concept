@@ -26,11 +26,18 @@ python -m uvicorn app.main:app --port 8000
 
 Then open http://localhost:8000. Choose a person at the top right. **Processes and tests** lists the 25 test cases. The guide is in [Test cases](docs/09-test-cases.md).
 
+With a real Flowable server as process engine:
+
+```
+docker compose -f compose.yaml -f compose.flowable.yaml up --build
+```
+
 The prototype has no sign-in. Run it on your own computer or in a protected network only, and use no real data.
 
 | Setting | Effect |
 | --- | --- |
 | `P2P_DB` | File for the data. Without it, everything is in memory and gone after a restart |
+| `FLOWABLE_URL`, `FLOWABLE_USER`, `FLOWABLE_PASSWORD` | A Flowable server runs the processes. Without it, the prototype follows the BPMN files itself |
 | `AI_BASE_URL`, `AI_MODEL`, `AI_API_KEY` | Connects a language model with an OpenAI-compatible interface. Without them, simple rules create the draft |
 
 ## Contents

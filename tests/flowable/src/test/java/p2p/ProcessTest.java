@@ -50,7 +50,7 @@ class ProcessTest {
             }
             if (moved) continue;
             for (var e : engine.getRuntimeService().createExecutionQuery().list()) {
-                if (e.getActivityId() != null && Set.of("submit_bid", "deliver").contains(e.getActivityId())) {
+                if (e.getActivityId() != null && Set.of("submit_bid", "deliver", "await_invoice").contains(e.getActivityId())) {
                     engine.getRuntimeService().trigger(e.getId());
                     done.add(e.getActivityId());
                     moved = true;
@@ -84,6 +84,9 @@ class ProcessTest {
 
     static ProcessInstance start(String key, Map<String, Object> vars) { return engine.getRuntimeService().startProcessInstanceByKey(key, vars); }
 
+    /** Approvers as the rules send them: ID and the reason why this person has to approve. */
+    static List<Map<String, String>> route(String... ids) { return Stream.of(ids).map(i -> Map.of("id", i, "basis", "test")).toList(); }
+
     static Map<String, Map<String, Object>> noInvoiceIssues() {
         return Map.of("match", Map.of("exceptions", false, "autoPost", true, "paymentType", "STANDARD"));
     }
@@ -96,7 +99,7 @@ class ProcessTest {
 
     @Test
     void runtimeApproversActInOrder() {
-        var pi = start("requisition_to_order", Map.of("approvers", List.of("P-FR-OWNER", "P-DE-TECH", "P-US-FIN"), "approved", true));
+        var pi = start("requisition_to_order", Map.of("approvers", route("P-FR-OWNER", "P-DE-TECH", "P-US-FIN"), "approved", true));
         complete("capture", Map.of());
         run(Map.of("check_budget", Map.of("budgetResult", "OK")));
         for (String who : List.of("P-FR-OWNER", "P-DE-TECH", "P-US-FIN")) {
@@ -110,7 +113,7 @@ class ProcessTest {
 
     @Test
     void firstRejectionStopsTheRoute() {
-        var pi = start("requisition_to_order", Map.of("approvers", List.of("A", "B"), "approved", true));
+        var pi = start("requisition_to_order", Map.of("approvers", route("A", "B"), "approved", true));
         complete("capture", Map.of());
         run(Map.of("check_budget", Map.of("budgetResult", "OVER")));
         complete("approve", Map.of("approved", false));
@@ -120,7 +123,7 @@ class ProcessTest {
 
     @Test
     void blockedBudgetEndsBeforeApproval() {
-        var pi = start("requisition_to_order", Map.of("approvers", List.of("A"), "approved", true));
+        var pi = start("requisition_to_order", Map.of("approvers", route("A"), "approved", true));
         complete("capture", Map.of());
         run(Map.of("check_budget", Map.of("budgetResult", "BLOCKED")));
         assertEnded(pi, "end_blocked");
@@ -128,7 +131,7 @@ class ProcessTest {
 
     @Test
     void awardAboveApprovalGoesBackToApprovers() {
-        var pi = start("requisition_to_order", Map.of("approvers", List.of("A"), "approved", true));
+        var pi = start("requisition_to_order", Map.of("approvers", route("A"), "approved", true));
         complete("capture", Map.of());
         run(Map.of("check_budget", Map.of("budgetResult", "OK")));
         complete("approve", Map.of("approved", true, "channel", "SOURCING"));
@@ -169,7 +172,8 @@ class ProcessTest {
     void invoiceExceptionsReachTheRightRole() {
         var pi = start("invoice_to_voucher", Map.of());
         run(Map.of("match", Map.of("exceptions", true, "exceptionOwner", "PURCHASER", "autoPost", false, "paymentType", "STANDARD")));
-        complete("resolve_buyer", Map.of("accepted", true));
+        complete("resolve_buyer", Map.of("accepted", true, "moreOpen", true, "exceptionOwner", "ACCOUNTANT"));  // a second difference belongs to accounting
+        complete("resolve_ap", Map.of("accepted", true, "moreOpen", false));
         complete("review", Map.of());
         run(Map.of());
         assertEnded(pi, "end_posted");
@@ -182,22 +186,52 @@ class ProcessTest {
 
     @Test
     void contractLoopsOverItsInstalments() {
-        var pi = start("long_term_contract", Map.of("nextDueDate", "2020-01-01T00:00:00Z"));
+        var pi = start("long_term_contract", Map.of());
         complete("draft_contract", Map.of());
-        complete("approve_contract", Map.of("approved", true, "moreInstalments", false));
-        var done = run(noInvoiceIssues());
-        assertTrue(done.contains("timer") && done.contains("send_psft"), done.toString());
+        run(Map.of("check_contract", Map.of("budgetResult", "OK", "approvers", route("A", "B"))));
+        for (String who : List.of("A", "B")) {
+            assertEquals(who, task("approve_contract").getAssignee());
+            complete("approve_contract", Map.of("approved", true));
+        }
+        var results = new HashMap<>(noInvoiceIssues());
+        results.put("plan", Map.of("nextDueDate", "2020-01-01T00:00:00Z", "moreInstalments", false));
+        var done = run(results);
+        assertTrue(done.containsAll(List.of("timer", "await_invoice", "send_psft")), done.toString());
         assertEnded(pi, "end_contract");
     }
 
     @Test
-    void supervisionReviewsFindings() {
+    void contractWithoutBudgetOrApprovalEndsEarly() {
+        var blocked = start("long_term_contract", Map.of());
+        complete("draft_contract", Map.of());
+        run(Map.of("check_contract", Map.of("budgetResult", "BLOCKED", "approvers", route("A"))));
+        assertEnded(blocked, "end_blocked");
+        var declined = start("long_term_contract", Map.of());
+        complete("draft_contract", Map.of());
+        run(Map.of("check_contract", Map.of("budgetResult", "OK", "approvers", route("A", "B"))));
+        complete("approve_contract", Map.of("approved", false));
+        assertTrue(run(Map.of()).contains("release_contract"));
+        assertEnded(declined, "end_declined");
+    }
+
+    @Test
+    void supervisionRunsWithoutPersons() {
         var pi = start("supervision", Map.of());
-        run(Map.of("anchor", Map.of("findings", true)));
+        assertEquals(List.of("run_controls", "verify_chain", "anchor"), run(Map.of()));
+        assertEnded(pi, "end_daily");
+    }
+
+    @Test
+    void findingIsReviewed() {
+        var pi = start("finding_review", Map.of());
         complete("review_alert", Map.of("confirmed", true));
         complete("corrective", Map.of());
+        assertEquals(List.of("record_conclusion"), run(Map.of()));
+        assertEnded(pi, "end_finding");
+        var none = start("finding_review", Map.of());
+        complete("review_alert", Map.of("confirmed", false));
         run(Map.of());
-        assertEnded(pi, "end_supervision");
+        assertEnded(none, "end_finding");
     }
 
     @Test

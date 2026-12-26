@@ -64,4 +64,4 @@ export function Diagram({ id, seen = [], now, titles }) {
   }, [svg, seen.join(), now]);
   return html`<div class="diagram" ref=${box} tabindex="0" role="region" aria-label="Process diagram"></div>`;
 }
-export const PROCESSES = [["requisition_to_order", "Requisition to order"], ["sourcing_event", "Sourcing event"], ["receive_and_confirm", "Receipt"], ["invoice_to_voucher", "Invoice to voucher"], ["post_and_hand_over", "Posting and hand-over"], ["long_term_contract", "Long-term contract"], ["supervision", "Supervision"]];
+export const PROCESSES = [["requisition_to_order", "Requisition to order"], ["sourcing_event", "Sourcing event"], ["receive_and_confirm", "Receipt"], ["invoice_to_voucher", "Invoice to voucher"], ["post_and_hand_over", "Posting and hand-over"], ["long_term_contract", "Long-term contract"], ["supervision", "Supervision"], ["finding_review", "Finding review"]];

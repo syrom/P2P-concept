@@ -27,8 +27,12 @@ Things to try that should fail: approve your own requisition, order for yourself
 | Suite | What it proves | Command |
 | --- | --- | --- |
 | Prototype | All 25 cases end as expected, postings balance, budgets are released, blocked actions stay blocked | `cd prototype && python -m pytest tests` |
-| PostgreSQL | Triggers, segregation of duties, row-level security, parallel log writers, full prototype data load | `P2P_PG_URL=... python -m pytest tests/postgres` |
-| Flowable | The BPMN and DMN files run on the engine with run-time approvers | `cd tests/flowable && mvn test` |
+| PostgreSQL | Triggers, segregation of duties, visible and changeable rows for every person, parallel log writers, full prototype data load | `P2P_PG_URL=... python -m pytest tests/postgres` |
+| Flowable engine | The BPMN and DMN files run on the engine with run-time approvers | `cd tests/flowable && mvn test` |
+| Flowable server | All 25 cases give the same steps, postings and budgets as in the built-in mode, also when connections break | `cd prototype && FLOWABLE_TEST_URL=http://localhost:8090/flowable-rest python -m pytest tests/test_flowable.py` |
+| Container | The image starts and one purchase runs to its posting, with and without Flowable | `python tools/smoke.py http://localhost:8000` |
+
+The Flowable server test empties the engine it is pointed at. Use one that holds nothing else. GitHub runs all suites for every pull request ([workflow](../.github/workflows/tests.yml)).
 
 
 ## Test cases

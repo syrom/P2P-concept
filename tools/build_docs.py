@@ -59,15 +59,20 @@ STEPS = {
     },
     "long_term_contract": {
         "draft_contract": ("Records terms, notice period, instalments, mandate and lease flag.", "Leases are marked for IFRS 16 review."),
+        "check_contract": ("Checks the budget of the first year and builds the approval route.", "A contract over a blocked budget ends here."),
         "approve_contract": ("Approves the full contract value.", "The limit is checked against the total, not one instalment."),
+        "release_contract": ("Gives the reserved budget back after a refusal.", ""),
         "plan": ("Creates the instalment plan and commits budget year by year.", "Later years are charged to their own budget."),
         "wait_due": ("Waits for the next due date.", "A missing invoice becomes visible."),
+        "await_invoice": ("Takes the invoice of this instalment.", "One instalment at a time. An early invoice brings the due date forward, a second one waits."),
         "invoice": ("Processes the instalment invoice.", "Compared with the plan. No separate order or receipt."),
     },
     "supervision": {
-        "run_controls": ("Runs rule checks: order splitting, notice dates, payment terms.", "The rules are listed in the controls section below."),
+        "run_controls": ("Runs rule checks: order splitting, notice dates, payment terms, and compares the engine with the documents.", "The rules are listed in the controls section below."),
         "verify_chain": ("Recalculates every fingerprint in the event log.", "The first altered entry is named."),
         "anchor": ("Seals each closed day and requests a qualified timestamp.", "Proves that the log existed in this form on that day."),
+    },
+    "finding_review": {
         "review_alert": ("Reviews a finding and writes a conclusion.", "Supervision reads everything but cannot approve, order or post."),
         "corrective": ("Agrees the corrective action with the process owner.", ""),
         "record_conclusion": ("Stores the conclusion in the event log.", ""),
@@ -145,7 +150,7 @@ def data_model():
          "- **Tax per line and component.** `invoice_tax` holds one row per invoice line and tax type, so one invoice can mix rates and mechanisms.",
          "- **Dated rules.** Tax rules, approval limits and substitutes have validity dates. Old documents keep the rule that applied then.",
          "- **Masters stay where they are.** PSFT owns suppliers and accounts, HRTB owns people and hierarchy. This system keeps read-only copies.",
-         "- **Access by ENT.** Row-level security filters requisitions, orders, invoices, contracts and budgets by the ENTs in the user's token. Supervision reads all.", ""]
+         "- **Access by person.** Row-level security on every document table: purchasers and accountants see their ENTs, requesters their own purchases, approvers only what they approve. See [Technical specification](05-technical-specification.md#who-sees-which-rows).", ""]
     for i, (dom, tables) in enumerate(doms):
         o += [f"## {dom}", ""]
         o += [er(tables)] if i else ["Reference data is linked from every other domain, so the diagram shows only the links inside this domain.", "", er(tables)]
