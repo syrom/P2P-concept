@@ -20,7 +20,7 @@ The business logic is one Python service, not many small ones. This keeps a purc
 | AI | Gateway with an OpenAI-compatible interface, vLLM on own GPUs or cloud | Drafts and suggestions | See [AI and event log](08-ai-and-event-log.md) |
 | Monitoring | OpenTelemetry, Prometheus, Grafana | Metrics, traces, alerts | Replaces the missing Flowable dashboard |
 
-**No message broker.** Outgoing messages are written to the table `outbound_message` in the same transaction as the document. A worker sends them and repeats until confirmed. The expected volume does not need Kafka.
+**No message broker.** Outgoing messages are written to the table `outbound_message` in the same transaction as the document. A worker sends them and reads the answer: confirmed with a voucher number, or refused with an error text. A refused message waits for an accountant ([Integrations](06-integrations.md#errors)). The expected volume does not need Kafka.
 
 ## How one invoice runs through the system
 
@@ -108,6 +108,7 @@ FastAPI publishes the complete interface description under `/docs`. The main gro
 | `POST /api/catalogues/{cat}/sync`, `POST /api/changes/{change}` | Fetch vendor prices, decide on changes |
 | `GET /api/budgets`, `/api/contracts`, `/api/finance`, `/api/controls` | Overviews |
 | `POST /api/contracts/{contract}/ceiling`, `POST /api/index-values` | Request a higher maximum, record a published index value |
+| `POST /api/controls/commands/{seq}/retry` | Send a failed message to Flowable again |
 | `POST /api/ai/intake` | Turn a sentence into a draft |
 
 Target rules: version in the path, token from Keycloak, an idempotency key on every writing call, errors as `application/problem+json`. The prototype sends the person in the header `X-Persona`. This is not a security feature.
@@ -143,7 +144,7 @@ The service tells the database only who is signed in. The database derives the r
 | --- | --- | --- |
 | Requester | Own purchases with order, receipt, invoice and history | Own requisitions and receipts |
 | Approver, from any ENT | Only the requisition to approve with its lines, route and sourcing status. For a long-term contract also its terms and instalments. Not the order, the invoice, the offers or other purchases | The approval |
-| Purchaser, accountant | Everything in the ENTs of the role | Documents in these ENTs. Accountants also add index values |
+| Purchaser, accountant | Everything in the ENTs of the role | Documents in these ENTs. Messages to PSFT and KYRIBA can only be queued or queued again, voucher numbers and payment status only be read. Accountants also add index values |
 | Supervision | Everything in its ENTs, all findings and hourly seals | Only findings |
 | Department manager, project owner | The own budget and its movements | |
 | Substitute for receipts | The purchases of the absent requester during the period, except those they approve. Afterwards only purchases whose receipt they confirmed | Receipts |

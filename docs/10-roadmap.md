@@ -50,7 +50,7 @@ A second review (`FABLE_REVIEW.md`) found errors and gaps. They are corrected in
 | Package | Subject | Issue | State |
 | --- | --- | --- | --- |
 | A | Posting and tax | [32](https://github.com/syrom/P2P-concept/issues/32) | Done |
-| B | PSFT and KYRIBA | [33](https://github.com/syrom/P2P-concept/issues/33) | Open |
+| B | PSFT and KYRIBA | [33](https://github.com/syrom/P2P-concept/issues/33) | Done |
 | C | Event log | [34](https://github.com/syrom/P2P-concept/issues/34) | Done |
 | D | Process gaps | [35](https://github.com/syrom/P2P-concept/issues/35) | Open, decided |
 | E | Data model | [36](https://github.com/syrom/P2P-concept/issues/36) | Open |
@@ -66,6 +66,7 @@ These issues are open, in the recommended order:
 | --- | --- | --- |
 | [11](https://github.com/syrom/P2P-concept/issues/11) | Tax rules for all countries | List of the 35 ENTs with country, and province or state for Canada and the USA |
 | [3](https://github.com/syrom/P2P-concept/issues/3) | Test load into PSFT | Access to a PSFT test system |
+| [3](https://github.com/syrom/P2P-concept/issues/3) | Cash forecast | Does PSFT already send open vouchers to KYRIBA? Then only orders and instalments come from the P2P system |
 | [2](https://github.com/syrom/P2P-concept/issues/2) | Interface to GENERIX | Interface description and test access. Check of its entry in the official list |
 | [18](https://github.com/syrom/P2P-concept/issues/18) | Single sign-on | Name of the sign-in system, and a test connection |
 | [29](https://github.com/syrom/P2P-concept/issues/29) | Reading test with real invoices | At least 200 invoices from Canada and the USA, in a protected place |
@@ -79,7 +80,8 @@ These issues are open, in the recommended order:
 ## Known limits of the prototype
 
 - No real sign-in. Everyone can read everything. The reading rights exist and are tested in the target database, PostgreSQL.
-- PSFT, KYRIBA and the supplier side are simulated.
+- PSFT, KYRIBA and the supplier side are simulated. The simulated PSFT checks business unit, sums and payment schedule, nothing more.
+- A posted invoice cannot be reversed. If PSFT refuses a voucher because the posted data is wrong, the case needs a manual solution outside the prototype.
 - E-invoices are checked for correct sums, not for every rule of the standard. PunchOut is missing.
 - Reading of PDFs and scans was measured on 31 public sample invoices, mostly German. Canadian and US layouts were only tested on pages made by the prototype itself. Handwriting is not supported. It needs a test with real supplier invoices before the pilot ([issue 29](https://github.com/syrom/P2P-concept/issues/29)).
 - An invoice line without a reference to the order line is not matched automatically. The purchaser decides.
