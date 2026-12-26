@@ -18,12 +18,12 @@
 
 ### Rules for every AI use
 
-1. The answer must follow a fixed format. Otherwise it is discarded.
+1. The answer must follow a fixed format. Otherwise it is thrown away, and the simple rules create the draft.
 2. Accounts, suppliers and categories must exist in the master data.
 3. Text from suppliers is data, never an instruction. The model has no tools and no access to the database.
-4. Input, model version, proposal and human decision are stored in `ai_suggestion`.
+4. Input, model version, proposal and human decision are stored in `ai_suggestion`. The input is never deleted yet, although one year is proposed ([issue 26](https://github.com/syrom/P2P-concept/issues/26)).
 5. If the AI fails, the normal form remains.
-6. Each use needs a test set from COMP's own cases and a minimum hit rate before release. A new model version is tested again.
+6. Each use needs a test set from COMP's own cases and a minimum hit rate before release. A new model version is tested again. Such a test set does not exist yet, so no model may be used productively.
 
 ### Own GPUs or cloud
 

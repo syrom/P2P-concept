@@ -68,6 +68,24 @@ stateDiagram-v2
     APPROVED --> ORDERING
     ORDERING --> ORDERED
   }
+  state Contract {
+    [*] --> DRAFT
+    DRAFT --> ACTIVE: approved
+    ACTIVE --> ENDED: last instalment posted
+    DRAFT --> ENDED: not approved, or a change taken over
+  }
+  state Order {
+    [*] --> SENT
+    SENT --> PARTLY_RECEIVED
+    SENT --> RECEIVED
+    PARTLY_RECEIVED --> RECEIVED
+  }
+  state Page {
+    [*] --> RECEIVED
+    RECEIVED --> OPEN: values proposed
+    OPEN --> CONFIRMED: accountant, an invoice is created
+    OPEN --> RETURNED: back to the supplier
+  }
   state Invoice {
     [*] --> RECEIVED
     RECEIVED --> RELEASED: all checks passed, small amount
@@ -87,7 +105,7 @@ stateDiagram-v2
 - **Tasks can repeat.** A worker may receive a task twice. The result of every task is stored with its job number (`process_step`), so a repeat returns the stored result and has no second effect.
 - **Approvals can change hands.** When an absence starts or ends, the rules decide again who takes the open steps. The command `ASSIGN` gives the open task to that person and updates the approver list for the tasks that follow. The number of steps never changes.
 - **One instalment at a time.** A contract waits for the due date and then for the invoice. An early invoice brings the date forward. A second one, while the first is open, needs a decision by a purchaser. A correction of a past period never uses up an instalment.
-- **One set of files.** The prototype follows the same BPMN files in its built-in mode. A test plays all 36 cases both ways and compares every step.
+- **One set of files.** The prototype follows the same BPMN files in its built-in mode. A test plays all cases both ways and compares every step.
 - **Asynchronous executor must be on.** A finished external task only queues the next step. Without the executor, processes stand still.
 - **Versions.** A new process version applies to new purchases. Running ones finish on their old version, except when a legal change requires migration.
 - **Drift check.** The daily control run compares the open steps in Flowable with those of the documents and raises the finding "Process out of step" when they differ. It waits one second before it reads Flowable and leaves purchases that moved in the meantime for the next run, so that a step in progress does not look lost.
@@ -95,23 +113,29 @@ stateDiagram-v2
 
 ## API
 
-FastAPI publishes the complete interface description under `/docs`. The main groups:
+FastAPI publishes the complete interface description under `/docs`. The paths of the prototype:
 
 | Path in the prototype | Purpose |
 | --- | --- |
 | `POST /api/requisitions/preview`, `POST /api/requisitions` | Check and submit a requisition |
+| `GET /api/meta` | People to choose from and master data: entities, sites, projects, suppliers, categories, accounts, tax rules, policies |
 | `GET /api/work` | What waits for me |
+| `GET /api/txns` | List of purchases |
 | `GET /api/txns/{txn}`, `POST /api/txns/{txn}/do` | One purchase with all documents; perform the next action |
 | `GET` and `POST /api/delegations`, `POST /api/delegations/{id}/answer` and `/end` | See and name substitutes, accept or decline, end early |
 | `POST /api/invoices/import`, `GET /api/invoices/{inv}/original` | Read an e-invoice (UBL, CII, PDF with embedded XML) or take in a PDF, scan or photo; return the original |
 | `GET /api/readings/{id}`, `/page/{n}.png`, `/original`, `POST /api/readings/{id}/check` | Proposed values of a page, its picture, the file; confirm or return |
-| `POST /api/catalogues/{cat}/sync`, `POST /api/changes/{change}` | Fetch vendor prices, decide on changes |
+| `POST /api/catalogues/{cat}/sync` and `/items`, `POST /api/changes/{change}` | Fetch vendor prices, add an article by hand, decide on changes |
 | `GET /api/budgets`, `/api/contracts`, `/api/finance`, `/api/controls` | Overviews |
 | `POST /api/contracts/{contract}/ceiling`, `POST /api/index-values` | Request a higher maximum, record a published index value |
 | `POST /api/controls/commands/{seq}/retry` | Send a failed message to Flowable again |
+| `POST /api/controls/run`, `POST /api/controls/alerts/{id}` | Run the daily controls now, close a finding with a conclusion |
 | `POST /api/ai/intake` | Turn a sentence into a draft |
+| `GET /api/process/{id}.svg` | Process diagram with the current step |
+| `GET /health` | Is the service running |
+| `GET /api/scenarios`, `POST /api/scenarios/{code}/start`, `POST /api/txns/{txn}/advance`, `POST /api/controls/tamper`, `POST /api/reset` | Demo only: test cases, next step for the right person, secret change of a log entry, new demo data. They must not exist in production |
 
-Target rules: version in the path, token from Keycloak, an idempotency key on every writing call, errors as `application/problem+json`. The prototype sends the person in the header `X-Persona`. This is not a security feature.
+**Target, not in the prototype:** version in the path, token from Keycloak, an idempotency key on every writing call, errors as `application/problem+json`. The prototype sends the person in the header `X-Persona`. This is not a security feature.
 
 ## Languages
 
@@ -128,10 +152,10 @@ Target rules: version in the path, token from Keycloak, an idempotency key on ev
 | --- | --- |
 | Sign-in | Single sign-on with a second factor. Approval of high amounts asks for it again |
 | Roles | A role is always bound to an ENT, for example purchaser for FR01 |
-| Segregation of duties | Checked in Python and, for approving, ordering, confirming receipts and substitutes, again by database triggers |
+| Segregation of duties | Checked in Python and, for approving, ordering, confirming receipts, releasing an invoice (also after typed values) and substitutes, again by database triggers |
 | Database | The application role cannot delete or change the structure and cannot write to the event log directly. Roles, limits, tax rules and other master data are read only for it |
 | Reading and writing | Row-level security on every document table, see below |
-| Files | Virus scan, size limit, XML parser without external entities |
+| Files | Size limit, XML parser without external entities. Virus scan: target, not in the prototype |
 | Secrets | In a vault, never in code. Interfaces use certificates |
 | Transport and storage | TLS everywhere, encrypted disks and backups |
 | Administrators | Named accounts, time-limited rights, sessions recorded |
@@ -177,7 +201,7 @@ More than 99 % means at most 87.6 hours of downtime per year. The design aims hi
 | Restart after loss of the site | 4 hours |
 | Page response, 95 % of calls | Below 1 second |
 
-These are design targets. A load test must confirm them.
+These are proposals, not decided values. COMP has to confirm them, and a load test must show that they can be reached.
 
 ## Sizing
 
@@ -187,11 +211,14 @@ Planning load, estimated from the volumes per ENT in the [roadmap](10-roadmap.md
 | --- | --- | --- |
 | P2P service | 2 CPU, 4 GB | 3 |
 | Workers | 2 CPU, 4 GB | 2 |
+| Workers for text recognition | 2 CPU, 4 GB | 2, more in peaks |
 | Flowable | 2 CPU, 4 GB | 2 |
 | PostgreSQL | 8 CPU, 32 GB, 500 GB SSD | 3 |
 | Keycloak | 2 CPU, 2 GB | 2 |
 
-All ENTs share one installation. For the group's data volume, one cluster is enough. Only the event log is written one entry after the other, to keep the chain intact. This is the first point to measure in the load test.
+All ENTs share one installation. For the group's data volume, one cluster is enough. Only the event log is written one entry after the other, to keep the chain intact. No limit has been measured. This is the first point for the load test.
+
+**Text recognition.** A scanned page took 4 to 10 seconds in our [measurement](02-framework-evaluation.md#text-recognition). If half of the 1,000 invoices per day were scans with two pages, this would be 1,000 pages or at most 3 hours of computing time. It needs workers of its own, so that it never slows down the web pages. The share of scans is an assumption.
 
 ## Operation
 
@@ -214,12 +241,14 @@ All ENTs share one installation. For the group's data volume, one cluster is eno
 
 ## Tests done so far
 
+GitHub runs these suites for every pull request. The current numbers are in the [latest runs](https://github.com/syrom/P2P-concept/actions).
+
 | Test | Result |
 | --- | --- |
-| BPMN and DMN files on the Flowable 8.0.0 engine | 14 of 14 passed |
-| Business rules driven by a Flowable 8.0.0 server: all 36 cases equal to the built-in mode, early and second contract invoice, substitutes for running approvals, lost process, broken connections | 5 of 5 passed |
-| SQL model, triggers, reading and writing rights of every person, full demo data on PostgreSQL 19 | 21 of 21 passed |
-| Prototype functions | All passed, see [Test cases](09-test-cases.md) |
+| BPMN and DMN files on the Flowable 8.0.0 engine | Passed |
+| Business rules driven by a Flowable 8.0.0 server: all cases equal to the built-in mode, early and second contract invoice, substitutes for running approvals, lost process, broken connections | Passed |
+| SQL model, triggers, reading and writing rights of every person, full demo data on PostgreSQL 19 | Passed |
+| Prototype functions | Passed, see [Test cases](09-test-cases.md) |
 | Load, failover, penetration, real PSFT load | Not done. They need COMP's environment |
 
 ## If a managed PostgreSQL is used

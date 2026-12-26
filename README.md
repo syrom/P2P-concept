@@ -1,7 +1,5 @@
 # P2P-concept
 
-Self-build P2P concept to replace SaaS-solution. Established thru Perplexity Computer.
-
 A self-hosted purchase-to-pay system for about 15,000 employees and 35 entities, next to PSFT and KYRIBA. This repository holds the concept, the specification and a working prototype.
 
 ![Technical setup](docs/diagrams/architecture.svg)
@@ -28,7 +26,7 @@ python -m uvicorn app.main:app --port 8000
 
 Scans also need Tesseract 5 with its languages, for example `apt-get install tesseract-ocr tesseract-ocr-fra tesseract-ocr-deu tesseract-ocr-spa`. Without it, an accountant types the values of a scan. PDFs with text work either way.
 
-Then open http://localhost:8000. Choose a person at the top right. **Processes and tests** lists the 36 test cases. The guide is in [Test cases](docs/09-test-cases.md).
+Then open http://localhost:8000. Choose a person at the top right. **Processes and tests** lists all test cases. The guide is in [Test cases](docs/09-test-cases.md).
 
 With a real Flowable server as process engine:
 

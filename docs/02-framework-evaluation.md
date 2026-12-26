@@ -17,7 +17,7 @@ The requirement is unusual in three ways. Approvers are only known at run time. 
 | ERPNext, extended | Open ERP with buying functions | Finalist |
 | Camunda 8 | Process platform | Out: production use needs a paid Enterprise licence ([Camunda](https://docs.camunda.io/docs/reference/licenses/)) |
 | Operaton | Open successor of Camunda 7 | Reserve. Active releases ([Operaton](https://operaton.org/2026/12/18/operaton-2-2-3-and-2-3-0-m1-released/)). Runs BPMN, so it is the exit route from Flowable |
-| Odoo Community | Open ERP | Out: the free edition lacks full accounting ([ERP Pilot](https://www.erp-pilot.com/de/erp/odoo-community-vs-enterprise)) |
+| Odoo Community | Open ERP | Out: full accounting is only in the paid edition ([Odoo](https://www.odoo.com/blog/business-hacks-1/odoo-community-vs-odoo-enterprise-which-one-should-you-choose-for-your-business-2406)) |
 | PeopleSoft eProcurement | Oracle's own module in the existing ERP | The option to beat, see below |
 | Hyperledger Fabric or another shared chain | Shared ledger with partners | Out as a base. See [AI and event log](08-ai-and-event-log.md) |
 | BetterSpend, HexProcure and similar small projects | Ready open-source P2P | Out: too small a community for a system of record |
@@ -28,8 +28,8 @@ The requirement is unusual in three ways. Approvers are only known at run time. 
 
 **How it works.** One Python service holds the business rules. Flowable runs the flows as BPMN diagrams and the rule tables as DMN. PostgreSQL holds all data.
 
-- **For:** the diagram that audit reads is the file that runs. Flowable uses the Apache 2.0 licence ([Oreon IT](https://www.oreonit.com/camunda-vs-temporal-vs-flowable-workflow-engines/)). The approver list is passed in per requisition, which we tested on Flowable 8.0.0.
-- **Against:** the free edition has no user interface, form engine or operations dashboard ([Oreon IT](https://www.oreonit.com/camunda-vs-temporal-vs-flowable-workflow-engines/)). We build work lists and monitoring ourselves. It also adds one Java service to a Python stack.
+- **For:** the diagram that audit reads is the file that runs. Flowable uses the Apache 2.0 licence ([Flowable](https://www.flowable.com/open-source/docs/oss-introduction)). The approver list is passed in per requisition, which we tested on Flowable 8.0.0.
+- **Against:** since version 7 the free edition has no user interface, no admin application and no form engine ([Flowable release notes](https://github.com/flowable/flowable-engine/releases/tag/flowable-7.0.0)). We build work lists and monitoring ourselves. It also adds one Java service to a Python stack.
 
 ### 2. Python + PostgreSQL + Temporal
 
@@ -43,7 +43,7 @@ The requirement is unusual in three ways. Approvers are only known at run time. 
 **How it works.** ERPNext already has requests, supplier quotations, orders, receipts and invoices ([ERPNext manual](https://docs.frappe.io/erpnext/user/manual/en/buying)). COMP would extend it and connect it to PSFT.
 
 - **For:** fastest first version, many standard screens.
-- **Against:** it brings its own ledger, suppliers and accounts next to PSFT. Changes to core behaviour make upgrades harder. The licence is GPL-3.0 ([ERPNext](https://github.com/frappe/erpnext)). One implementer says that more than about 500 users need deliberate infrastructure design ([Mith](https://mith.tech/blog/erpnext-for-large-enterprises-india)); COMP has 15,000.
+- **Against:** it brings its own ledger, suppliers and accounts next to PSFT. Changes to core behaviour make upgrades harder. The licence is GPL-3.0 ([ERPNext](https://github.com/frappe/erpnext)). We found no official figure on installations of COMP's size, so a load test would be needed.
 
 ## Comparison
 
@@ -69,6 +69,14 @@ COMP already runs PSFT, and Oracle has committed to PeopleSoft support through a
 
 The own system is justified if COMP values run-time project approval across ENTs, independent evidence and AI support. Check the module's licence status and price before the pilot decision. This is the cheapest way to avoid an unnecessary build.
 
+## Not evaluated
+
+| Part | What was chosen | What was not compared |
+| --- | --- | --- |
+| Database | PostgreSQL, part of all finalists | Other databases, for example the one PSFT already runs on at COMP. If COMP has a standard database team, this deserves a short check |
+| Web pages | Plain JavaScript without a framework, enough for the prototype | A framework and a component library for production, with accessibility |
+| Reading pages with a language or vision model | Tesseract with fixed rules | A model on the same samples. It belongs to the test with real invoices ([issue 29](https://github.com/syrom/P2P-concept/issues/29)) |
+
 ## Text recognition
 
 Invoices without embedded data must be read from the page. **Choice: Tesseract, called through pytesseract.** It runs inside the P2P system, so no invoice leaves COMP. A PDF that contains its own text needs no recognition at all.
@@ -83,6 +91,8 @@ Invoices without embedded data must be read from the page. **Choice: Tesseract, 
 | Our time per page | 3.7 s, 10.1 s, 4.6 s | 3.0 s, 3.6 s, 3.2 s | Not measured | Not measured |
 
 Words found and times come from an [independent test with 190 pictures](https://prometheus-maker.github.io/notes/python-ocr-engines-compared.html) with default settings. "Our invoices" are 8 public samples from the [ZUGFeRD corpus](https://github.com/ZUGFeRD/corpus), turned into pictures, then made grainy and crooked (scan) or shaded and distorted (photo). The figures show how many of 48 values (number, date, supplier, net, tax, total) were right. The embedded data of each sample is the reference.
+
+**This was a single measurement during development.** The scripts and the exact list of samples were not kept, so nobody can repeat it as it was. The figures explain the choice, they do not prove a quality level. A repeatable test with real invoices is planned ([issue 29](https://github.com/syrom/P2P-concept/issues/29)). The author of the independent test also runs a paid tool based on two of these programs.
 
 What the test taught us:
 
