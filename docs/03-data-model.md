@@ -2,7 +2,7 @@
 
 Generated from [`db/core.sql`](../db/core.sql) by `tools/build_docs.py`. Change the SQL, not this file.
 
-The model has 45 tables in 7 domains. The same SQL runs on PostgreSQL (target) and DuckDB (prototype). An automated test loads all prototype data into PostgreSQL with every foreign key and check active.
+The model has 47 tables in 8 domains. The same SQL runs on PostgreSQL (target) and DuckDB (prototype). An automated test loads all prototype data into PostgreSQL with every foreign key and check active.
 
 ## The whole in one picture
 
@@ -40,7 +40,7 @@ erDiagram
 - **Tax per line and component.** `invoice_tax` holds one row per invoice line and tax type, so one invoice can mix rates and mechanisms.
 - **Dated rules.** Tax rules, approval limits and substitutes have validity dates. Old documents keep the rule that applied then.
 - **Masters stay where they are.** PSFT owns suppliers and accounts, HRTB owns people and hierarchy. This system keeps read-only copies.
-- **Access by ENT.** Row-level security filters requisitions, orders, invoices, contracts and budgets by the ENTs in the user's token. Supervision reads all.
+- **Access by person.** Row-level security on every document table: purchasers and accountants see their ENTs, requesters their own purchases, approvers only what they approve. See [Technical specification](05-technical-specification.md#who-sees-which-rows).
 
 ## Organisation and reference data
 
@@ -563,8 +563,8 @@ Purchase requisition.
 | `payment_type` | VARCHAR |  | Payment type |
 | `advance_pct` | DECIMAL(9,4) |  | Advance payment in percent |
 | `budget_id` | VARCHAR, optional | FK to `budget` | Budget checked |
-| `budget_result` | VARCHAR, optional |  | OK, OVER or NO_BUDGET |
-| `status` | VARCHAR |  | DRAFT, PENDING_APPROVAL, SOURCING, APPROVED, ORDERED, REJECTED, BUDGET_BLOCKED |
+| `budget_result` | VARCHAR, optional |  | OK, OVER, NO_BUDGET or BLOCKED |
+| `status` | VARCHAR |  | SUBMITTED, PENDING_APPROVAL, SOURCING, AWARDED, APPROVED, ORDERING, ORDERED, REJECTED, BUDGET_BLOCKED |
 | `created_at` | TIMESTAMP |  | Created |
 
 ### `requisition_line`
@@ -612,7 +612,7 @@ Sourcing event.
 | `pr_id` | VARCHAR | FK to `requisition` | Requisition |
 | `buyer_id` | VARCHAR | FK to `person` | Purchaser |
 | `due_date` | DATE |  | Deadline |
-| `status` | VARCHAR |  | OPEN, BIDS_IN or AWARDED |
+| `status` | VARCHAR |  | PREPARED, OPEN, BIDS_IN or AWARDED |
 | `awarded_supplier_id` | VARCHAR, optional | FK to `supplier` | Winner |
 | `award_reason` | VARCHAR, optional |  | Justification kept for audit |
 
@@ -811,7 +811,7 @@ Supplier invoice, advance invoice, credit note or card charge.
 | `iban` | VARCHAR, optional |  | Bank account printed on the invoice |
 | `payment_type` | VARCHAR |  | Payment type |
 | `intake_channel` | VARCHAR |  | APPROVED_PLATFORM, PEPPOL, EMAIL or CARD_FEED |
-| `status` | VARCHAR |  | EXCEPTION, READY, POSTED, REFUSED |
+| `status` | VARCHAR |  | RECEIVED, EXCEPTION, READY, RELEASED, POSTED, REFUSED |
 | `posted_by` | VARCHAR, optional |  | Accountant or SYSTEM for automatic posting |
 | `received_at` | TIMESTAMP |  | Arrival |
 | `source_xml` | VARCHAR, optional |  | Original structured invoice |
@@ -1018,3 +1018,44 @@ Every AI proposal with the human decision on it.
 | `person_id` | VARCHAR, optional | FK to `person` | User |
 | `outcome` | VARCHAR |  | PROPOSED, ACCEPTED, CHANGED or DISCARDED |
 | `created_at` | TIMESTAMP |  | Created |
+
+## Link to the process engine
+
+```mermaid
+erDiagram
+  PROCESS_COMMAND {
+    int seq PK
+  }
+  PROCESS_STEP {
+    string job_id PK
+  }
+```
+
+### `process_command`
+
+Order to the process engine, written in the same transaction as the business change.
+
+| Column | Type | Key | Meaning |
+| --- | --- | --- | --- |
+| `seq` | BIGINT | PK | Order of sending |
+| `business_key` | VARCHAR |  | Purchase, finding or run; sent one after the other per key |
+| `action` | VARCHAR |  | Start a process, finish a person's step, report an outside event |
+| `process_id` | VARCHAR |  | BPMN process |
+| `node_id` | VARCHAR, optional |  | BPMN step, empty for a start |
+| `assignee_id` | VARCHAR, optional |  | Approver whose step is finished |
+| `variables` | VARCHAR |  | JSON values for the process |
+| `target_id` | VARCHAR, optional |  | Task or waiting place found in the engine, stored before sending |
+| `status` | VARCHAR |  | State |
+| `created_at` | TIMESTAMP |  | Created |
+
+### `process_step`
+
+Automatic step already carried out, so that a repeated job has no second effect.
+
+| Column | Type | Key | Meaning |
+| --- | --- | --- | --- |
+| `job_id` | VARCHAR | PK | Job of the process engine |
+| `process_id` | VARCHAR |  | BPMN process |
+| `node_id` | VARCHAR |  | BPMN step |
+| `result` | VARCHAR |  | JSON values returned to the process |
+| `created_at` | TIMESTAMP |  | Done |

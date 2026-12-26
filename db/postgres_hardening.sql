@@ -93,33 +93,137 @@ CREATE TRIGGER sod BEFORE INSERT OR UPDATE ON approval_step FOR EACH ROW EXECUTE
 CREATE TRIGGER sod BEFORE INSERT OR UPDATE ON purchase_order FOR EACH ROW EXECUTE FUNCTION check_sod();
 
 -- 5. Database roles -----------------------------------------------------------
--- p2p_app: application, no DDL. p2p_audit: read only. Table owner is used by migrations only.
-DO $$ BEGIN CREATE ROLE p2p_app NOLOGIN; EXCEPTION WHEN duplicate_object THEN NULL; END $$; -- roles are shared by all databases of a server
-DO $$ BEGIN CREATE ROLE p2p_audit NOLOGIN; EXCEPTION WHEN duplicate_object THEN NULL; END $$; -- roles are shared by all databases of a server
-GRANT USAGE ON SCHEMA public TO p2p_app, p2p_audit;
-GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA public TO p2p_app;
-REVOKE UPDATE ON event_log, ledger_anchor, commitment, posting_line, receipt, receipt_line,
-                 invoice_tax, advance_settlement, deferral FROM p2p_app;
-REVOKE INSERT ON event_log FROM p2p_app;              -- only through append_event()
-REVOKE EXECUTE ON FUNCTION append_event(TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION append_event(TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT) TO p2p_app;
-GRANT SELECT ON ALL TABLES IN SCHEMA public TO p2p_audit;
-
--- 6. Row-level security by ENT -------------------------------------------------
--- The API sets  SET LOCAL p2p.ents = 'FR01,DE01'  from the signed-in user's token.
+-- p2p_app: requests of signed-in persons. p2p_worker: automatic steps and master data interfaces, sees all rows.
+-- p2p_audit: read only. None of them may change the schema; the table owner is used by migrations only.
 DO $$
-DECLARE t TEXT;
+DECLARE r TEXT;
 BEGIN
-  FOREACH t IN ARRAY ARRAY['requisition','purchase_order','invoice','contract','budget'] LOOP
-    EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);
-    EXECUTE format($p$CREATE POLICY ent_scope ON %I TO p2p_app
-      USING (ent_code = ANY (string_to_array(current_setting('p2p.ents', true), ',')))$p$, t);
-    EXECUTE format('CREATE POLICY audit_all ON %I FOR SELECT TO p2p_audit USING (true)', t);
+  FOREACH r IN ARRAY ARRAY['p2p_app','p2p_worker','p2p_audit'] LOOP
+    BEGIN
+      EXECUTE format('CREATE ROLE %I NOLOGIN', r);
+    EXCEPTION WHEN duplicate_object THEN NULL; -- roles are shared by all databases of a server
+    END;
+  END LOOP;
+END $$;
+GRANT USAGE ON SCHEMA public TO p2p_app, p2p_worker, p2p_audit;
+GRANT SELECT ON ALL TABLES IN SCHEMA public TO p2p_app, p2p_audit;
+GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA public TO p2p_worker;
+-- Persons change documents, their own substitutes and the catalogue. Master data, roles, limits and rules stay read only.
+GRANT INSERT, UPDATE ON txn, requisition, requisition_line, approval_step, rfq, rfq_bid, purchase_order, po_line, contract, contract_schedule,
+                        invoice, invoice_line, invoice_exception, asset_candidate, outbound_message, control_alert, ai_suggestion,
+                        delegation, catalogue, catalogue_item, catalogue_change TO p2p_app;
+GRANT INSERT ON commitment, receipt, receipt_line, invoice_tax, advance_settlement, posting_line, deferral, process_command TO p2p_app;
+REVOKE UPDATE ON event_log, ledger_anchor, commitment, posting_line, receipt, receipt_line,
+                 invoice_tax, advance_settlement, deferral FROM p2p_worker;
+REVOKE INSERT ON event_log FROM p2p_worker;           -- only through append_event()
+REVOKE SELECT ON process_command, process_step FROM p2p_app;
+REVOKE EXECUTE ON FUNCTION append_event(TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT), verify_event_log() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION append_event(TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT) TO p2p_app, p2p_worker;
+GRANT EXECUTE ON FUNCTION verify_event_log() TO p2p_worker, p2p_audit;  -- needs all rows
+
+-- 6. Row-level security --------------------------------------------------------
+-- The API sets only the person:  SET LOCAL p2p.person = '...'  from the signed-in user's token.
+-- What this person may see follows from the tables. No person set, or a person who has left: no documents.
+-- The functions run with the rights of the owner, so that one policy can look into a table protected by another.
+CREATE FUNCTION p2p_me() RETURNS TEXT LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  SELECT person_id FROM person WHERE person_id = current_setting('p2p.person', true) AND active
+$$;
+CREATE FUNCTION p2p_ents(VARIADIC p_roles TEXT[]) RETURNS SETOF TEXT LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  SELECT DISTINCT ent_code FROM role_assignment WHERE person_id = p2p_me() AND role = ANY (p_roles)
+$$;
+CREATE FUNCTION p2p_own() RETURNS SETOF TEXT LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  SELECT pr_id FROM requisition WHERE requester_id = p2p_me()
+$$;
+CREATE FUNCTION p2p_to_approve() RETURNS SETOF TEXT LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  SELECT pr_id FROM approval_step WHERE (approver_id = p2p_me() OR acting_id = p2p_me()) AND status <> 'CANCELLED'
+$$;
+CREATE FUNCTION p2p_txns(p_approver BOOLEAN) RETURNS SETOF TEXT LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  SELECT txn_id FROM requisition WHERE pr_id IN (SELECT p2p_own()) OR p_approver AND pr_id IN (SELECT p2p_to_approve())
+$$;
+CREATE FUNCTION p2p_contracts() RETURNS SETOF TEXT LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  SELECT contract_id FROM requisition WHERE contract_id IS NOT NULL AND (pr_id IN (SELECT p2p_own()) OR pr_id IN (SELECT p2p_to_approve()))
+$$;
+CREATE FUNCTION p2p_budgets() RETURNS SETOF TEXT LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  SELECT budget_id FROM budget b WHERE dimension = 'DPTMT' AND EXISTS (SELECT 1 FROM dptmt d WHERE d.dptmt_code = b.code AND d.manager_id = p2p_me())
+                                    OR dimension = 'PROJ' AND EXISTS (SELECT 1 FROM project p WHERE p.proj_code = b.code AND p.owner_id = p2p_me())
+$$;
+REVOKE EXECUTE ON FUNCTION p2p_me(), p2p_ents(TEXT[]), p2p_own(), p2p_to_approve(), p2p_txns(BOOLEAN), p2p_contracts(), p2p_budgets() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION p2p_me(), p2p_ents(TEXT[]), p2p_own(), p2p_to_approve(), p2p_txns(BOOLEAN), p2p_contracts(), p2p_budgets() TO p2p_app;
+
+-- One line per table: who sees a row, who adds one, who changes one. {ALL} are the ENTs of purchasers, accountants and
+-- supervision, {ACT} the same without supervision, which therefore reads documents and never writes them.
+-- A sub-select without reference to the row is evaluated once per query, not once per row.
+DO $$
+DECLARE p RECORD; r TEXT; k TEXT; v TEXT;
+BEGIN
+  FOR p IN SELECT * FROM (VALUES
+    ('txn', 'ent_code IN {ALL} OR txn_id IN (SELECT p2p_txns(true))', 'ent_code IN {ACT} OR ent_code IN {REQ}', 'ent_code IN {ACT}'),
+    ('requisition', 'ent_code IN {ALL} OR requester_id = {ME} OR pr_id IN {APPR}', 'requester_id = {ME} AND ent_code IN {REQ}', 'ent_code IN {ACT} OR requester_id = {ME} OR pr_id IN {APPR}'),
+    ('requisition_line', '{PR}', '{PR_ACT} OR pr_id IN {OWN}', NULL),
+    ('approval_step', '{PR}', '{PR_ACT} OR pr_id IN {OWN} OR pr_id IN {APPR}', '{PR_ACT} OR pr_id IN {APPR}'),
+    ('rfq', '{PR}', '{PR_ACT}', NULL),
+    ('rfq_bid', '{BID} IN {ALL})', '{BID} IN {ACT})', NULL),
+    ('purchase_order', 'ent_code IN {ALL} OR pr_id IN {OWN}', 'ent_code IN {ACT}', 'ent_code IN {ACT} OR pr_id IN {OWN}'),
+    ('po_line', '{PO}', '{PO_ACT}', '{PO_ACT} OR {PO_OWN}'),
+    ('receipt', '{PO}', 'received_by = {ME} AND ({PO_ACT} OR {PO_OWN})', NULL),
+    ('receipt_line', 'EXISTS (SELECT 1 FROM receipt x WHERE x.receipt_id = {T}.receipt_id)',
+                     'EXISTS (SELECT 1 FROM receipt x WHERE x.receipt_id = {T}.receipt_id AND x.received_by = {ME})', NULL),
+    -- Framework contracts are the source of the catalogue and, like the catalogue, visible to everybody.
+    ('contract', '{ME} IS NOT NULL AND contract_type = ''FRAMEWORK'' OR ent_code IN {ALL} OR owner_id = {ME} OR contract_id IN (SELECT p2p_contracts())', 'ent_code IN {ACT}', NULL),
+    ('contract_schedule', 'EXISTS (SELECT 1 FROM contract x WHERE x.contract_id = {T}.contract_id)',
+                          'EXISTS (SELECT 1 FROM contract x WHERE x.contract_id = {T}.contract_id AND x.ent_code IN {ACT})', NULL),
+    ('invoice', 'ent_code IN {ALL} OR txn_id IN (SELECT p2p_txns(false))', 'ent_code IN {ACT}', NULL),
+    ('invoice_line', '{INV}', '{INV_ACT}', NULL), ('invoice_tax', '{INV}', '{INV_ACT}', NULL), ('invoice_exception', '{INV}', '{INV_ACT}', NULL),
+    ('posting_line', '{INV}', '{INV_ACT}', NULL), ('asset_candidate', '{INV}', '{INV_ACT}', NULL), ('deferral', '{INV}', '{INV_ACT}', NULL),
+    ('advance_settlement', 'EXISTS (SELECT 1 FROM invoice x WHERE x.invoice_id = {T}.final_invoice_id)',
+                           'EXISTS (SELECT 1 FROM invoice x WHERE x.invoice_id = {T}.final_invoice_id AND x.ent_code IN {ACT})', NULL),
+    ('budget', 'ent_code IN {ALL} OR budget_id IN (SELECT p2p_budgets())', NULL, NULL),
+    ('commitment', 'EXISTS (SELECT 1 FROM budget x WHERE x.budget_id = {T}.budget_id)',
+                   'EXISTS (SELECT 1 FROM budget x WHERE x.budget_id = {T}.budget_id AND x.ent_code IN {ACT})', NULL),
+    ('outbound_message', '{TXN} IN {ALL})', '{TXN} IN {ACT})', NULL),
+    ('event_log', 'actor_id = {ME} OR txn_id IN (SELECT p2p_txns(false)) OR {SUP} AND txn_id IS NULL OR {TXN} IN {ALL})', NULL, NULL),
+    ('ledger_anchor', '{SUP}', NULL, NULL),
+    -- A blocked attempt raises a finding which its author cannot see.
+    ('control_alert', '{SUP}', 'status = ''OPEN'' AND {ME} IS NOT NULL', '{SUP}'),
+    ('ai_suggestion', 'person_id = {ME} OR {SUP}', 'person_id = {ME}', NULL),
+    ('delegation', 'true', 'delegator_id = {ME}', NULL),
+    ('catalogue', 'true', '{BUY}', NULL), ('catalogue_item', 'true', '{BUY}', NULL), ('catalogue_change', 'true', '{BUY}', NULL),
+    ('process_command', NULL, '{ME} IS NOT NULL', NULL),
+    ('process_step', NULL, NULL, NULL)
+  ) AS d (t, sees, adds, changes) LOOP
+    p.changes := COALESCE(p.changes, p.adds);  -- NULL: as for adding. Without the grant above, a table stays closed.
+    FOREACH r IN ARRAY ARRAY[
+      '{PR}>EXISTS (SELECT 1 FROM requisition x WHERE x.pr_id = {T}.pr_id)',
+      '{PR_ACT}>EXISTS (SELECT 1 FROM requisition x WHERE x.pr_id = {T}.pr_id AND x.ent_code IN {ACT})',
+      '{BID}>EXISTS (SELECT 1 FROM rfq y JOIN requisition x ON x.pr_id = y.pr_id WHERE y.rfq_id = {T}.rfq_id AND x.ent_code',
+      '{PO}>EXISTS (SELECT 1 FROM purchase_order x WHERE x.po_id = {T}.po_id)',
+      '{PO_ACT}>EXISTS (SELECT 1 FROM purchase_order x WHERE x.po_id = {T}.po_id AND x.ent_code IN {ACT})',
+      '{PO_OWN}>EXISTS (SELECT 1 FROM purchase_order x WHERE x.po_id = {T}.po_id AND x.pr_id IN {OWN})',
+      '{INV}>EXISTS (SELECT 1 FROM invoice x WHERE x.invoice_id = {T}.invoice_id)',
+      '{INV_ACT}>EXISTS (SELECT 1 FROM invoice x WHERE x.invoice_id = {T}.invoice_id AND x.ent_code IN {ACT})',
+      '{TXN}>EXISTS (SELECT 1 FROM txn x WHERE x.txn_id = {T}.txn_id AND x.ent_code',
+      '{SUP}>EXISTS (SELECT p2p_ents(''SUPERVISOR''))', '{BUY}>EXISTS (SELECT p2p_ents(''PURCHASER''))',
+      '{ALL}>(SELECT p2p_ents(''PURCHASER'', ''ACCOUNTANT'', ''SUPERVISOR''))', '{ACT}>(SELECT p2p_ents(''PURCHASER'', ''ACCOUNTANT''))',
+      '{REQ}>(SELECT p2p_ents(''REQUESTER''))', '{OWN}>(SELECT p2p_own())', '{APPR}>(SELECT p2p_to_approve())', '{ME}>(SELECT p2p_me())', '{T}>' || p.t] LOOP
+      k := split_part(r, '>', 1);
+      v := substr(r, length(k) + 2);
+      p.sees := replace(p.sees, k, v);
+      p.adds := replace(p.adds, k, v);
+      p.changes := replace(p.changes, k, v);
+    END LOOP;
+    EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', p.t);
+    EXECUTE format('CREATE POLICY worker_all ON %I TO p2p_worker USING (true)', p.t);
+    EXECUTE format('CREATE POLICY audit_all ON %I FOR SELECT TO p2p_audit USING (true)', p.t);
+    IF p.sees IS NOT NULL THEN EXECUTE format('CREATE POLICY person_sees ON %I FOR SELECT TO p2p_app USING (%s)', p.t, p.sees); END IF;
+    IF p.adds IS NOT NULL THEN EXECUTE format('CREATE POLICY person_adds ON %I FOR INSERT TO p2p_app WITH CHECK (%s)', p.t, p.adds); END IF;
+    IF p.changes IS NOT NULL THEN EXECUTE format('CREATE POLICY person_changes ON %I FOR UPDATE TO p2p_app USING (%s)', p.t, p.changes); END IF;
   END LOOP;
 END $$;
 
 -- 7. Indexes for the main worklists and controls --------------------------------
-CREATE INDEX ix_step_open ON approval_step (acting_id) WHERE status = 'PENDING';
+CREATE INDEX ix_step_open ON approval_step (acting_id, status);
+CREATE INDEX ix_step_approver ON approval_step (approver_id);
+CREATE INDEX ix_req_requester ON requisition (requester_id);
 CREATE INDEX ix_req_status ON requisition (ent_code, status);
 CREATE INDEX ix_po_status ON purchase_order (ent_code, status);
 CREATE INDEX ix_inv_status ON invoice (ent_code, status, due_date);

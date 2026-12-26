@@ -1,0 +1,85 @@
+name: Tests
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  prototype:
+    name: Prototype and documents
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: { python-version: "3.14", cache: pip, cache-dependency-path: prototype/requirements*.txt }
+      - run: pip install -r prototype/requirements-dev.txt
+      - run: python -m pytest -q tests
+        working-directory: prototype
+
+  database:
+    name: PostgreSQL 19
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:19
+        env: { POSTGRES_PASSWORD: test }
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -h 127.0.0.1" --health-interval 3s --health-retries 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: { python-version: "3.14", cache: pip, cache-dependency-path: prototype/requirements*.txt }
+      - run: pip install -r prototype/requirements-dev.txt "psycopg[binary]==3.3.11"
+      - run: python -m pytest -q tests/postgres
+        env: { P2P_PG_URL: "postgresql://postgres:test@127.0.0.1:5432/postgres" }
+
+  processes:
+    name: Process models on the Flowable engine
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with: { distribution: temurin, java-version: "21", cache: maven }
+      - run: mvn -B -q test
+        working-directory: tests/flowable
+
+  image:
+    name: Container image and Flowable server
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env: { BOTH: "-f compose.yaml -f compose.flowable.yaml" }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: { python-version: "3.14", cache: pip, cache-dependency-path: prototype/requirements*.txt }
+      - run: pip install -r prototype/requirements-dev.txt
+      - name: Image with the built-in mode
+        run: |
+          docker compose up --build --detach
+          python tools/smoke.py http://localhost:8000 built-in
+          docker compose down -v
+      - name: Business rules against the Flowable server
+        run: |
+          docker compose $BOTH up --detach flowable
+          for i in $(seq 90); do curl -sf -u rest-admin:test http://localhost:8090/flowable-rest/service/repository/deployments > /dev/null && break; sleep 2; done
+          cd prototype && python -m pytest -q tests/test_flowable.py
+        env: { FLOWABLE_TEST_URL: "http://localhost:8090/flowable-rest" }
+      - name: Image together with the Flowable server
+        run: |
+          docker compose $BOTH down -v
+          docker compose $BOTH up --detach
+          python tools/smoke.py http://localhost:8000 flowable
+          docker compose $BOTH restart prototype
+          python tools/smoke.py http://localhost:8000 flowable
+      - name: Logs
+        if: failure()
+        run: docker compose $BOTH logs --tail 80

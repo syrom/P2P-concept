@@ -18,12 +18,15 @@ from . import ai, scenarios, seed
 from .buying import Denied, Invalid
 from .db import DB, ROOT
 from .engine import Engine
+from .flow import BuiltIn
+from .flowable import Flowable, Rest
 
 STATIC = Path(__file__).parents[1] / "static"
 app = FastAPI(title="COMP P2P prototype", version="0.1")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])  # no cookies, no real login: demo data only
 db = DB(os.getenv("P2P_DB", ":memory:"))
-engine = Engine(db)
+FLOWABLE_URL = os.getenv("FLOWABLE_URL")  # empty: the built-in mode follows the BPMN files itself
+engine = Engine(db, (lambda e: Flowable(e, Rest(FLOWABLE_URL, os.getenv("FLOWABLE_USER", "rest-admin"), os.getenv("FLOWABLE_PASSWORD", "test")))) if FLOWABLE_URL else BuiltIn)
 
 
 def tables():
@@ -40,7 +43,11 @@ def first_load():
         db.con.execute(f'CREATE OR REPLACE TABLE snap."{t}" AS FROM main."{t}"')
 
 
+if FLOWABLE_URL:
+    engine.flow.prepare(fresh=not db.state("now"))
 first_load()
+if FLOWABLE_URL:
+    engine.flow.keep_working()
 
 
 @contextmanager
@@ -49,15 +56,17 @@ def unit(actor=None, txn=None, action="this step"):
     with db.lock:
         if actor and not db.one("SELECT 1 FROM person WHERE person_id = ?", actor):
             raise HTTPException(401, "Unknown person")
-        db.con.execute("BEGIN")
-        try:
+    try:
+        with db.tx():
             yield engine
-            db.con.execute("COMMIT")
-        except Exception as x:
-            db.con.execute("ROLLBACK")
-            if isinstance(x, Denied) and actor:
+    except Denied as x:
+        if actor:
+            with db.tx():
                 engine.denied(actor, txn, action, str(x))
-            raise
+        raise
+    finally:
+        if engine.flow.dirty:  # after the commit and without the lock
+            engine.flow.settle(txn)
 
 
 @app.exception_handler(Denied)
@@ -138,8 +147,13 @@ def txns():
 
 @app.get("/api/work")
 def work(x_persona: str = Header()):
+    open_steps = engine.flow.person_steps()  # None in the built-in mode, where the documents alone decide
     with unit(x_persona) as e:
         rows = txn_rows(e)
+        for t in rows:
+            n = t["open"]
+            if n and open_steps is not None and n["role"] not in ("SUPPLIER", "SYSTEM") and n["action"] != "receive" and (n["process"], n["node"], n["doc"] if n["process"] == "invoice_to_voucher" else t["txn_id"]) not in open_steps:
+                n["people"] = []  # the process engine has not reached this step
         boss = db.one("SELECT 1 FROM role_assignment WHERE person_id = ? AND role = 'SUPERVISOR'", x_persona)
         buyer = db.one("SELECT 1 FROM role_assignment WHERE person_id = ? AND role = 'PURCHASER'", x_persona)
         return out(dict(now=e.now, mine=[t for t in rows if t["open"] and x_persona in t["open"]["people"]],
@@ -197,12 +211,10 @@ def do(txn: str, body: Do, x_persona: str = Header()):
 
 @app.post("/api/txns/{txn}/advance")
 def advance(txn: str):
-    with db.lock:
-        # The scripted blocked attempt of S18 has to survive, so this runs its own rollback handling.
-        with unit() as e:
-            step = scenarios.advance(e, txn)
-        if not step:
-            raise Invalid("This transaction has no further step")
+    with unit() as e:
+        step = scenarios.advance(e, txn)
+    if not step:
+        raise Invalid("This transaction has no further step")
     return out(step)
 
 
@@ -392,6 +404,8 @@ def process_svg(pid: str):
 
 @app.post("/api/reset")
 def reset():
+    if FLOWABLE_URL:
+        raise Invalid("With Flowable the demo data is reset by emptying both databases: docker compose down -v")
     with unit():
         db.wipe()  # fresh tables: DuckDB may keep deleted keys in an index for a while
         for t in tables():
@@ -401,7 +415,7 @@ def reset():
 
 @app.get("/health")
 def health():
-    return dict(ok=True)
+    return dict(ok=True, process_engine="flowable" if FLOWABLE_URL else "built-in")
 
 
 if STATIC.exists():

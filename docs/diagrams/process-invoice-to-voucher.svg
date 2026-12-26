@@ -26,6 +26,7 @@
 <path data-flow="resolve_ap--gw_resolved" d="M1131 338 L1212 338" fill="none" stroke="#4A545C" stroke-width="1.4" marker-end="url(#arr)"/>
 <path data-flow="gw_resolved--refuse" d="M1256 338 L1275 338 L1275 222 L1337 222" fill="none" stroke="#4A545C" stroke-width="1.4" marker-end="url(#arr)"/>
 <path data-flow="gw_resolved--review" d="M1256 338 L1337 338" fill="none" stroke="#4A545C" stroke-width="1.4" marker-end="url(#arr)"/>
+<path data-flow="gw_resolved--gw_owner" d="M1234 360 L1234 375 L898 375 L898 360" fill="none" stroke="#4A545C" stroke-width="1.4" marker-end="url(#arr)"/>
 <path data-flow="refuse--end_refused" d="M1467 222 L1570 222 L1570 124" fill="none" stroke="#4A545C" stroke-width="1.4" marker-end="url(#arr)"/>
 <path data-flow="gw_auto--review" d="M1234 432 L1234 400 L1402 400 L1402 369" fill="none" stroke="#4A545C" stroke-width="1.4" marker-end="url(#arr)"/>
 <path data-flow="gw_auto--hand_over" d="M1256 454 L1505 454" fill="none" stroke="#4A545C" stroke-width="1.4" marker-end="url(#arr)"/>
@@ -105,7 +106,7 @@
 <text x="226" y="81" text-anchor="middle" font-size="12" fill="#1D252B" stroke="#fff" stroke-width="3" paint-order="stroke">Invoice arrives</text>
 <text x="898" y="491" text-anchor="middle" font-size="12" fill="#1D252B" stroke="#fff" stroke-width="3" paint-order="stroke">Exceptions?</text>
 <text x="871" y="367" text-anchor="end" font-size="12" fill="#1D252B" stroke="#fff" stroke-width="3" paint-order="stroke">Who decides?</text>
-<text x="1234" y="375" text-anchor="middle" font-size="12" fill="#1D252B" stroke="#fff" stroke-width="3" paint-order="stroke">Accepted?</text>
+<text x="1261" y="367" text-anchor="start" font-size="12" fill="#1D252B" stroke="#fff" stroke-width="3" paint-order="stroke">Accepted?</text>
 <text x="1570" y="81" text-anchor="middle" font-size="12" fill="#1D252B" stroke="#fff" stroke-width="3" paint-order="stroke">Refused</text>
 <text x="1234" y="491" text-anchor="middle" font-size="12" fill="#1D252B" stroke="#fff" stroke-width="3" paint-order="stroke">Within auto limit?</text>
 <text x="1738" y="487" text-anchor="middle" font-size="12" fill="#1D252B" stroke="#fff" stroke-width="3" paint-order="stroke">Voucher in PSFT</text>
@@ -115,6 +116,7 @@
 <text x="925" y="332" text-anchor="start" font-size="12" fill="#1D252B" stroke="#fff" stroke-width="3" paint-order="stroke">Tax, bank</text>
 <text x="1261" y="332" text-anchor="start" font-size="12" fill="#1D252B" stroke="#fff" stroke-width="3" paint-order="stroke">No</text>
 <text x="1261" y="353" text-anchor="start" font-size="12" fill="#1D252B" stroke="#fff" stroke-width="3" paint-order="stroke">Yes</text>
+<text x="1240" y="383" text-anchor="start" font-size="12" fill="#1D252B" stroke="#fff" stroke-width="3" paint-order="stroke">Other role</text>
 <text x="1240" y="417" text-anchor="start" font-size="12" fill="#1D252B" stroke="#fff" stroke-width="3" paint-order="stroke">No</text>
 <text x="1261" y="448" text-anchor="start" font-size="12" fill="#1D252B" stroke="#fff" stroke-width="3" paint-order="stroke">Yes</text>
 </svg>

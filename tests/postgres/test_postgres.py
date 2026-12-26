@@ -92,26 +92,19 @@ def test_duplicate_may_be_refused_but_not_posted(con):
     con.execute("UPDATE invoice SET status='REFUSED' WHERE invoice_id='I2'")
 
 
-def test_application_role_sees_only_its_entities(con):
-    with con.transaction():
-        con.execute("SET LOCAL ROLE p2p_app")
-        assert con.execute("SELECT count(*) FROM requisition").fetchone()[0] == 0
-        con.execute("SET LOCAL p2p.ents = 'DE01'")
-        assert con.execute("SELECT pr_id FROM requisition").fetchall() == [("R2",)]
-    with pytest.raises(psycopg.errors.InsufficientPrivilege):
-        with con.transaction():
-            con.execute("SET LOCAL ROLE p2p_app")
+def test_only_the_function_writes_the_log(con):
+    for role in ("p2p_app", "p2p_worker"):
+        with pytest.raises(psycopg.errors.InsufficientPrivilege), con.transaction():
+            con.execute(f"SET LOCAL ROLE {role}")
             con.execute("INSERT INTO event_log VALUES (999,now(),'x','x','x',NULL,NULL,NULL,NULL,'{}','x','y')")
-    with con.transaction():
+    with pytest.raises(psycopg.errors.InsufficientPrivilege), con.transaction():
         con.execute("SET LOCAL ROLE p2p_audit")
-        assert con.execute("SELECT count(*) FROM requisition").fetchone()[0] == 2
-        with pytest.raises(psycopg.errors.InsufficientPrivilege):
-            with con.transaction():
-                con.execute("DELETE FROM requisition")
+        con.execute("DELETE FROM requisition")
 
 
-def test_prototype_data_satisfies_the_target_schema(con):
-    """Loads all 25 played scenarios into PostgreSQL: foreign keys, checks and the event hashes must hold there too."""
+@pytest.fixture(scope="module")
+def demo(con):
+    """All 25 played scenarios in PostgreSQL. Loading them already proves foreign keys and checks."""
     pytest.importorskip("duckdb")
     import re
     import sys
@@ -135,6 +128,157 @@ def test_prototype_data_satisfies_the_target_schema(con):
                     cols = list(rows[0])
                     pg.cursor().executemany(f"INSERT INTO {t} ({', '.join(cols)}) VALUES ({', '.join(['%s'] * len(cols))})", [list(r.values()) for r in rows])
         pg.execute((DB / "postgres_hardening.sql").read_text(encoding="utf-8"))
-        assert pg.execute("SELECT count(*) FROM event_log").fetchone()[0] == src.val("SELECT count(*) FROM event_log") > 300
-        assert pg.execute("SELECT * FROM verify_event_log()").fetchall() == []
-        assert pg.execute("SELECT invoice_id FROM posting_line GROUP BY 1 HAVING sum(CASE side WHEN 'D' THEN amount ELSE -amount END) <> 0").fetchall() == []
+        yield pg, src
+
+
+def test_prototype_data_satisfies_the_target_schema(demo):
+    pg, src = demo
+    assert pg.execute("SELECT count(*) FROM event_log").fetchone()[0] == src.val("SELECT count(*) FROM event_log") > 300
+    assert pg.execute("SELECT * FROM verify_event_log()").fetchall() == []
+    assert pg.execute("SELECT invoice_id FROM posting_line GROUP BY 1 HAVING sum(CASE side WHEN 'D' THEN amount ELSE -amount END) <> 0").fetchall() == []
+
+
+# ---- reading and writing rights -------------------------------------------------
+KEYS = dict(txn="txn_id", requisition="pr_id", requisition_line="pr_id", approval_step="step_id", rfq="rfq_id", rfq_bid="rfq_id", purchase_order="po_id", po_line="po_id",
+            receipt="receipt_id", receipt_line="receipt_id", contract="contract_id", contract_schedule="contract_id", invoice="invoice_id", invoice_line="invoice_id",
+            invoice_tax="invoice_id", invoice_exception="exception_id", posting_line="invoice_id", asset_candidate="asset_id", deferral="invoice_id",
+            advance_settlement="final_invoice_id", budget="budget_id", commitment="commitment_id", outbound_message="message_id", event_log="seq",
+            ledger_anchor="anchor_date", control_alert="alert_id", ai_suggestion="suggestion_id")
+
+
+def expected(src, who):
+    """The rule of docs/05 written a second time, in Python and without SQL: {table: visible keys}."""
+    T = {t: src.q(f"SELECT * FROM {t}") for t in [*KEYS, "role_assignment", "dptmt", "project"]}
+    has = lambda *roles: {r["ent_code"] for r in T["role_assignment"] if r["person_id"] == who and r["role"] in roles}  # noqa: E731
+    wide, boss = has("PURCHASER", "ACCOUNTANT", "SUPERVISOR"), bool(has("SUPERVISOR"))
+    own = {r["pr_id"] for r in T["requisition"] if r["requester_id"] == who}
+    approves = {r["pr_id"] for r in T["approval_step"] if who in (r["approver_id"], r["acting_id"]) and r["status"] != "CANCELLED"}
+    pr = {r["pr_id"]: r for r in T["requisition"]}
+    own_txn = {pr[p]["txn_id"] for p in own}
+    ent = {r["txn_id"]: r["ent_code"] for r in T["txn"]}
+    codes = {("DPTMT", d["dptmt_code"]) for d in T["dptmt"] if d["manager_id"] == who} | {("PROJ", p["proj_code"]) for p in T["project"] if p["owner_id"] == who}
+    see = {}
+    see["requisition"] = {p for p, r in pr.items() if r["ent_code"] in wide} | own | approves
+    see["txn"] = {t for t, e in ent.items() if e in wide} | {pr[p]["txn_id"] for p in own | approves}
+    see["purchase_order"] = {r["po_id"] for r in T["purchase_order"] if r["ent_code"] in wide or r["pr_id"] in own}
+    see["invoice"] = {r["invoice_id"] for r in T["invoice"] if r["ent_code"] in wide or r["txn_id"] in own_txn}
+    see["contract"] = {r["contract_id"] for r in T["contract"] if r["contract_type"] == "FRAMEWORK" or r["ent_code"] in wide or r["owner_id"] == who} | {pr[p]["contract_id"] for p in own | approves} - {None}
+    see["budget"] = {r["budget_id"] for r in T["budget"] if r["ent_code"] in wide or (r["dimension"], r["code"]) in codes}
+    see["rfq"] = {r["rfq_id"] for r in T["rfq"] if r["pr_id"] in see["requisition"]}
+    see["rfq_bid"] = {r["rfq_id"] for r in T["rfq"] if pr[r["pr_id"]]["ent_code"] in wide}
+    see["outbound_message"] = {r["message_id"] for r in T["outbound_message"] if ent[r["txn_id"]] in wide}
+    see["event_log"] = {r["seq"] for r in T["event_log"] if r["actor_id"] == who or r["txn_id"] in own_txn or ent.get(r["txn_id"]) in wide or boss and not r["txn_id"]}
+    see["ledger_anchor"] = {r["anchor_date"] for r in T["ledger_anchor"] if boss}
+    see["control_alert"] = {r["alert_id"] for r in T["control_alert"] if boss}
+    see["ai_suggestion"] = {r["suggestion_id"] for r in T["ai_suggestion"] if boss or r["person_id"] == who}
+    see["receipt"] = {r["receipt_id"] for r in T["receipt"] if r["po_id"] in see["purchase_order"]}
+    for child, parent, key in [("requisition_line", "requisition", "pr_id"), ("approval_step", "requisition", "pr_id"), ("po_line", "purchase_order", "po_id"), ("receipt_line", "receipt", "receipt_id"),
+                               ("contract_schedule", "contract", "contract_id"), ("commitment", "budget", "budget_id"), ("advance_settlement", "invoice", "final_invoice_id"),
+                               *((t, "invoice", "invoice_id") for t in ("invoice_line", "invoice_tax", "invoice_exception", "posting_line", "asset_candidate", "deferral"))]:
+        see[child] = {r[KEYS[child]] for r in T[child] if r[key] in see[parent]}
+    return see
+
+
+class As:
+    """One person's connection: application role and person, everything rolled back at the end."""
+
+    def __init__(self, pg, who, role="p2p_app"):
+        self.pg, self.who, self.role = pg, who, role
+
+    def __enter__(self):
+        self.t = self.pg.transaction(force_rollback=True)
+        self.t.__enter__()
+        self.pg.execute(f"SET LOCAL ROLE {self.role}")
+        self.pg.execute("SELECT set_config('p2p.person', %s, true)", (self.who,))
+        return self
+
+    def __exit__(self, *x):
+        return self.t.__exit__(*x)
+
+    def keys(self, table):
+        return {r[0] for r in self.pg.execute(f"SELECT {KEYS[table]} FROM {table}")}
+
+    def changed(self, sql, *args):
+        """Rows changed, or None when refused."""
+        try:
+            with self.pg.transaction():
+                return self.pg.execute(sql, args).rowcount
+        except psycopg.errors.InsufficientPrivilege:
+            return None
+
+
+def test_every_person_sees_exactly_the_rows_of_the_rule(demo):
+    pg, src = demo
+    for who in [r["person_id"] for r in src.q("SELECT person_id FROM person")]:
+        rule = expected(src, who)
+        with As(pg, who) as me:
+            for t in KEYS:
+                assert me.keys(t) == rule[t], f"{who} on {t}"
+
+
+def test_approver_from_another_ent_sees_only_the_requisition(demo):
+    pg, src = demo
+    r = src.one("""SELECT s.acting_id, q.* FROM approval_step s JOIN requisition q USING (pr_id) JOIN person p ON p.person_id = s.acting_id JOIN purchase_order o USING (pr_id)
+                   WHERE p.ent_code <> q.ent_code AND NOT EXISTS (SELECT 1 FROM role_assignment a WHERE a.person_id = s.acting_id AND a.role IN ('PURCHASER', 'ACCOUNTANT', 'SUPERVISOR')) LIMIT 1""")
+    with As(pg, r["acting_id"]) as me:
+        for t, n in dict(requisition=1, requisition_line=None, approval_step=None, purchase_order=0, invoice=0).items():
+            found = pg.execute(f"SELECT count(*) FROM {t} WHERE {'txn_id' if t == 'invoice' else 'pr_id'} = %s", (r["txn_id"] if t == "invoice" else r["pr_id"],)).fetchone()[0]
+            assert found == n if n is not None else found > 0, t
+        assert me.changed("UPDATE approval_step SET comment = 'x' WHERE pr_id = %s", r["pr_id"])
+
+
+def test_no_person_no_rows_and_other_roles_see_all(demo):
+    pg, src = demo
+    pg.execute("INSERT INTO person SELECT 'gone', 'Gone', ent_code, dptmt_code, manager_id, job_title, false FROM person WHERE person_id = 'sofia'")
+    pg.execute("INSERT INTO role_assignment SELECT 'gone', role, ent_code FROM role_assignment WHERE person_id = 'sofia'")
+    for who in ("", "nobody", "gone"):
+        with As(pg, who) as me:
+            assert not {t for t in KEYS if me.keys(t)}
+    for role in ("p2p_worker", "p2p_audit"):
+        with As(pg, "", role):
+            for t in KEYS:
+                assert pg.execute(f"SELECT count(*) FROM {t}").fetchone()[0] == src.val(f"SELECT count(*) FROM {t}")
+
+
+def test_writing_follows_the_same_borders(demo):
+    pg, src = demo
+    pr = src.one("SELECT * FROM requisition WHERE requester_id = 'camille' ORDER BY pr_id LIMIT 1")
+    new = """INSERT INTO requisition (pr_id,txn_id,ent_code,requester_id,title,justification,channel,coding_basis,dptmt_code,currency,total_net,total_eur,payment_type,advance_pct,status,created_at)
+             SELECT 'PR-X',txn_id,%s,%s,title,justification,channel,coding_basis,dptmt_code,currency,total_net,total_eur,payment_type,advance_pct,status,created_at FROM requisition WHERE pr_id = %s"""
+    with As(pg, "camille") as me:
+        assert me.changed(new, "FR01", "camille", pr["pr_id"]) == 1
+        assert me.changed(new, "DE01", "camille", pr["pr_id"]) is None  # an ENT without a role
+        assert me.changed(new, "FR01", "hugo", pr["pr_id"]) is None  # in the name of somebody else
+        assert me.changed("UPDATE requisition SET title = 'x' WHERE requester_id <> 'camille'") == 0
+        assert me.changed("INSERT INTO role_assignment VALUES ('camille', 'ACCOUNTANT', 'FR01')") is None
+        assert me.changed("UPDATE approval_limit SET limit_eur = 1") is None
+        assert me.changed("INSERT INTO delegation VALUES ('hugo', 'camille', current_date, current_date)") is None
+        assert me.changed("INSERT INTO control_alert VALUES ('A-X', 'Blocked attempt', 'LOW', NULL, 'x', 'OPEN', NULL, NULL, now())") == 1
+        assert me.changed("UPDATE catalogue_item SET price = 1") == 0
+        assert me.changed("INSERT INTO process_step VALUES ('j', 'p', 'n', '{}', now())") is None
+    with As(pg, "nadia") as me:  # supervision reads documents and changes only findings
+        for t, c in dict(requisition="title", purchase_order="status", contract="title", invoice_exception="detail").items():
+            assert me.changed(f"UPDATE {t} SET {c} = 'x'") == 0, t
+        assert me.changed("UPDATE control_alert SET conclusion = 'x'") > 0
+    with As(pg, "ryan") as me:  # accounting for North America
+        ents = {r[0] for r in pg.execute("SELECT p2p_ents('ACCOUNTANT')")}
+        assert ents and "FR01" not in ents
+        assert me.changed("UPDATE invoice_exception SET detail = 'x' WHERE invoice_id IN (SELECT invoice_id FROM invoice WHERE ent_code = 'FR01')") == 0
+        inv = src.val("SELECT invoice_id FROM invoice WHERE ent_code = 'FR01' LIMIT 1")
+        assert me.changed("INSERT INTO invoice_exception VALUES ('E-X', %s, 'AMOUNT', 'x', 'ACCOUNTANT', 'OPEN', NULL, NULL)", inv) is None
+
+
+def test_every_table_is_covered(demo):
+    """A new table must be placed on purpose: with row rules, or in this list of data everybody may read."""
+    pg, _ = demo
+    free = {r[0] for r in pg.execute("SELECT relname FROM pg_class WHERE relkind = 'r' AND relnamespace = 'public'::regnamespace AND NOT relrowsecurity")}
+    assert free == {"ent", "group_acct", "local_acct", "person", "role_assignment", "dptmt", "project", "project_approver", "approval_limit", "fx_rate", "supplier", "category", "tax_rule", "policy"}
+
+
+def test_cancelled_step_gives_no_access(demo):
+    pg, src = demo
+    r = src.one("SELECT s.pr_id, s.acting_id FROM approval_step s JOIN person p ON p.person_id = s.acting_id WHERE p.person_id = 'karen' LIMIT 1")
+    with pg.transaction(force_rollback=True):
+        pg.execute("UPDATE approval_step SET status = 'CANCELLED' WHERE pr_id = %s", (r["pr_id"],))
+        with As(pg, r["acting_id"]) as me:
+            assert r["pr_id"] not in me.keys("requisition")

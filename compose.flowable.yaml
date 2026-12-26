@@ -1,0 +1,37 @@
+# The prototype with a real Flowable server instead of the built-in mode:
+#   docker compose -f compose.yaml -f compose.flowable.yaml up --build
+# The P2P data and the engine belong together. To start again from zero, empty both: the same command with "down -v".
+services:
+  prototype:
+    depends_on:
+      flowable: { condition: service_started }
+    environment:
+      FLOWABLE_URL: http://flowable:8080/flowable-rest
+      FLOWABLE_USER: rest-admin
+      FLOWABLE_PASSWORD: ${FLOWABLE_PASSWORD:-test}
+    healthcheck: { start_period: 300s }  # waits for the server, then plays all scenarios through it
+  flowable:
+    image: flowable/flowable-rest:8.0.0
+    depends_on:
+      flowable-db: { condition: service_healthy }
+    ports: ["127.0.0.1:8090:8080"]
+    environment:
+      SPRING_DATASOURCE_DRIVER_CLASS_NAME: org.postgresql.Driver
+      SPRING_DATASOURCE_URL: jdbc:postgresql://flowable-db:5432/flowable
+      SPRING_DATASOURCE_USERNAME: flowable
+      SPRING_DATASOURCE_PASSWORD: ${FLOWABLE_DB_PASSWORD:-flowable}
+      FLOWABLE_REST_APP_ADMIN_PASSWORD: ${FLOWABLE_PASSWORD:-test}
+      FLOWABLE_REST_APP_CREATE_DEMO_DEFINITIONS: "false"
+  flowable-db:
+    image: postgres:19
+    environment:
+      POSTGRES_USER: flowable
+      POSTGRES_DB: flowable
+      POSTGRES_PASSWORD: ${FLOWABLE_DB_PASSWORD:-flowable}
+    volumes: [flowable-data:/var/lib/postgresql]
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -h 127.0.0.1 -U flowable"]
+      interval: 3s
+      retries: 40
+volumes:
+  flowable-data:

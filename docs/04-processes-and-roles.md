@@ -17,6 +17,7 @@ flowchart LR
   P --> K[(KYRIBA)]
   A[Supervision] -. watches every step .-> R
   A -.-> I
+  A -- finding --> V[Finding review]
 ```
 
 The system starts with a need and ends when PSFT holds the voucher. Creating and executing payments belongs to PSFT and KYRIBA.
@@ -50,7 +51,7 @@ flowchart TD
 
 - **DPTMT_CODE:** the route follows the reporting line in HRTB until someone has a sufficient limit. Everybody on the way approves.
 - **PROJ_CODE:** the requester picks approvers for each requisition from the people allowed for that project. They may work in any ENT. The project owner is always included.
-- **Engine:** Flowable receives the finished list and creates one task per person. This is why the route can differ for every requisition without changing the process.
+- **Engine:** the approval route is built by an automatic step. Flowable receives the finished list and creates one task per person. This is why the route can differ for every requisition without changing the process.
 - **Higher award:** if a sourcing event ends above the approved amount, a new round of approvals starts.
 
 ## Requisition to order
@@ -138,22 +139,34 @@ Executable file: [`long_term_contract.bpmn`](../processes/long_term_contract.bpm
 | Step | Who | Type | What happens | Control or rule |
 | --- | --- | --- | --- | --- |
 | Record terms and instalments | Purchaser | Person | Records terms, notice period, instalments, mandate and lease flag. | Leases are marked for IFRS 16 review. |
+| Check budget, build route | P2P system | Automatic | Checks the budget of the first year and builds the approval route. | A contract over a blocked budget ends here. |
 | Approve contract | Approver | Person | Approves the full contract value. | The limit is checked against the total, not one instalment. |
+| Release reservation | P2P system | Automatic | Gives the reserved budget back after a refusal. |  |
 | Create instalment plan | P2P system | Automatic | Creates the instalment plan and commits budget year by year. | Later years are charged to their own budget. |
 | Next instalment due | P2P system | Timer | Waits for the next due date. | A missing invoice becomes visible. |
+| Receive instalment invoice | P2P system | External | Takes the invoice of this instalment. | One instalment at a time. An early invoice brings the due date forward, a second one waits. |
 | Process invoice | P2P system | Sub-process | Processes the instalment invoice. | Compared with the plan. No separate order or receipt. |
 
-## Supervision and audit
+## Daily supervision run
 
-![Supervision and audit](diagrams/process-supervision.svg)
+![Daily supervision run](diagrams/process-supervision.svg)
 
 Executable file: [`supervision.bpmn`](../processes/supervision.bpmn)
 
 | Step | Who | Type | What happens | Control or rule |
 | --- | --- | --- | --- | --- |
-| Run automatic controls | P2P system | Automatic | Runs rule checks: order splitting, notice dates, payment terms. | The rules are listed in the controls section below. |
+| Run automatic controls | P2P system | Automatic | Runs rule checks: order splitting, notice dates, payment terms, and compares the engine with the documents. | The rules are listed in the controls section below. |
 | Verify event log | P2P system | Automatic | Recalculates every fingerprint in the event log. | The first altered entry is named. |
-| Seal the day with a timestamp | P2P system | Automatic | Seals each closed day and requests a qualified timestamp. | Proves that the log existed in this form on that day. |
+| Seal the closed days | P2P system | Automatic | Seals each closed day and requests a qualified timestamp. | Proves that the log existed in this form on that day. |
+
+## Review of a finding
+
+![Review of a finding](diagrams/process-finding-review.svg)
+
+Executable file: [`finding_review.bpmn`](../processes/finding_review.bpmn)
+
+| Step | Who | Type | What happens | Control or rule |
+| --- | --- | --- | --- | --- |
 | Review finding | Supervision | Person | Reviews a finding and writes a conclusion. | Supervision reads everything but cannot approve, order or post. |
 | Agree corrective action | Supervision | Person | Agrees the corrective action with the process owner. |  |
 | Record conclusion | P2P system | Automatic | Stores the conclusion in the event log. |  |

@@ -56,7 +56,7 @@ The prototype shows the functions. It is not the production system.
 | Topic | Prototype | Target |
 | --- | --- | --- |
 | Database | DuckDB, one file or memory | PostgreSQL cluster. The same SQL model is already tested there |
-| Processes | Python follows the steps of the BPMN files | Flowable runs the BPMN files. They are already tested on the engine |
+| Processes | Python follows the BPMN files itself. With a setting, a Flowable server runs them | Flowable server. All test cases already give the same result there |
 | Sign-in | Choose a person from a list | Single sign-on |
 | Reading rights | Everyone sees everything | Own purchases, own ENT, supervision sees all |
 | PSFT, KYRIBA, suppliers | Simulated, messages can be viewed | Real interfaces |
@@ -74,7 +74,7 @@ These values are placeholders, not COMP policy.
 | Automatic posting of clean invoices up to | EUR 2,000 gross |
 | Asset only from a unit price of | EUR 500 |
 | Catalogue price increase accepted automatically up to | 3 % |
-| Volume for sizing | 60,000 requisitions and 120,000 invoices per year |
+| Volume for sizing (example, not the figures of COMP) | 60,000 requisitions and 120,000 invoices per year |
 | Approval limits, budgets, accounts, tax IDs in the demo | Invented |
 
 ## The three points that need attention first

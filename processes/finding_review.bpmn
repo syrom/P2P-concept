@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:flowable="http://flowable.org/bpmn" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:omgdc="http://www.omg.org/spec/DD/20100524/DC" xmlns:omgdi="http://www.omg.org/spec/DD/20100524/DI" targetNamespace="https://comp.example/p2p">
+<collaboration id="collab_finding_review"><participant id="pool_finding_review" name="Review of a finding" processRef="finding_review"/></collaboration>
+<process id="finding_review" name="Review of a finding" isExecutable="true">
+<laneSet>
+<lane id="lane_finding_review_0" name="Supervision"><flowNodeRef>review_alert</flowNodeRef><flowNodeRef>gw_confirmed</flowNodeRef><flowNodeRef>corrective</flowNodeRef></lane>
+<lane id="lane_finding_review_1" name="P2P system"><flowNodeRef>start_finding</flowNodeRef><flowNodeRef>record_conclusion</flowNodeRef><flowNodeRef>end_finding</flowNodeRef></lane>
+</laneSet>
+<startEvent id="start_finding" name="Finding raised"/>
+<userTask id="review_alert" name="Review finding" flowable:candidateGroups="SUPERVISOR"/>
+<exclusiveGateway id="gw_confirmed" name="Confirmed?"/>
+<userTask id="corrective" name="Agree corrective action" flowable:candidateGroups="SUPERVISOR"/>
+<serviceTask id="record_conclusion" name="Record conclusion" flowable:type="external-worker" flowable:topic="finding_review.record_conclusion"/>
+<endEvent id="end_finding" name="Closed"/>
+<sequenceFlow id="f_finding_review_0" sourceRef="start_finding" targetRef="review_alert"></sequenceFlow>
+<sequenceFlow id="f_finding_review_1" sourceRef="review_alert" targetRef="gw_confirmed"></sequenceFlow>
+<sequenceFlow id="f_finding_review_2" sourceRef="gw_confirmed" targetRef="corrective" name="Yes"><conditionExpression xsi:type="tFormalExpression">${confirmed == true}</conditionExpression></sequenceFlow>
+<sequenceFlow id="f_finding_review_3" sourceRef="gw_confirmed" targetRef="record_conclusion" name="No"><conditionExpression xsi:type="tFormalExpression">${confirmed == false}</conditionExpression></sequenceFlow>
+<sequenceFlow id="f_finding_review_4" sourceRef="corrective" targetRef="record_conclusion"></sequenceFlow>
+<sequenceFlow id="f_finding_review_5" sourceRef="record_conclusion" targetRef="end_finding"></sequenceFlow>
+</process>
+<bpmndi:BPMNDiagram id="dia_finding_review"><bpmndi:BPMNPlane id="plane_finding_review" bpmnElement="collab_finding_review">
+<bpmndi:BPMNShape id="s_pool_finding_review" bpmnElement="pool_finding_review" isHorizontal="true"><omgdc:Bounds x="72" y="48" width="1078" height="232"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_lane_finding_review_0" bpmnElement="lane_finding_review_0" isHorizontal="true"><omgdc:Bounds x="102" y="48" width="1048" height="116"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_lane_finding_review_1" bpmnElement="lane_finding_review_1" isHorizontal="true"><omgdc:Bounds x="102" y="164" width="1048" height="116"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_start_finding" bpmnElement="start_finding"><omgdc:Bounds x="208.0" y="204.0" width="36" height="36"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_review_alert" bpmnElement="review_alert"><omgdc:Bounds x="329.0" y="75.0" width="130" height="62"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_gw_confirmed" bpmnElement="gw_confirmed"><omgdc:Bounds x="540.0" y="84.0" width="44" height="44"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_corrective" bpmnElement="corrective"><omgdc:Bounds x="665.0" y="75.0" width="130" height="62"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_record_conclusion" bpmnElement="record_conclusion"><omgdc:Bounds x="833.0" y="191.0" width="130" height="62"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_end_finding" bpmnElement="end_finding"><omgdc:Bounds x="1048.0" y="204.0" width="36" height="36"/></bpmndi:BPMNShape>
+<bpmndi:BPMNEdge id="e_finding_review_0" bpmnElement="f_finding_review_0"><omgdi:waypoint x="226.0" y="204.0"/><omgdi:waypoint x="226.0" y="106.0"/><omgdi:waypoint x="329.0" y="106.0"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="e_finding_review_1" bpmnElement="f_finding_review_1"><omgdi:waypoint x="459.0" y="106.0"/><omgdi:waypoint x="540.0" y="106.0"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="e_finding_review_2" bpmnElement="f_finding_review_2"><omgdi:waypoint x="584.0" y="106.0"/><omgdi:waypoint x="665.0" y="106.0"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="e_finding_review_3" bpmnElement="f_finding_review_3"><omgdi:waypoint x="562.0" y="128.0"/><omgdi:waypoint x="562.0" y="222.0"/><omgdi:waypoint x="833.0" y="222.0"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="e_finding_review_4" bpmnElement="f_finding_review_4"><omgdi:waypoint x="795.0" y="106.0"/><omgdi:waypoint x="898.0" y="106.0"/><omgdi:waypoint x="898.0" y="191.0"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="e_finding_review_5" bpmnElement="f_finding_review_5"><omgdi:waypoint x="963.0" y="222.0"/><omgdi:waypoint x="1048.0" y="222.0"/></bpmndi:BPMNEdge>
+</bpmndi:BPMNPlane></bpmndi:BPMNDiagram></definitions>

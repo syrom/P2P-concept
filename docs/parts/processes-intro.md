@@ -17,6 +17,7 @@ flowchart LR
   P --> K[(KYRIBA)]
   A[Supervision] -. watches every step .-> R
   A -.-> I
+  A -- finding --> V[Finding review]
 ```
 
 The system starts with a need and ends when PSFT holds the voucher. Creating and executing payments belongs to PSFT and KYRIBA.
@@ -50,5 +51,5 @@ flowchart TD
 
 - **DPTMT_CODE:** the route follows the reporting line in HRTB until someone has a sufficient limit. Everybody on the way approves.
 - **PROJ_CODE:** the requester picks approvers for each requisition from the people allowed for that project. They may work in any ENT. The project owner is always included.
-- **Engine:** Flowable receives the finished list and creates one task per person. This is why the route can differ for every requisition without changing the process.
+- **Engine:** the approval route is built by an automatic step. Flowable receives the finished list and creates one task per person. This is why the route can differ for every requisition without changing the process.
 - **Higher award:** if a sourcing event ends above the approved amount, a new round of approvals starts.

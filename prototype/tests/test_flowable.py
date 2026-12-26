@@ -1,0 +1,104 @@
+"""The same business rules driven by a real Flowable server. Needs an empty engine that belongs to the tests alone:
+FLOWABLE_TEST_URL=http://localhost:8090/flowable-rest python -m pytest tests/test_flowable.py"""
+import os
+from collections import Counter
+
+import pytest
+from app import flowable, scenarios, seed
+from app.db import DB
+from app.engine import Engine
+
+URL = os.environ.get("FLOWABLE_TEST_URL")
+pytestmark = pytest.mark.skipif(not URL, reason="FLOWABLE_TEST_URL is not set")
+LOG = "SELECT txn_id, process_id, node_id, action, actor_id, doc_id FROM event_log ORDER BY txn_id, doc_id, seq"  # parallel documents may overtake each other
+
+
+def server():
+    return flowable.Rest(URL, os.environ.get("FLOWABLE_TEST_USER", "rest-admin"), os.environ.get("FLOWABLE_TEST_PASSWORD", "test"))
+
+
+def world(rest=None, full=True):
+    db = DB()
+    seed.load(db)
+    e = Engine(db, rest and (lambda x: flowable.Flowable(x, rest)))
+    if rest:
+        plain = server()
+        for kind in ("runtime/process-instances", "history/historic-process-instances"):
+            while found := plain("GET", f"/service/{kind}?size=200")["data"]:
+                for p in found:
+                    plain("DELETE", f"/service/{kind}/{p['id']}")
+        e.flow.prepare(fresh=True)
+    scenarios.load_demo(e, full)
+    return e
+
+
+def same(a, b):
+    """Equal steps per purchase, equal amounts and, in Flowable, exactly the open steps of the documents."""
+    for x, y in zip(a.db.q(LOG), b.db.q(LOG), strict=True):
+        assert x == y
+    for q in ("SELECT invoice_id, status, payable_amount FROM invoice ORDER BY 1", "SELECT * FROM posting_line ORDER BY ALL",
+              "SELECT budget_id, kind, doc_type, doc_id, amount_eur FROM commitment ORDER BY ALL", "SELECT rule, txn_id FROM control_alert ORDER BY ALL", "SELECT target, message_type, txn_id, ref_id FROM outbound_message ORDER BY ALL"):
+        assert a.db.q(q) == b.db.q(q), q
+    assert b.flow.snapshot()[1] == b.open_steps()
+    assert not b.db.q("SELECT * FROM process_command WHERE status <> 'DONE'")
+
+
+@pytest.fixture(scope="module")
+def pair():
+    return world(), world(server())
+
+
+def test_all_scenarios_equal_the_built_in_mode(pair):
+    same(*pair)
+
+
+def test_early_and_second_contract_invoice(pair):
+    """The first invoice brings the due date forward. The second one arrives meanwhile and may not take the next instalment."""
+    for e in pair:
+        i = e.db.one("SELECT * FROM invoice JOIN txn USING (txn_id) WHERE scenario = 'S05' AND status = 'POSTED' ORDER BY invoice_id LIMIT 1")
+
+        def both(e):
+            for n in (1, 2):
+                e.intake(i["source_xml"].replace(i["supplier_invoice_no"], f"EARLY-{n}"), i["intake_channel"])
+        scenarios.one(e, both)
+        first, second = e.db.q("SELECT contract_seq, status FROM invoice WHERE supplier_invoice_no LIKE 'EARLY-%' ORDER BY supplier_invoice_no")
+        assert first["contract_seq"] and first["status"] != "RECEIVED"
+        assert second["contract_seq"] is None and second["status"] == "EXCEPTION"
+    same(*pair)
+
+
+def test_lost_process_becomes_a_finding(pair):
+    e = pair[1]
+    t = scenarios.one(e, scenarios.start, "S01")
+    assert e.flow.person_steps()
+    p = server()("GET", f"/service/runtime/process-instances?businessKey={t}")["data"][0]
+    server()("DELETE", f"/service/runtime/process-instances/{p['id']}")
+    scenarios.one(e, Engine.run_controls)
+    assert e.db.one("SELECT 1 FROM control_alert WHERE rule = 'Process out of step' AND txn_id = ?", t)
+
+
+class Flaky:
+    """Breaks the connection at every third change, in turn before and after the server has done it."""
+
+    def __init__(self):
+        self.rest, self.n, self.broken = server(), 0, Counter()
+
+    def __call__(self, method, path, body=None, **k):
+        if method == "GET" or "/query/" in path or path.endswith("/acquire/jobs") or "deployments" in path:
+            return self.rest(method, path, body, **k)
+        self.n += 1
+        if self.n % 3:
+            return self.rest(method, path, body, **k)
+        after = self.n % 6 == 0
+        if after:
+            self.rest(method, path, body, **k)
+        self.broken[after] += 1
+        raise ConnectionError("test")
+
+
+def test_broken_connections_change_nothing(monkeypatch):
+    monkeypatch.setattr(flowable, "JOB_LOCK", 2)
+    rest = Flaky()
+    b = world(rest, full=False)
+    same(world(full=False), b)
+    assert min(rest.broken[True], rest.broken[False]) > 20

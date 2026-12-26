@@ -1,17 +1,20 @@
 """Requisition, budget, approval, sourcing, order, receipt and contract rules.
 
 Every action is checked for role, entity and segregation of duties, then logged with its BPMN step.
+A method named step_<node> is the automatic step <node> of a process. It returns the variables the process needs next.
+Persons' actions end with self.flow.start, complete or signal, which moves the process on.
 """
 import hashlib
 import json
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 
+from .flow import BuiltIn
 from .tax import money
 
 D0 = Decimal(0)
-R2O, RFQ, RCV, INV, PAY, LTC, SUP = ("requisition_to_order", "sourcing_event", "receive_and_confirm", "invoice_to_voucher",
-                                     "post_and_hand_over", "long_term_contract", "supervision")
+R2O, RFQ, RCV, INV, PAY, LTC, SUP, FND = ("requisition_to_order", "sourcing_event", "receive_and_confirm", "invoice_to_voucher",
+                                          "post_and_hand_over", "long_term_contract", "supervision", "finding_review")
 PAY_NODE = dict(STANDARD="pay_standard", RECURRING="pay_standard", DIRECT_DEBIT="pay_direct_debit", CARD="pay_card")
 GENESIS = "0" * 64
 CONTROLLER = "luc"  # approves budget overruns; his manager steps in for his own requisitions
@@ -38,8 +41,13 @@ def event_hash(seq, at, *fields):
 class Buying:
     same_day = False  # True while the demo data is loaded: several transactions share one day
 
-    def __init__(self, db):
+    def __init__(self, db, flow=None):
         self.db = db
+        self.flow = (flow or BuiltIn)(self)
+
+    def step(self, process, node, v):
+        """Runs one automatic step. Called by the built-in mode or by the worker for Flowable."""
+        return getattr(self, "step_" + node)(v) or {}
 
     # ---- basics ------------------------------------------------------------
     @property
@@ -88,8 +96,10 @@ class Buying:
 
     def alert(self, rule, severity, txn, detail):
         if not self.db.one("SELECT 1 FROM control_alert WHERE rule = ? AND txn_id IS NOT DISTINCT FROM ? AND detail = ?", rule, txn, detail):
-            self.db.ins("control_alert", alert_id=self.db.next_id("AL"), rule=rule, severity=severity, txn_id=txn, detail=detail, status="OPEN",
+            aid = self.db.next_id("AL")
+            self.db.ins("control_alert", alert_id=aid, rule=rule, severity=severity, txn_id=txn, detail=detail, status="OPEN",
                         reviewed_by=None, conclusion=None, created_at=self.now)
+            self.flow.start(FND, alertId=aid)
 
     def need_role(self, actor, role, ent):
         if not self.db.one("SELECT 1 FROM role_assignment WHERE person_id = ? AND role = ? AND ent_code = ?", actor, role, ent):
@@ -124,6 +134,13 @@ class Buying:
     def budget_of_year(self, budget_id, year):
         """The same budget owner in another fiscal year, None when that budget is not open yet."""
         return self.db.val("SELECT n.budget_id FROM budget b JOIN budget n USING (dimension, code) WHERE b.budget_id = ? AND n.fiscal_year = ?", budget_id, year)
+
+    def check_funds(self, budget_id, amount):
+        """Returns (budget with its use or None, OK, OVER, NO_BUDGET or BLOCKED)."""
+        b = self.budget_state(budget_id) if budget_id else None
+        if not b:
+            return None, "NO_BUDGET"
+        return b, "OK" if b["available"] >= amount else "BLOCKED" if b["overrun_policy"] == "BLOCK" else "OVER"
 
     # ---- approval route ----------------------------------------------------
     def limit(self, pid):
@@ -253,13 +270,7 @@ class Buying:
         budget_eur = self.eur(sum((s["net_amount"] for s in plan if s["due_date"].year == year), D0), currency) if plan else total_eur
         dim, code = ("PROJ", proj) if basis == "PROJ" else ("DPTMT", dptmt)
         bid = self.db.val("SELECT budget_id FROM budget WHERE dimension = ? AND code = ? AND fiscal_year = ?", dim, code, year)
-        state = self.budget_state(bid) if bid else None
-        if not state:
-            result = "NO_BUDGET"
-        elif state["available"] >= budget_eur:
-            result = "OK"
-        else:
-            result = "BLOCKED" if state["overrun_policy"] == "BLOCK" else "OVER"
+        state, result = self.check_funds(bid, budget_eur)
         channel = "LONG_TERM" if plan else "CATALOGUE" if framework else "ONE_OFF"
         needs_rfq = channel == "ONE_OFF" and total_eur >= self.policy("RFQ_THRESHOLD_EUR")
         if not supplier and not needs_rfq:
@@ -287,31 +298,64 @@ class Buying:
         self.db.ins("txn", txn_id=txn, title=h["title"], ent_code=h["ent_code"], scenario=scenario, created_at=self.now)
         if long_term:
             h["contract_id"] = self.new_contract(actor, d, h)
-        blocked = h["budget_result"] == "BLOCKED"
-        self.db.ins("requisition", pr_id=pr, txn_id=txn, **h, status="BUDGET_BLOCKED" if blocked else "PENDING_APPROVAL", created_at=self.now)
+        self.db.ins("requisition", pr_id=pr, txn_id=txn, **h, status="SUBMITTED", created_at=self.now)
         for l in p["lines"]:
             self.db.ins("requisition_line", pr_id=pr, **l)
         if long_term:
             self.log(actor, "PURCHASER", "Contract terms recorded", txn, h["contract_id"], LTC, "draft_contract", total=h["total_net"], currency=h["currency"])
         else:
             self.log(actor, "REQUESTER", "Requisition submitted", txn, pr, R2O, "capture", total=h["total_net"], currency=h["currency"])
-            self.sys("Budget checked", txn, pr, R2O, "check_budget", result=h["budget_result"], available_eur=p["budget"] and p["budget"]["available"])
-        if blocked:
-            if long_term:
-                self.db.upd("contract", dict(contract_id=h["contract_id"]), status="ENDED")
-            self.sys("Stopped: budget exceeded", txn, pr, LTC if long_term else R2O, "end_declined" if long_term else "end_blocked")
-            return txn
-        self.move(h["budget_id"], "PRE_ENCUMBRANCE", "PR", pr, p["budget_eur"])
-        self.write_route(txn, pr, 1, p["steps"], not long_term)
+        proc = LTC if long_term else R2O
+        self.flow.start(proc, txnId=txn)
+        self.flow.complete(proc, "draft_contract" if long_term else "capture", txnId=txn, chosen=d.get("approvers") or [])
         return txn
 
-    def write_route(self, txn, pr, rnd, steps, log):
+    def reserve(self, v, proc, node, amount):
+        """Second check at the moment of reservation: another requisition may have used the budget since the preview."""
+        pr = self.row("requisition", "txn_id", v["txnId"])
+        budget, result = self.check_funds(pr["budget_id"], amount)
+        self.sys("Budget checked", v["txnId"], pr["pr_id"], proc, node, result=result, available_eur=budget and budget["available"])
+        blocked = result == "BLOCKED"
+        self.db.upd("requisition", dict(pr_id=pr["pr_id"]), budget_result=result, **(dict(status="BUDGET_BLOCKED") if blocked else {}))
+        if blocked:
+            self.sys("Stopped: budget exceeded", v["txnId"], pr["pr_id"], proc, "end_blocked")
+        else:
+            self.move(pr["budget_id"], "PRE_ENCUMBRANCE", "PR", pr["pr_id"], amount)
+        return dict(pr, budget_result=result)
+
+    def step_check_budget(self, v):
+        pr = self.row("requisition", "txn_id", v["txnId"])
+        return dict(budgetResult=self.reserve(v, R2O, "check_budget", pr["total_eur"])["budget_result"])
+
+    def step_check_contract(self, v):
+        """This year's instalments count against this year's budget; the limit is checked against the full value."""
+        pr = self.row("requisition", "txn_id", v["txnId"])
+        year = self.db.val("SELECT COALESCE(SUM(net_amount), 0) FROM contract_schedule WHERE contract_id = ? AND EXTRACT(YEAR FROM due_date) = ?", pr["contract_id"], self.now.year)
+        pr = self.reserve(v, LTC, "check_contract", self.eur(year, pr["currency"]))
+        if pr["budget_result"] == "BLOCKED":
+            self.db.upd("contract", dict(contract_id=pr["contract_id"]), status="ENDED")
+            return dict(budgetResult="BLOCKED")
+        return dict(budgetResult=pr["budget_result"], **self.write_route(pr, v, LTC, "check_contract"))
+
+    def step_build_route(self, v):
+        return self.write_route(self.row("requisition", "txn_id", v["txnId"]), v, R2O, "build_route")
+
+    def write_route(self, pr, v, proc, node):
+        pid = pr["pr_id"]
+        rnd = (self.db.val("SELECT MAX(round) FROM approval_step WHERE pr_id = ?", pid) or 0) + 1
+        if rnd == 1:
+            chosen, over = v.get("chosen"), pr["budget_result"] != "OK"
+        else:  # new round after an award above the approved amount
+            chosen = [r["approver_id"] for r in self.db.q("SELECT approver_id FROM approval_step WHERE pr_id = ? AND round = 1 AND basis = 'PROJECT_RUNTIME' ORDER BY seq", pid)]
+            over = bool(pr["budget_id"]) and self.budget_state(pr["budget_id"])["available"] < 0
+        steps = self.route(pr["coding_basis"], pr["dptmt_code"], pr["proj_code"], chosen, pr["total_eur"], pr["requester_id"], over)
         for i, (who, act, basis) in enumerate(steps, 1):
-            self.db.ins("approval_step", step_id=self.db.next_id("AS"), pr_id=pr, round=rnd, seq=i, approver_id=who, acting_id=act, basis=basis,
+            self.db.ins("approval_step", step_id=self.db.next_id("AS"), pr_id=pid, round=rnd, seq=i, approver_id=who, acting_id=act, basis=basis,
                         status="PENDING" if i == 1 else "WAITING", decided_at=None, comment=None)
-        if log:
-            names = [f"{self.person(a)['name']} ({b.replace('_', ' ').lower()})" for _, a, b in steps]
-            self.sys("Approval route built", txn, pr, R2O, "build_route", route=names, round=rnd)
+        self.db.upd("requisition", dict(pr_id=pid), status="PENDING_APPROVAL")
+        names = [f"{self.person(a)['name']} ({b.replace('_', ' ').lower()})" for _, a, b in steps]
+        self.sys("Approval route built", pr["txn_id"], pid, proc, node, route=names, round=rnd)
+        return dict(approvers=[dict(id=a) for _, a, _ in steps])
 
     def decide(self, actor, txn, approve, comment=""):
         pr = self.row("requisition", "txn_id", txn)
@@ -332,43 +376,61 @@ class Buying:
         if step["acting_id"] != step["approver_id"]:
             info["substitute_for"] = self.person(step["approver_id"])["name"]
         self.log(actor, "APPROVER", "Approved" if approve else "Rejected", txn, pid, proc, node, **info)
+        nxt = approve and self.db.one("SELECT step_id FROM approval_step WHERE pr_id = ? AND status = 'WAITING' ORDER BY seq LIMIT 1", pid)
+        if nxt:
+            self.db.upd("approval_step", nxt, status="PENDING")
+            return self.flow.complete(proc, node, more=True, actor=actor, txnId=txn, approved=True)
         if not approve:
             self.db.con.execute("UPDATE approval_step SET status = 'CANCELLED' WHERE pr_id = ? AND status = 'WAITING'", [pid])
             self.db.upd("requisition", dict(pr_id=pid), status="REJECTED")
-            self.move(pr["budget_id"], "PRE_ENCUMBRANCE", "PR", pid, -self.balance("PRE_ENCUMBRANCE", pid))
-            if long_term:
-                self.db.upd("contract", dict(contract_id=pr["contract_id"]), status="ENDED")
-                self.sys("Contract declined, reservation released", txn, pr["contract_id"], LTC, "end_declined")
-            else:
-                self.sys("Budget reservation released", txn, pid, R2O, "release")
-                self.sys("Requester informed", txn, pid, R2O, "end_rejected")
-            return
-        nxt = self.db.one("SELECT step_id FROM approval_step WHERE pr_id = ? AND status = 'WAITING' ORDER BY seq LIMIT 1", pid)
-        if nxt:
-            self.db.upd("approval_step", nxt, status="PENDING")
-        else:
-            self.after_approval(txn, pr)
-
-    def after_approval(self, txn, pr):
-        pid = pr["pr_id"]
-        if pr["channel"] == "LONG_TERM":
-            cid = pr["contract_id"]
-            self.db.upd("requisition", dict(pr_id=pid), status="ORDERED")
-            self.db.upd("contract", dict(contract_id=cid), status="ACTIVE")
-            amount = self.balance("PRE_ENCUMBRANCE", pid)
-            self.move(pr["budget_id"], "PRE_ENCUMBRANCE", "PR", pid, -amount)
-            for y in self.db.q("SELECT EXTRACT(YEAR FROM due_date) AS y, SUM(net_amount) AS s FROM contract_schedule WHERE contract_id = ? GROUP BY 1 ORDER BY 1", cid):
-                self.move(self.budget_of_year(pr["budget_id"], int(y["y"])), "ENCUMBRANCE", "CONTRACT", cid, self.eur(y["s"], pr["currency"]))
-            n = self.db.val("SELECT COUNT(*) FROM contract_schedule WHERE contract_id = ?", cid)
-            self.sys("Contract active, instalments planned", txn, cid, LTC, "plan", instalments=n)
-        elif pr["channel"] == "CATALOGUE":
-            self.db.upd("requisition", dict(pr_id=pid), status="APPROVED")
-            self.create_po(txn, None)
-        elif pr["total_eur"] >= self.policy("RFQ_THRESHOLD_EUR") and not self.db.one("SELECT 1 FROM rfq WHERE pr_id = ?", pid):
-            self.db.upd("requisition", dict(pr_id=pid), status="SOURCING")
+            return self.flow.complete(proc, node, actor=actor, txnId=txn, approved=False)
+        channel = self.buying_channel(pr)
+        self.db.upd("requisition", dict(pr_id=pid), status=dict(SOURCING="SOURCING", BUYER="APPROVED").get(channel, "ORDERING"))
+        if channel == "SOURCING":
             self.sys("Sourcing required above threshold", txn, pid, RFQ, "start_rfq", threshold_eur=self.policy("RFQ_THRESHOLD_EUR"))
-        else:
-            self.db.upd("requisition", dict(pr_id=pid), status="APPROVED")
+        self.flow.complete(proc, node, actor=actor, txnId=txn, approved=True, channel=channel)
+
+    def buying_channel(self, pr):
+        """Same decision as processes/purchase_channel.dmn, plus: an awarded sourcing event is not repeated."""
+        if pr["channel"] != "ONE_OFF":
+            return pr["channel"]
+        needs = pr["total_eur"] >= self.policy("RFQ_THRESHOLD_EUR") and not self.db.one("SELECT 1 FROM rfq WHERE pr_id = ?", pr["pr_id"])
+        return "SOURCING" if needs else "BUYER"
+
+    def release_budget(self, pr):
+        self.move(pr["budget_id"], "PRE_ENCUMBRANCE", "PR", pr["pr_id"], -self.balance("PRE_ENCUMBRANCE", pr["pr_id"]))
+
+    def step_release(self, v):
+        pr = self.row("requisition", "txn_id", v["txnId"])
+        self.release_budget(pr)
+        self.sys("Budget reservation released", v["txnId"], pr["pr_id"], R2O, "release")
+        self.sys("Requester informed", v["txnId"], pr["pr_id"], R2O, "end_rejected")
+
+    def step_release_contract(self, v):
+        pr = self.row("requisition", "txn_id", v["txnId"])
+        self.release_budget(pr)
+        self.db.upd("contract", dict(contract_id=pr["contract_id"]), status="ENDED")
+        self.sys("Budget reservation released", v["txnId"], pr["contract_id"], LTC, "release_contract")
+        self.sys("Contract declined", v["txnId"], pr["contract_id"], LTC, "end_declined")
+
+    def step_plan(self, v):
+        pr = self.row("requisition", "txn_id", v["txnId"])
+        cid = pr["contract_id"]
+        self.db.upd("requisition", dict(pr_id=pr["pr_id"]), status="ORDERED")
+        self.db.upd("contract", dict(contract_id=cid), status="ACTIVE")
+        self.release_budget(pr)
+        for y in self.db.q("SELECT EXTRACT(YEAR FROM due_date) AS y, SUM(net_amount) AS s FROM contract_schedule WHERE contract_id = ? GROUP BY 1 ORDER BY 1", cid):
+            self.move(self.budget_of_year(pr["budget_id"], int(y["y"])), "ENCUMBRANCE", "CONTRACT", cid, self.eur(y["s"], pr["currency"]))
+        n = self.db.val("SELECT COUNT(*) FROM contract_schedule WHERE contract_id = ?", cid)
+        self.sys("Contract active, instalments planned", v["txnId"], cid, LTC, "plan", instalments=n)
+        return self.instalments(cid)
+
+    def planned(self, contract_id):
+        return self.db.one("SELECT * FROM contract_schedule WHERE contract_id = ? AND status = 'PLANNED' ORDER BY seq LIMIT 1", contract_id)
+
+    def instalments(self, contract_id):
+        n = contract_id and self.planned(contract_id)
+        return dict(moreInstalments=True, nextDueDate=f"{n['due_date']}T00:00:00Z") if n else dict(moreInstalments=False) if contract_id else {}
 
     # ---- sourcing ----------------------------------------------------------
     def buyer(self, actor, pr):
@@ -383,13 +445,18 @@ class Buying:
         if len(suppliers) < 3:
             raise Invalid("Invite at least three suppliers")
         rid = self.db.next_id("RFQ")
-        self.db.ins("rfq", rfq_id=rid, pr_id=pr["pr_id"], buyer_id=actor, due_date=self.now.date() + timedelta(days=int(days)), status="OPEN",
+        self.db.ins("rfq", rfq_id=rid, pr_id=pr["pr_id"], buyer_id=actor, due_date=self.now.date() + timedelta(days=int(days)), status="PREPARED",
                     awarded_supplier_id=None, award_reason=None)
         for s in suppliers:
             self.row("supplier", "supplier_id", s)
             self.db.ins("rfq_bid", rfq_id=rid, supplier_id=s, net_amount=None, delivery_days=None, quality_score=None)
         self.log(actor, "PURCHASER", "Bidders and deadline chosen", txn, rid, RFQ, "prepare_rfq", bidders=suppliers)
-        self.sys("Invitations sent", txn, rid, RFQ, "invite")
+        self.flow.complete(RFQ, "prepare_rfq", txnId=txn)
+
+    def step_invite(self, v):
+        rid = self.db.val("SELECT rfq_id FROM rfq JOIN requisition USING (pr_id) WHERE txn_id = ?", v["txnId"])
+        self.db.upd("rfq", dict(rfq_id=rid), status="OPEN")
+        self.sys("Invitations sent", v["txnId"], rid, RFQ, "invite")
 
     def rfq_bids(self, txn, bids=None):
         """Simulated supplier side: offers arrive."""
@@ -403,6 +470,7 @@ class Buying:
                                 [Decimal(net), days, q, rid, sid])
             self.log(sid, "SUPPLIER", "Offer received", txn, rid, RFQ, "submit_bid", net=net, delivery_days=days)
         self.db.upd("rfq", dict(rfq_id=rid), status="BIDS_IN")
+        self.flow.signal(RFQ, "submit_bid", txnId=txn)
 
     def bid_scores(self, rfq_id):
         """Weighted comparison: price 60, delivery 20, quality 20. A proposal only; the purchaser decides."""
@@ -424,7 +492,15 @@ class Buying:
             raise Invalid("Choose a bidder and give a reason for the award")
         self.db.upd("rfq", dict(rfq_id=rid), status="AWARDED", awarded_supplier_id=supplier_id, award_reason=reason.strip())
         self.log(actor, "PURCHASER", "Offers compared, winner chosen", txn, rid, RFQ, "evaluate", supplier=supplier_id, reason=reason)
-        self.sys("Award recorded", txn, rid, RFQ, "record_award", net=bid["net_amount"])
+        self.db.upd("requisition", dict(pr_id=pid), status="AWARDED")
+        self.flow.complete(RFQ, "evaluate", txnId=txn)
+
+    def step_record_award(self, v):
+        txn = v["txnId"]
+        pr = self.row("requisition", "txn_id", txn)
+        pid = pr["pr_id"]
+        bid = self.db.one("SELECT b.* FROM rfq_bid b JOIN rfq r ON r.rfq_id = b.rfq_id AND r.awarded_supplier_id = b.supplier_id WHERE r.pr_id = ?", pid)
+        self.sys("Award recorded", txn, bid["rfq_id"], RFQ, "record_award", net=bid["net_amount"])
         old, new = pr["total_net"], bid["net_amount"]
         rest, lines = new, self.db.q("SELECT * FROM requisition_line WHERE pr_id = ? ORDER BY line_no", pid)
         for l in lines:
@@ -433,23 +509,20 @@ class Buying:
             self.db.upd("requisition_line", dict(pr_id=pid, line_no=l["line_no"]), net_amount=net, unit_price=money(net / l["qty"]))
         new_eur, approved_eur = self.eur(new, pr["currency"]), pr["total_eur"]
         self.move(pr["budget_id"], "PRE_ENCUMBRANCE", "PR", pid, new_eur - approved_eur)
-        again = new_eur > approved_eur
-        self.db.upd("requisition", dict(pr_id=pid), supplier_id=supplier_id, total_net=new, total_eur=new_eur, status="PENDING_APPROVAL" if again else "APPROVED")
-        if again:
-            over = bool(pr["budget_id"]) and self.budget_state(pr["budget_id"])["available"] < 0
-            runtime = [r["approver_id"] for r in self.db.q("""SELECT approver_id FROM approval_step WHERE pr_id = ? AND round = 1
-                                                              AND basis = 'PROJECT_RUNTIME' ORDER BY seq""", pid)]
-            steps = self.route(pr["coding_basis"], pr["dptmt_code"], pr["proj_code"], runtime, new_eur, pr["requester_id"], over)
-            self.write_route(txn, pid, 2, steps, True)
+        above = new_eur > approved_eur
+        self.db.upd("requisition", dict(pr_id=pid), supplier_id=bid["supplier_id"], total_net=new, total_eur=new_eur, status="SUBMITTED" if above else "APPROVED")
+        return dict(awardAboveApproval=above)
 
     # ---- order and receipt -------------------------------------------------
     def place_order(self, actor, txn):
         pr = self.row("requisition", "txn_id", txn)
         self.buyer(actor, pr)
         self.log(actor, "PURCHASER", "Order checked and placed", txn, pr["pr_id"], R2O, "place_order", supplier=pr["supplier_id"])
-        self.create_po(txn, actor)
+        self.db.upd("requisition", dict(pr_id=pr["pr_id"]), status="ORDERING")
+        self.flow.complete(R2O, "place_order", txnId=txn, buyer=actor)
 
-    def create_po(self, txn, buyer):
+    def step_create_po(self, v):
+        txn, buyer = v["txnId"], v.get("buyer")  # no buyer: ordered automatically from a catalogue
         pr = self.row("requisition", "txn_id", txn)
         pid = pr["pr_id"]
         s = self.row("supplier", "supplier_id", pr["supplier_id"])
@@ -461,11 +534,12 @@ class Buying:
         for l in self.db.q("SELECT * FROM requisition_line WHERE pr_id = ? ORDER BY line_no", pid):
             self.db.ins("po_line", po_id=po, **{k: l[k] for k in copy}, qty_received=D0, qty_invoiced=D0)
         self.db.upd("requisition", dict(pr_id=pid), status="ORDERED")
-        self.move(pr["budget_id"], "PRE_ENCUMBRANCE", "PR", pid, -self.balance("PRE_ENCUMBRANCE", pid))
+        self.release_budget(pr)
         self.move(pr["budget_id"], "ENCUMBRANCE", "PO", po, pr["total_eur"])
         self.outbox(txn, "SUPPLIER", "ORDER_" + s["order_channel"], po, dict(order=po, supplier=s["name"], total=pr["total_net"], currency=pr["currency"]))
         self.sys("Order created and sent", txn, po, R2O, "create_po", channel=s["order_channel"], automatic=buyer is None)
         self.sys("Order complete", txn, po, R2O, "end_ordered")
+        self.flow.start(RCV, txnId=txn)
 
     def receive(self, actor, txn, qtys=None, share=None, note=None, returned=False):
         """Quantities per line; without quantities everything open (or a share of the order) is received."""
@@ -497,11 +571,21 @@ class Buying:
             self.db.ins("receipt_line", receipt_id=rid, line_no=n, qty=q)
             self.db.con.execute("UPDATE po_line SET qty_received = qty_received + ? WHERE po_id = ? AND line_no = ?", [q, po["po_id"], n])
         self.log(actor, "REQUESTER", "Goods returned" if returned else "Receipt confirmed", txn, rid, RCV, "confirm", quantities=rec, note=note)
-        full = not self.db.one("SELECT 1 FROM po_line WHERE po_id = ? AND qty_received < qty", po["po_id"])
-        self.db.upd("purchase_order", dict(po_id=po["po_id"]), status="RECEIVED" if full else "PARTLY_RECEIVED")
-        self.sys("Order and accrual updated", txn, po["po_id"], RCV, "update_order", complete=full)
+        if returned:  # the delivery process has ended; a return only reopens quantities for the credit note
+            self.sys("Order and accrual updated", txn, po["po_id"], RCV, "update_order", complete=False)
+            return
+        self.flow.signal(RCV, "deliver", txnId=txn)
+        self.flow.complete(RCV, "confirm", txnId=txn)
+
+    def step_update_order(self, v):
+        txn = v["txnId"]
+        po = self.row("purchase_order", "txn_id", txn)["po_id"]
+        full = not self.db.one("SELECT 1 FROM po_line WHERE po_id = ? AND qty_received < qty", po)
+        self.db.upd("purchase_order", dict(po_id=po), status="RECEIVED" if full else "PARTLY_RECEIVED")
+        self.sys("Order and accrual updated", txn, po, RCV, "update_order", complete=full)
         if full:
-            self.sys("Fully received", txn, po["po_id"], RCV, "end_received")
+            self.sys("Fully received", txn, po, RCV, "end_received")
+        return dict(complete=full)
 
     # ---- long-term contracts -----------------------------------------------
     def new_contract(self, actor, d, h):

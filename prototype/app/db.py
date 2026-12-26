@@ -1,6 +1,7 @@
 """DuckDB access for the prototype. Loads the same db/core.sql as the PostgreSQL target."""
 import re
 import threading
+from contextlib import contextmanager
 from pathlib import Path
 
 import duckdb
@@ -41,6 +42,18 @@ class DB:
         for r in self.q("SELECT table_name FROM information_schema.tables WHERE table_schema = 'main'"):
             self.con.execute(f'DROP TABLE "{r["table_name"]}"')
         self.create()
+
+    @contextmanager
+    def tx(self):
+        """One transaction: all or nothing. Holds the lock until the end."""
+        with self.lock:
+            self.con.execute("BEGIN")
+            try:
+                yield self
+                self.con.execute("COMMIT")
+            except BaseException:
+                self.con.execute("ROLLBACK")
+                raise
 
     def q(self, sql, *params):
         cur = self.con.execute(sql, list(params))
