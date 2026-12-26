@@ -50,6 +50,7 @@ PEOPLE = [
     ("karl", "Karl Brandt", "DE01", "DE-OPS", "philippe", "Managing director Germany", ["APPROVER"]),
     ("anna", "Anna Schmidt", "DE01", "DE-OPS", "karl", "Plant manager", ["APPROVER"]),
     ("jonas", "Jonas Weber", "DE01", "DE-OPS", "anna", "Production engineer", []),
+    ("lena", "Lena Vogt", "DE01", "DE-OPS", "anna", "Warehouse planner", []),
     ("javier", "Javier Ruiz", "ES01", "ES-OPS", "philippe", "Country manager Spain", ["APPROVER"]),
     ("lucia", "Lucía Torres", "ES01", "ES-OPS", "javier", "Workshop lead", []),
     ("olivier", "Olivier Gagnon", "CA01", "CA-MKT", "philippe", "General manager Canada", ["APPROVER"]),
@@ -124,12 +125,13 @@ TAX = [
 POLICIES = [("RFQ_THRESHOLD_EUR", 50000, "Sourcing event needed from this net amount in EUR without a contract"), ("PRICE_TOL_PCT", 2, "Accepted price difference in percent"),
             ("PRICE_TOL_EUR", 50, "Accepted price difference per line in EUR"), ("AUTO_POST_EUR", 2000, "Clean invoices up to this gross amount in EUR post without review"),
             ("ASSET_MIN_EUR", 500, "Unit price in EUR below which an asset category is expensed"), ("CATALOGUE_TOL_PCT", 3, "Supplier price changes up to this percentage are accepted automatically"),
-            ("TERMS_MAX_DAYS", 60, "Longest payment term before an alert is raised"), ("SPLIT_WINDOW_DAYS", 30, "Window for the order-splitting control in days")]
+            ("TERMS_MAX_DAYS", 60, "Longest payment term before an alert is raised"), ("SPLIT_WINDOW_DAYS", 30, "Window for the order-splitting control in days"),
+            ("SUBSTITUTE_MAX_DAYS", 92, "Longest period for which a substitute can be named, in days")]
 # level, needed above this net total in EUR; the same for every entity at the start
 LEVELS = [(1, 0), (2, 25000), (3, 100000)]
 BUDGETS = [("FR01", "DPTMT", "FR-OPS", 900000, "OVERRIDE"), ("FR01", "DPTMT", "FR-FIN", 200000, "OVERRIDE"), ("FR01", "DPTMT", "FR-PUR", 60000, "OVERRIDE"), ("FR01", "DPTMT", "FR-AUD", 40000, "OVERRIDE"),
            ("DE01", "DPTMT", "DE-OPS", 90000, "BLOCK"), ("ES01", "DPTMT", "ES-OPS", 60000, "OVERRIDE"), ("CA01", "DPTMT", "CA-MKT", 40000, "OVERRIDE"),
-           ("US01", "DPTMT", "US-OPS", 30000, "OVERRIDE"), ("SG01", "DPTMT", "SG-OPS", 25000, "OVERRIDE"), ("FR01", "PROJ", "P-ATLAS", 150000, "OVERRIDE"), ("CA01", "PROJ", "P-NORTH", 60000, "OVERRIDE")]
+           ("US01", "DPTMT", "US-OPS", 80000, "OVERRIDE"), ("SG01", "DPTMT", "SG-OPS", 25000, "OVERRIDE"), ("FR01", "PROJ", "P-ATLAS", 150000, "OVERRIDE"), ("CA01", "PROJ", "P-NORTH", 60000, "OVERRIDE")]
 FRAMEWORKS = [("K-IT", "IT equipment framework", "FR01", "S-ITPLUS", "marc", 400000, "EUR", "API", [("LT-14", "Laptop 14 inch, 32 GB", "IT_HW", "1150.00", 5), ("MON-27", "Monitor 27 inch", "IT_HW", "289.00", 3), ("DOCK-1", "Docking station", "IT_HW", "149.00", 3)]),
               ("K-OFFICE", "Office supplies framework", "FR01", "S-BUREAU", "marc", 80000, "EUR", "MANUAL", [("PAP-A4", "Paper A4, box of 5", "OFFICE", "24.50", 2), ("CHAIR-E", "Ergonomic chair", "OFFICE", "245.00", 10), ("BOOK-PM", "Handbook of project management", "BOOKS", "48.00", 4)]),
               ("K-US", "Facility supplies framework", "US01", "S-LONESTAR", "sofia", 60000, "USD", "PUNCHOUT", [("GLV-50", "Work gloves, 50 pairs", "SAFETY", "185.00", 3), ("LAD-8", "Step ladder", "SAFETY", "139.00", 4)])]
@@ -161,7 +163,8 @@ def load(db):
         db.ins("project", proj_code=code, name=name, owner_id=owner, active=True)
         for p, resp in approvers:
             db.ins("project_approver", proj_code=code, person_id=p, responsibility=resp)
-    db.ins("delegation", delegator_id="david", delegate_id="karen", valid_from=date(2026, 11, 1), valid_to=date(2027, 1, 31))
+    db.ins("delegation", delegation_id=db.next_id("SB"), task="APPROVAL", delegator_id="david", delegate_id="karen", valid_from=date(2026, 11, 1), valid_to=date(2027, 1, 31),
+           named_by="david", status="ACTIVE", created_at=datetime(2026, 10, 28, 9, 0), changed_at=datetime(2026, 10, 29, 9, 0))
     for c, r in FX.items():
         db.ins("fx_rate", currency=c, rate_date=D0, eur_per_unit=D(r))
     for s in SUPPLIERS:

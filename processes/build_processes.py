@@ -11,9 +11,10 @@ HERE = Path(__file__).parent
 OUT_SVG = HERE.parent / "docs" / "diagrams"
 
 REQ, APP, PUR, ACC, SUP, SYS, EXT = "Requester", "Approver", "Purchaser", "AP accountant", "Supervision", "P2P system", "Supplier"
-GROUPS = {REQ: "REQUESTER", APP: "APPROVER", PUR: "PURCHASER", ACC: "ACCOUNTANT", SUP: "SUPERVISOR"}
+AWAY, STAND = "Absent person", "Substitute"
+GROUPS = {REQ: "REQUESTER", APP: "APPROVER", PUR: "PURCHASER", ACC: "ACCOUNTANT", SUP: "SUPERVISOR", AWAY: "REQUESTER", STAND: "REQUESTER"}
 RETURNS = {"sourcing_event": ["awardAboveApproval"], "post_and_hand_over": ["moreInstalments", "nextDueDate"], "invoice_to_voucher": ["moreInstalments", "nextDueDate"]}
-COLORS = {REQ: "#2F6B8F", APP: "#8A5A00", PUR: "#3C7044", ACC: "#8B3A52", SUP: "#5B4B8A", SYS: "#55616B", EXT: "#7A6A55"}
+COLORS = {REQ: "#2F6B8F", APP: "#8A5A00", PUR: "#3C7044", ACC: "#8B3A52", SUP: "#5B4B8A", SYS: "#55616B", EXT: "#7A6A55", AWAY: "#2F6B8F", STAND: "#8A5A00"}
 
 # node: id -> (type, label, lane, column[, options])
 # types: start, end, user, service, receive, call, gw, timer
@@ -159,16 +160,30 @@ PROCESSES = {
                ("gw_contract", "plan", "Yes", "approved == true"),
                ("plan", "wait_due"), ("wait_due", "await_invoice"), ("await_invoice", "invoice"), ("invoice", "gw_more"),
                ("gw_more", "wait_due", "Yes", "moreInstalments == true"), ("gw_more", "end_contract", "No", "moreInstalments == false")]),
+    "substitution": dict(
+        name="Naming a substitute", lanes=[AWAY, STAND, SYS],
+        nodes={
+            "start_absence": ("start", "Absence planned", AWAY, 0),
+            "name_substitute": ("user", "Name substitute and period", AWAY, 1),
+            "accept_substitute": ("user", "Accept or decline", STAND, 2, {"assignee": "delegateId"}),
+            "gw_accepted": ("gw", "Accepted?", STAND, 3),
+            "end_declined": ("end", "No substitute", STAND, 4),
+            "activate": ("service", "Activate and hand over open approvals", SYS, 3),
+            "end_active": ("end", "Substitute in place", SYS, 4),
+        },
+        flows=[("start_absence", "name_substitute"), ("name_substitute", "accept_substitute"), ("accept_substitute", "gw_accepted"),
+               ("gw_accepted", "end_declined", "No", "accepted == false"), ("gw_accepted", "activate", "Yes", "accepted == true"), ("activate", "end_active")]),
     "supervision": dict(
         name="Daily supervision run", lanes=[SYS],
         nodes={
             "start_daily": ("start", "Every day", SYS, 0),
-            "run_controls": ("service", "Run automatic controls", SYS, 1),
-            "verify_chain": ("service", "Verify event log", SYS, 2),
-            "anchor": ("service", "Seal the closed days", SYS, 3),
-            "end_daily": ("end", "Day checked", SYS, 4),
+            "apply_substitutes": ("service", "Start and end substitutions", SYS, 1),
+            "run_controls": ("service", "Run automatic controls", SYS, 2),
+            "verify_chain": ("service", "Verify event log", SYS, 3),
+            "anchor": ("service", "Seal the closed days", SYS, 4),
+            "end_daily": ("end", "Day checked", SYS, 5),
         },
-        flows=[("start_daily", "run_controls"), ("run_controls", "verify_chain"), ("verify_chain", "anchor"), ("anchor", "end_daily")]),
+        flows=[("start_daily", "apply_substitutes"), ("apply_substitutes", "run_controls"), ("run_controls", "verify_chain"), ("verify_chain", "anchor"), ("anchor", "end_daily")]),
     "finding_review": dict(
         name="Review of a finding", lanes=[SUP, SYS],
         nodes={
@@ -424,6 +439,8 @@ def bpmn(pid, p, lanes, boxes, paths, W, H):
                 # Approvers are decided at run time: the route is a list variable, one task per entry, stop at the first rejection.
                 # Entries are objects: a plain JSON string arrives as assignee with its quotation marks when sent over REST.
                 o.append(f'<userTask id="{nid}" name={label} flowable:assignee="${{approver.id}}"><multiInstanceLoopCharacteristics isSequential="true" flowable:collection="approvers" flowable:elementVariable="approver"><completionCondition>${{approved == false}}</completionCondition></multiInstanceLoopCharacteristics></userTask>')
+            elif opt.get("assignee"):
+                o.append(f'<userTask id="{nid}" name={label} flowable:assignee="${{{opt["assignee"]}}}"/>')
             else:
                 o.append(f'<userTask id="{nid}" name={label} flowable:candidateGroups="{GROUPS[n[2]]}"/>')
     for i, f in enumerate(p["flows"]):

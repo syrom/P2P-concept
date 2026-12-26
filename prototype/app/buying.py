@@ -9,7 +9,9 @@ import json
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 
+from .errors import Denied, Invalid
 from .flow import BuiltIn
+from .substitutes import CONTROLLER, Substitutes
 from .tax import money
 
 D0 = Decimal(0)
@@ -17,15 +19,6 @@ R2O, RFQ, RCV, INV, PAY, LTC, SUP, FND = ("requisition_to_order", "sourcing_even
                                           "post_and_hand_over", "long_term_contract", "supervision", "finding_review")
 PAY_NODE = dict(STANDARD="pay_standard", RECURRING="pay_standard", DIRECT_DEBIT="pay_direct_debit", CARD="pay_card")
 GENESIS = "0" * 64
-CONTROLLER = "luc"  # approves budget overruns; his manager steps in for his own requisitions
-
-
-class Denied(Exception):
-    """The person may not do this. Logged and raised as a finding."""
-
-
-class Invalid(Exception):
-    """The input or the state does not allow this."""
 
 
 def jdump(x):
@@ -38,7 +31,7 @@ def event_hash(seq, at, *fields):
     return hashlib.sha256(body.encode()).hexdigest()
 
 
-class Buying:
+class Buying(Substitutes):
     same_day = False  # True while the demo data is loaded: several transactions share one day
 
     def __init__(self, db, flow=None):
@@ -161,13 +154,8 @@ class Buying:
             raise Invalid("Nobody stands above the requester. This purchase needs a decision outside the system")
         return out
 
-    def acting(self, approver, requester):
-        day = self.now.date()
-        d = self.db.val("SELECT delegate_id FROM delegation WHERE delegator_id = ? AND valid_from <= ? AND valid_to >= ?", approver, day, day)
-        return d if d and d != requester else approver
-
     def route(self, ent, basis, dptmt, proj, runtime, amount, requester, over_budget):
-        """List of (approver, acting, basis, level). Nobody appears twice and never the requester.
+        """List of (approver, acting, basis, level), never with the requester. See seats() for substitutes.
         Levels add up. Where the reporting line is shorter than the levels, its top manager is the last approver."""
         start = self.row("project", "proj_code", proj)["owner_id"] if basis == "PROJ" else self.row("dptmt", "dptmt_code", dptmt)["manager_id"]
         ranks = list(zip(self.line_up(start, requester), range(1, max(self.levels(ent, amount)) + 1)))
@@ -183,17 +171,7 @@ class Buying:
             steps = [(p, "DPTMT_HIERARCHY", n) for p, n in ranks]
         if over_budget:
             steps.append((CONTROLLER if requester != CONTROLLER else self.person(CONTROLLER)["manager_id"], "BUDGET_OVERRIDE", None))
-        out = []
-        for p, b, n in steps:
-            act = self.acting(p, requester)
-            if p == requester:
-                continue
-            same = next((s for s in out if s[1] == act), None)
-            if same and b != "BUDGET_OVERRIDE":
-                same[3] = max(same[3] or 0, n or 0) or None  # one decision covers both, the higher level counts
-                continue
-            out.append([p, act, b, n])
-        return [tuple(s) for s in out]
+        return [tuple(s) for s in self.seats(steps, requester)]
 
     # ---- requisition -------------------------------------------------------
     def coded_lines(self, ent, currency, raw):
@@ -361,18 +339,18 @@ class Buying:
 
     def decide(self, actor, txn, approve, comment=""):
         pr = self.row("requisition", "txn_id", txn)
-        pid = pr["pr_id"]
-        step = self.db.one("SELECT * FROM approval_step WHERE pr_id = ? AND status = 'PENDING'", pid)
-        if not step:
+        pid, long_term = pr["pr_id"], pr["channel"] == "LONG_TERM"
+        proc, node = (LTC, "approve_contract") if long_term else (R2O, "approve")
+        if pr["status"] != "PENDING_APPROVAL":
             raise Invalid("Nothing is waiting for approval")
+        self.reseat(pr, proc, node)  # an absence may have started or ended since the route was built
+        step = self.db.one("SELECT * FROM approval_step WHERE pr_id = ? AND status = 'PENDING'", pid)
         if actor == pr["requester_id"]:
             raise Denied("Requesters cannot approve their own requisition")
         if actor != step["acting_id"]:
             raise Denied(f"This approval belongs to {self.person(step['acting_id'])['name']}")
         if not approve and not (comment or "").strip():
             raise Invalid("Give a reason for the rejection")
-        long_term = pr["channel"] == "LONG_TERM"
-        proc, node = (LTC, "approve_contract") if long_term else (R2O, "approve")
         self.db.upd("approval_step", dict(step_id=step["step_id"]), status="APPROVED" if approve else "REJECTED", decided_at=self.now, comment=comment or None)
         info = dict(comment=comment or None, basis=step["basis"])
         if step["acting_id"] != step["approver_id"]:
@@ -546,8 +524,13 @@ class Buying:
     def receive(self, actor, txn, qtys=None, share=None, note=None, returned=False):
         """Quantities per line; without quantities everything open (or a share of the order) is received."""
         po = self.row("purchase_order", "txn_id", txn)
-        if actor != self.row("requisition", "txn_id", txn)["requester_id"]:
-            raise Denied("Only the requester confirms the receipt")
+        pr = self.row("requisition", "txn_id", txn)
+        me = pr["requester_id"]
+        if actor != me and (reason := self.no_receipt(actor, pr)):
+            raise Denied(reason)
+        if actor not in self.receivers(pr):
+            raise Denied("Only the requester or the named substitute confirms the receipt")
+        absent = dict(substitute_for=me) if actor != me else {}
         rec = {}
         for l in self.db.q("SELECT * FROM po_line WHERE po_id = ? ORDER BY line_no", po["po_id"]):
             left = l["qty"] - l["qty_received"]
@@ -568,11 +551,11 @@ class Buying:
         rid = self.db.next_id("GR")
         if not returned:
             self.log(po["supplier_id"], "SUPPLIER", "Delivered", txn, po["po_id"], RCV, "deliver")
-        self.db.ins("receipt", receipt_id=rid, po_id=po["po_id"], received_by=actor, received_at=self.now, note=note)
+        self.db.ins("receipt", receipt_id=rid, po_id=po["po_id"], received_by=actor, on_behalf_of=me if absent else None, received_at=self.now, note=note)
         for n, q in rec.items():
             self.db.ins("receipt_line", receipt_id=rid, line_no=n, qty=q)
             self.db.con.execute("UPDATE po_line SET qty_received = qty_received + ? WHERE po_id = ? AND line_no = ?", [q, po["po_id"], n])
-        self.log(actor, "REQUESTER", "Goods returned" if returned else "Receipt confirmed", txn, rid, RCV, "confirm", quantities=rec, note=note)
+        self.log(actor, "REQUESTER", "Goods returned" if returned else "Receipt confirmed", txn, rid, RCV, "confirm", quantities=rec, note=note, **absent)
         if returned:  # the delivery process has ended; a return only reopens quantities for the credit note
             self.sys("Order and accrual updated", txn, po["po_id"], RCV, "update_order", complete=False)
             return

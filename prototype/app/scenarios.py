@@ -3,9 +3,9 @@
 Each scenario holds the requisition, the scripted decisions per step, an optional stop point for the
 initial data set, and the results the automated tests expect.
 """
-from datetime import date
+from datetime import date, timedelta
 
-from .buying import Denied, Invalid
+from .errors import Denied, Invalid
 from .engine import Engine
 
 
@@ -107,6 +107,13 @@ SCENARIOS = {
     "S26": dict(name="Large purchase, three approval levels", shows=["Three approval levels", "Framework contract", "Catalogue", "Asset"], who="camille",
                 need=dict(title="Laptops for the new office", justification="Equipment for one hundred workplaces", lines=[item("LT-14", 100)]),
                 expect=dict(status="Complete", approvers=["hugo", "isabelle", "philippe"], levels=[1, 2, 3], assets=1)),
+    "S27": dict(name="Substitute needs a second person", shows=["Delegation", "Second person", "Two approval levels", "US sales tax", "Goods"], who="mia",
+                need=dict(title="Fall protection for the high-bay warehouse", justification="Safety inspection of October", supplier_id="S-LONESTAR", lines=[line("Safety net with frame", "SAFETY", 80, 400)]),
+                expect=dict(status="Complete", approvers=["karen", "philippe"], levels=[1, 2])),
+    "S28": dict(name="Substitute confirms the receipt", shows=["Receipt by substitute", "Segregation of duties", "Goods"], who="lena",
+                need=dict(title="Safety shoes", justification="Yearly replacement for the warehouse team", supplier_id="S-FORDER", lines=[line("Safety shoes", "SAFETY", 20, 85, local_acct="4985")]),
+                substitute=dict(task="RECEIPT", delegate_id="jonas", days=30), attempts={"receive": "anna"},
+                expect=dict(status="Complete", received_by=["jonas"], blocked=1)),
 }
 DEFAULTS = dict(approve=dict(approve=True, comment=""), resolve=dict(accept=True, reason="Checked"), receive={}, invoice={}, order={}, post={})
 
@@ -125,6 +132,10 @@ def need_of(e: Engine, need):
 def start(e: Engine, code):
     s = SCENARIOS[code]
     e.tick(days=1)
+    if sub := s.get("substitute"):
+        period = dict(valid_from=e.now.date(), valid_to=e.now.date() + timedelta(days=sub["days"]))
+        if not e.substitute(sub["task"], s["who"]):  # still in place when the scenario is played again
+            e.answer_substitute(sub["delegate_id"], e.name_substitute(s["who"], dict(sub, **period)), True)
     if s["who"]:
         return e.submit(s["who"], need_of(e, s["need"]), code)
     from . import ubl
@@ -251,6 +262,8 @@ def load_demo(e: Engine, full=False):
             one(e, Engine.submit, "camille", dict(title="Whiteboards for project rooms", justification="Three new rooms", supplier_id="S-BUREAU", lines=[line("Whiteboard 180 x 120", "OFFICE", 3, 260)]))
             t = one(e, Engine.submit, "jonas", dict(title="Calibration of measuring devices", justification="Yearly calibration required by ISO 9001", supplier_id="S-BERATER", lines=[line("Calibration service", "CONSULT", 1, 3900)]))
             play(e, t, "order")
+            soon = e.now.date() + timedelta(days=14)
+            one(e, Engine.name_substitute, "hugo", dict(task="APPROVAL", delegate_id="isabelle", valid_from=soon, valid_to=soon + timedelta(days=13)))
         one(e, Engine.run_controls)
     finally:
         e.same_day = False

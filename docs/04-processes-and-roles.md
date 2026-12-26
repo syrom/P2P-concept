@@ -46,16 +46,34 @@ flowchart TD
   P --> Q[Add people chosen for this requisition, any ENT]
   Q --> L[Add levels 2 and 3 above the owner, by the same amounts] --> O{Over budget?}
   O -- Yes --> K[Add the group controller] --> Z
-  O -- No --> Z[Remove the requester and duplicates, apply substitutes]
+  O -- No --> Z[Remove the requester, apply substitutes, make sure nobody decides twice]
 ```
 
 - **Levels:** they add up. The direct manager approves every purchase, also below EUR 5,000. Level 2 joins above EUR 25,000, level 3 above EUR 100,000. Exactly EUR 25,000 still needs level 1 only. The net total counts, converted to EUR. The amounts sit in `approval_level`, per ENT and with validity dates.
 - **DPTMT_CODE:** the route follows the reporting line in HRTB, starting with the manager of the department. If the requester is part of this line, it starts above the requester.
 - **PROJ_CODE:** the requester picks approvers for each requisition from the people allowed for that project. They may work in any ENT. The project owner is always included. Levels 2 and 3 are the managers above the owner.
 - **Short reporting line:** if there are fewer managers than levels, the top manager is the last approver.
-- **Substitute:** if the substitute is also the next manager up, one decision covers both levels.
+- **Substitute:** a substitute never fills two places in one purchase. If the substitute is also the next manager up, the manager above that takes the second place. If nobody is left above, the substitution does not apply to this purchase and the absent approver decides.
+- **Same person by rule:** if the rules name one person twice without any substitute, for example a project owner who was also chosen as approver, one decision counts for both.
 - **Engine:** the approval route is built by an automatic step. Flowable receives the finished list and creates one task per person. This is why the route can differ for every requisition without changing the process.
 - **Higher award:** if a sourcing event ends above the approved amount, a new round of approvals starts.
+
+## Substitutes
+
+A person who will be away names a substitute, and the substitute has to accept. If somebody is absent without notice, the direct manager can do this.
+
+| Rule | Approvals | Receipts |
+| --- | --- | --- |
+| Who can be named | Anybody with the approver role | Somebody from the same ENT who is not above the absent person in the reporting line |
+| Never allowed | Deciding on own requests, on requests of the own manager, or twice in one purchase | Confirming a purchase which this person approved, ordered or whose invoice this person released |
+| Purchases already waiting | Move to the substitute and come back at the end | Can be confirmed by the substitute at once |
+| The absent person | Cannot decide during the period. They can end it early | Can still confirm |
+| What is recorded | Approver by rule and person who decided | Requester and person who confirmed |
+
+- One person has one substitute per task and period, for at most 92 days at a time.
+- Substitutes cannot be passed on: a substitute who is away in the same period is refused.
+- Everybody can see who stands in for whom. No reason for the absence is stored, because it could be health data.
+- Supervision sees all substitutions with the number of decisions, and gets a finding when a substitute approves an amount above the limit of level 2.
 
 ## Requisition to order
 
@@ -67,8 +85,8 @@ Executable file: [`requisition_to_order.bpmn`](../processes/requisition_to_order
 | --- | --- | --- | --- | --- |
 | Capture need | Requester | Person | Describes the need in words or picks catalogue items. Adds reason, DPTMT_CODE, PROJ_CODE, payment type. | Accounts, budget and approvers are shown before submission. PROJ_CODE is enforced where the ENT requires it. |
 | Check and reserve budget | P2P system | Automatic | Compares the net amount in EUR with the free budget and reserves it. | Over budget: extra approval or hard stop, set per budget. |
-| Build approval route | P2P system | Automatic | Builds the list of approvers from HRTB hierarchy or project. | Never contains the requester. Applies approval levels and substitutes. |
-| Approve or reject | Approver | Person | Approves or rejects, one person after the other. | Only the named person or the active substitute. A rejection needs a reason. |
+| Build approval route | P2P system | Automatic | Builds the list of approvers from HRTB hierarchy or project. | Never contains the requester. Applies approval levels and substitutes. A substitute never fills two places. |
+| Approve or reject | Approver | Person | Approves or rejects, one person after the other. | Only the named person or the active substitute, as of today. A rejection needs a reason. |
 | Release reservation | P2P system | Automatic | Frees the reserved budget and informs the requester. | Runs on every rejection. |
 | Run sourcing event | Purchaser | Sub-process | Starts the sourcing event. | Required from the sourcing threshold when no contract covers the need. |
 | Check and place order | Purchaser | Person | Checks supplier, price and terms and places the order. | The requester cannot order for themselves. |
@@ -97,7 +115,7 @@ Executable file: [`receive_and_confirm.bpmn`](../processes/receive_and_confirm.b
 | Step | Who | Type | What happens | Control or rule |
 | --- | --- | --- | --- | --- |
 | Deliver goods or service | Supplier | External | Delivers goods or performs the service, in one or several parts. |  |
-| Confirm quantity or service | Requester | Person | Confirms the quantity or the service performed. Can record a return. | Only the requester confirms, and never more than ordered. |
+| Confirm quantity or service | Requester | Person | Confirms the quantity or the service performed. Can record a return. | Only the requester or the named substitute, never an approver or the buyer of this purchase, and never more than ordered. |
 | Update order and accrual | P2P system | Automatic | Updates open quantities. Received but not invoiced feeds the accrual list. | Basis for period-end accruals. |
 
 ## Invoice to voucher
@@ -114,7 +132,7 @@ Executable file: [`invoice_to_voucher.bpmn`](../processes/invoice_to_voucher.bpm
 | Resolve price or quantity | Purchaser | Person | Accepts or refuses a price or quantity difference. | Needs a reason. An accepted difference creates a finding for supervision. |
 | Resolve tax, bank or duplicate | AP accountant | Person | Decides on tax, bank account, duplicate or missing order. | Duplicates, changed bank accounts and invoices without order can only be refused. |
 | Refuse invoice with reason | P2P system | Automatic | Refuses the invoice and informs the supplier. | French invoices return the status 'Refusée' through the approved platform. |
-| Review and release | AP accountant | Person | Checks the coding, changes the local account if needed, releases. | Not possible for the requester or an approver of the same purchase. |
+| Review and release | AP accountant | Person | Checks the coding, changes the local account if needed, releases. | Not possible for the requester, an approver or whoever confirmed the receipt. |
 | Post and hand over | P2P system | Sub-process | Creates the balanced posting and hands it over. | Clean invoices up to the automatic limit arrive here without a person. |
 
 ## Post and hand over by payment type
@@ -150,6 +168,18 @@ Executable file: [`long_term_contract.bpmn`](../processes/long_term_contract.bpm
 | Receive instalment invoice | P2P system | External | Takes the invoice of this instalment. | One instalment at a time. An early invoice brings the due date forward, a second one waits. |
 | Process invoice | P2P system | Sub-process | Processes the instalment invoice. | Compared with the plan. No separate order or receipt. |
 
+## Naming a substitute
+
+![Naming a substitute](diagrams/process-substitution.svg)
+
+Executable file: [`substitution.bpmn`](../processes/substitution.bpmn)
+
+| Step | Who | Type | What happens | Control or rule |
+| --- | --- | --- | --- | --- |
+| Name substitute and period | Absent person | Person | Names a substitute for approvals or for receipts, with first and last day. | Only the absent person or their direct manager. At most 92 days at a time. The rules are listed under Substitutes. |
+| Accept or decline | Substitute | Person | Accepts or declines. | Nobody becomes a substitute without agreeing. The rules are checked again. |
+| Activate and hand over open approvals | P2P system | Automatic | Makes the substitution valid for its period and moves approvals that already wait. | Every move is logged. Approvals go back when the period ends or somebody ends it early. |
+
 ## Daily supervision run
 
 ![Daily supervision run](diagrams/process-supervision.svg)
@@ -158,7 +188,8 @@ Executable file: [`supervision.bpmn`](../processes/supervision.bpmn)
 
 | Step | Who | Type | What happens | Control or rule |
 | --- | --- | --- | --- | --- |
-| Run automatic controls | P2P system | Automatic | Runs rule checks: order splitting, notice dates, payment terms, and compares the engine with the documents. | The rules are listed in the controls section below. |
+| Start and end substitutions | P2P system | Automatic | Starts and ends the substitutions of the day and moves open approvals. | Requests without an answer end with their period. |
+| Run automatic controls | P2P system | Automatic | Runs rule checks: order splitting, large approvals by substitutes, notice dates, payment terms, and compares the engine with the documents. | The rules are listed in the controls section below. |
 | Verify event log | P2P system | Automatic | Recalculates every fingerprint in the event log. | The first altered entry is named. |
 | Seal the closed days | P2P system | Automatic | Seals each closed day and requests a qualified timestamp. | Proves that the log existed in this form on that day. |
 
@@ -183,7 +214,9 @@ Executable file: [`finding_review.bpmn`](../processes/finding_review.bpmn)
 | Run a sourcing event, award | No | No | Yes, never own requests | No | No |
 | Place an order | No | No | Yes, never own requests | No | No |
 | Create long-term contracts, release catalogue prices | No | No | Yes | No | No |
-| Confirm receipt, record a return | Own orders | No | No | No | No |
+| Confirm receipt, record a return | Own orders | As named substitute, never for a purchase they approved | As named substitute, never for an order they placed | As named substitute, never if they released the invoice | As named substitute |
+| Name a substitute for approvals | No | For themselves and direct staff | No | No | No |
+| Name a substitute for receipts | For themselves | For themselves and direct staff | For themselves | For themselves | For themselves |
 | Decide on price and quantity differences | No | No | Yes | No | No |
 | Decide on tax, bank account, duplicate, missing order | No | No | No | Yes | No |
 | Change the local account, release to PSFT | No | No | No | Yes, never for purchases they requested or approved | No |
@@ -197,7 +230,9 @@ In the prototype every role can read everything, so that testers can follow a pu
 | Control | Type | Where | Shown by |
 | --- | --- | --- | --- |
 | Requester cannot approve, order or decide on own purchase | Prevents | Application and database trigger | S18 |
-| Approver cannot release the invoice of the same purchase | Prevents | Application | Automated test |
+| Approver, or whoever confirmed the receipt, cannot release the invoice of the same purchase | Prevents | Application | Automated test |
+| A substitute never approves twice in one purchase | Prevents | Approval route and database trigger | S27 |
+| An approver never confirms the receipt of the same purchase | Prevents | Application and database trigger | S28 |
 | Approval levels by amount, never by own staff | Prevents | Approval route | S01, S05, S26 |
 | Budget stop or extra approval | Prevents | Before approval | S14, S22 |
 | No order, no payment | Prevents | Invoice check | S25 |
@@ -208,6 +243,7 @@ In the prototype every role can read everything, so that testers can follow a pu
 | Tax charged differs from the tax rule | Prevents | Tax check | Automated test |
 | Debits equal credits | Prevents | Database trigger at commit | All |
 | Possible order splitting below the sourcing threshold or an approval level | Detects | Daily control | Automated test |
+| Large approval by a substitute | Detects | Daily control | S27 |
 | Contract notice date is near, payment term too long | Detects | Daily control | Demo data |
 | Blocked attempts | Detects | Logged and raised as a finding | S18 |
 | Event log altered | Detects | Daily check and on demand | Audit page |

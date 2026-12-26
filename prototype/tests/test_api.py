@@ -126,3 +126,19 @@ def test_catalogue_update_online_and_manual():
     assert r.status_code == 200, r.text
 
 
+
+
+def test_substitute_through_the_api():
+    today = c.get("/api/meta").json()["now"][:10]
+    asked = [d for d in c.get("/api/work", headers=h("isabelle")).json()["asked"]]
+    assert [d["delegator_id"] for d in asked] == ["hugo"]
+    body = dict(task="RECEIPT", delegate_id="camille", valid_from=today, valid_to=today)
+    assert c.post("/api/delegations", json=dict(body, valid_to="soon"), headers=h("marc")).status_code == 422
+    assert c.post("/api/delegations", json=dict(body, task="ORDER"), headers=h("marc")).status_code == 422
+    assert c.post("/api/delegations", json=dict(body, delegator_id="marc"), headers=h("sofia")).status_code == 403
+    did = c.post("/api/delegations", json=body, headers=h("marc")).json()["delegation_id"]
+    assert c.post(f"/api/delegations/{did}/answer", json=dict(yes=True), headers=h("marc")).status_code == 403
+    assert c.post(f"/api/delegations/{did}/answer", json=dict(yes=True), headers=h("camille")).status_code == 200
+    assert {d["delegation_id"]: d["status"] for d in c.get("/api/delegations").json()}[did] == "ACTIVE"
+    assert c.post(f"/api/delegations/{did}/end", headers=h("camille")).status_code == 200
+    assert c.post(f"/api/delegations/{did}/end", headers=h("camille")).status_code == 422

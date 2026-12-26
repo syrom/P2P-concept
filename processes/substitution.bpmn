@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:flowable="http://flowable.org/bpmn" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:omgdc="http://www.omg.org/spec/DD/20100524/DC" xmlns:omgdi="http://www.omg.org/spec/DD/20100524/DI" targetNamespace="https://comp.example/p2p">
+<collaboration id="collab_substitution"><participant id="pool_substitution" name="Naming a substitute" processRef="substitution"/></collaboration>
+<process id="substitution" name="Naming a substitute" isExecutable="true">
+<laneSet>
+<lane id="lane_substitution_0" name="Absent person"><flowNodeRef>start_absence</flowNodeRef><flowNodeRef>name_substitute</flowNodeRef></lane>
+<lane id="lane_substitution_1" name="Substitute"><flowNodeRef>accept_substitute</flowNodeRef><flowNodeRef>gw_accepted</flowNodeRef><flowNodeRef>end_declined</flowNodeRef></lane>
+<lane id="lane_substitution_2" name="P2P system"><flowNodeRef>activate</flowNodeRef><flowNodeRef>end_active</flowNodeRef></lane>
+</laneSet>
+<startEvent id="start_absence" name="Absence planned"/>
+<userTask id="name_substitute" name="Name substitute and period" flowable:candidateGroups="REQUESTER"/>
+<userTask id="accept_substitute" name="Accept or decline" flowable:assignee="${delegateId}"/>
+<exclusiveGateway id="gw_accepted" name="Accepted?"/>
+<endEvent id="end_declined" name="No substitute"/>
+<serviceTask id="activate" name="Activate and hand over open approvals" flowable:type="external-worker" flowable:topic="substitution.activate"/>
+<endEvent id="end_active" name="Substitute in place"/>
+<sequenceFlow id="f_substitution_0" sourceRef="start_absence" targetRef="name_substitute"></sequenceFlow>
+<sequenceFlow id="f_substitution_1" sourceRef="name_substitute" targetRef="accept_substitute"></sequenceFlow>
+<sequenceFlow id="f_substitution_2" sourceRef="accept_substitute" targetRef="gw_accepted"></sequenceFlow>
+<sequenceFlow id="f_substitution_3" sourceRef="gw_accepted" targetRef="end_declined" name="No"><conditionExpression xsi:type="tFormalExpression">${accepted == false}</conditionExpression></sequenceFlow>
+<sequenceFlow id="f_substitution_4" sourceRef="gw_accepted" targetRef="activate" name="Yes"><conditionExpression xsi:type="tFormalExpression">${accepted == true}</conditionExpression></sequenceFlow>
+<sequenceFlow id="f_substitution_5" sourceRef="activate" targetRef="end_active"></sequenceFlow>
+</process>
+<bpmndi:BPMNDiagram id="dia_substitution"><bpmndi:BPMNPlane id="plane_substitution" bpmnElement="collab_substitution">
+<bpmndi:BPMNShape id="s_pool_substitution" bpmnElement="pool_substitution" isHorizontal="true"><omgdc:Bounds x="72" y="48" width="910" height="348"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_lane_substitution_0" bpmnElement="lane_substitution_0" isHorizontal="true"><omgdc:Bounds x="102" y="48" width="880" height="116"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_lane_substitution_1" bpmnElement="lane_substitution_1" isHorizontal="true"><omgdc:Bounds x="102" y="164" width="880" height="116"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_lane_substitution_2" bpmnElement="lane_substitution_2" isHorizontal="true"><omgdc:Bounds x="102" y="280" width="880" height="116"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_start_absence" bpmnElement="start_absence"><omgdc:Bounds x="208.0" y="88.0" width="36" height="36"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_name_substitute" bpmnElement="name_substitute"><omgdc:Bounds x="329.0" y="75.0" width="130" height="62"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_accept_substitute" bpmnElement="accept_substitute"><omgdc:Bounds x="497.0" y="191.0" width="130" height="62"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_gw_accepted" bpmnElement="gw_accepted"><omgdc:Bounds x="708.0" y="200.0" width="44" height="44"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_end_declined" bpmnElement="end_declined"><omgdc:Bounds x="880.0" y="204.0" width="36" height="36"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_activate" bpmnElement="activate"><omgdc:Bounds x="665.0" y="307.0" width="130" height="62"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_end_active" bpmnElement="end_active"><omgdc:Bounds x="880.0" y="320.0" width="36" height="36"/></bpmndi:BPMNShape>
+<bpmndi:BPMNEdge id="e_substitution_0" bpmnElement="f_substitution_0"><omgdi:waypoint x="244.0" y="106.0"/><omgdi:waypoint x="329.0" y="106.0"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="e_substitution_1" bpmnElement="f_substitution_1"><omgdi:waypoint x="459.0" y="106.0"/><omgdi:waypoint x="562.0" y="106.0"/><omgdi:waypoint x="562.0" y="191.0"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="e_substitution_2" bpmnElement="f_substitution_2"><omgdi:waypoint x="627.0" y="222.0"/><omgdi:waypoint x="708.0" y="222.0"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="e_substitution_3" bpmnElement="f_substitution_3"><omgdi:waypoint x="752.0" y="222.0"/><omgdi:waypoint x="880.0" y="222.0"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="e_substitution_4" bpmnElement="f_substitution_4"><omgdi:waypoint x="730.0" y="244.0"/><omgdi:waypoint x="730.0" y="307.0"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="e_substitution_5" bpmnElement="f_substitution_5"><omgdi:waypoint x="795.0" y="338.0"/><omgdi:waypoint x="880.0" y="338.0"/></bpmndi:BPMNEdge>
+</bpmndi:BPMNPlane></bpmndi:BPMNDiagram></definitions>

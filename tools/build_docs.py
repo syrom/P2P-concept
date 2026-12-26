@@ -19,8 +19,8 @@ STEPS = {
     "requisition_to_order": {
         "capture": ("Describes the need in words or picks catalogue items. Adds reason, DPTMT_CODE, PROJ_CODE, payment type.", "Accounts, budget and approvers are shown before submission. PROJ_CODE is enforced where the ENT requires it."),
         "check_budget": ("Compares the net amount in EUR with the free budget and reserves it.", "Over budget: extra approval or hard stop, set per budget."),
-        "build_route": ("Builds the list of approvers from HRTB hierarchy or project.", "Never contains the requester. Applies approval levels and substitutes."),
-        "approve": ("Approves or rejects, one person after the other.", "Only the named person or the active substitute. A rejection needs a reason."),
+        "build_route": ("Builds the list of approvers from HRTB hierarchy or project.", "Never contains the requester. Applies approval levels and substitutes. A substitute never fills two places."),
+        "approve": ("Approves or rejects, one person after the other.", "Only the named person or the active substitute, as of today. A rejection needs a reason."),
         "release": ("Frees the reserved budget and informs the requester.", "Runs on every rejection."),
         "sourcing": ("Starts the sourcing event.", "Required from the sourcing threshold when no contract covers the need."),
         "place_order": ("Checks supplier, price and terms and places the order.", "The requester cannot order for themselves."),
@@ -35,7 +35,7 @@ STEPS = {
     },
     "receive_and_confirm": {
         "deliver": ("Delivers goods or performs the service, in one or several parts.", ""),
-        "confirm": ("Confirms the quantity or the service performed. Can record a return.", "Only the requester confirms, and never more than ordered."),
+        "confirm": ("Confirms the quantity or the service performed. Can record a return.", "Only the requester or the named substitute, never an approver or the buyer of this purchase, and never more than ordered."),
         "update_order": ("Updates open quantities. Received but not invoiced feeds the accrual list.", "Basis for period-end accruals."),
     },
     "invoice_to_voucher": {
@@ -45,7 +45,7 @@ STEPS = {
         "resolve_buyer": ("Accepts or refuses a price or quantity difference.", "Needs a reason. An accepted difference creates a finding for supervision."),
         "resolve_ap": ("Decides on tax, bank account, duplicate or missing order.", "Duplicates, changed bank accounts and invoices without order can only be refused."),
         "refuse": ("Refuses the invoice and informs the supplier.", "French invoices return the status 'Refusée' through the approved platform."),
-        "review": ("Checks the coding, changes the local account if needed, releases.", "Not possible for the requester or an approver of the same purchase."),
+        "review": ("Checks the coding, changes the local account if needed, releases.", "Not possible for the requester, an approver or whoever confirmed the receipt."),
         "hand_over": ("Creates the balanced posting and hands it over.", "Clean invoices up to the automatic limit arrive here without a person."),
     },
     "post_and_hand_over": {
@@ -67,8 +67,14 @@ STEPS = {
         "await_invoice": ("Takes the invoice of this instalment.", "One instalment at a time. An early invoice brings the due date forward, a second one waits."),
         "invoice": ("Processes the instalment invoice.", "Compared with the plan. No separate order or receipt."),
     },
+    "substitution": {
+        "name_substitute": ("Names a substitute for approvals or for receipts, with first and last day.", "Only the absent person or their direct manager. At most 92 days at a time. The rules are listed under Substitutes."),
+        "accept_substitute": ("Accepts or declines.", "Nobody becomes a substitute without agreeing. The rules are checked again."),
+        "activate": ("Makes the substitution valid for its period and moves approvals that already wait.", "Every move is logged. Approvals go back when the period ends or somebody ends it early."),
+    },
     "supervision": {
-        "run_controls": ("Runs rule checks: order splitting, notice dates, payment terms, and compares the engine with the documents.", "The rules are listed in the controls section below."),
+        "apply_substitutes": ("Starts and ends the substitutions of the day and moves open approvals.", "Requests without an answer end with their period."),
+        "run_controls": ("Runs rule checks: order splitting, large approvals by substitutes, notice dates, payment terms, and compares the engine with the documents.", "The rules are listed in the controls section below."),
         "verify_chain": ("Recalculates every fingerprint in the event log.", "The first altered entry is named."),
         "anchor": ("Seals each closed day and requests a qualified timestamp.", "Proves that the log existed in this form on that day."),
     },
@@ -88,10 +94,10 @@ COVERAGE = [
     ("Several VAT treatments on one invoice", "S04"), ("Canadian GST and QST", "S12"), ("US sales tax and use tax", "S08 S20"), ("Rest of the world", "S14"),
     ("DPTMT_CODE approval along the hierarchy", "S01 S02 S03"), ("Approval levels 1, 2 and 3 by amount", "S01 S05 S26"), ("PROJ_CODE approval chosen per requisition, across ENTs", "S11"), ("PROJ_CODE mandatory for one ENT", "S12"),
     ("Local account chosen below one group account", "S01 S08 S17"), ("Budget and commitment check", "S14 S19 S22"), ("Sourcing event", "S15"), ("Segregation of duties", "S18"),
-    ("Substitute", "S20"), ("Fraud and error checks", "S16 S17 S25"), ("Partial delivery and accrual", "S21"),
+    ("Substitute for approvals, with a second person for the next level", "S20 S27"), ("Substitute for receipts", "S28"), ("Fraud and error checks", "S16 S17 S25"), ("Partial delivery and accrual", "S21"),
 ]
-PEOPLE = {"Requester", "Approver", "Purchaser", "AP accountant", "Supervision"}
-ENTS = {"camille": "FR01", "marc": "FR01", "sofia": "FR01", "mia": "US01", "lucia": "ES01", "jonas": "DE01", "emilie": "CA01", "wei": "SG01"}
+PEOPLE = {"Absent person", "Substitute", "Requester", "Approver", "Purchaser", "AP accountant", "Supervision"}
+ENTS = {"camille": "FR01", "marc": "FR01", "sofia": "FR01", "mia": "US01", "lucia": "ES01", "jonas": "DE01", "lena": "DE01", "emilie": "CA01", "wei": "SG01"}
 OVERVIEW = [("ENT", "TXN", "buys"), ("PERSON", "REQUISITION", "requests"), ("TXN", "REQUISITION", "starts with"), ("BUDGET", "COMMITMENT", "charged by"), ("REQUISITION", "APPROVAL_STEP", "needs"),
             ("REQUISITION", "RFQ", "may need"), ("CONTRACT", "CATALOGUE", "opens"), ("CONTRACT", "CONTRACT_SCHEDULE", "plans"), ("CONTRACT", "REQUISITION", "covers"), ("REQUISITION", "PURCHASE_ORDER", "becomes"),
             ("PURCHASE_ORDER", "RECEIPT", "confirmed by"), ("PURCHASE_ORDER", "INVOICE", "billed by"), ("CONTRACT", "INVOICE", "billed by"), ("INVOICE", "INVOICE_TAX", "taxed per line"),
@@ -188,7 +194,7 @@ def tests():
 
 def expected(x):
     names = dict(approvers="approvers", levels="approval levels", tax_codes="tax codes", gross="gross", tax="tax", assets="assets", payable_total="payable in total", exceptions="exceptions", refused="refused invoices", blocked="blocked attempts",
-                 accounts="group accounts", deferrals="months of prepaid release", self_assessed="self-assessed tax", posted_by="posted by", invoices="invoices")
+                 accounts="group accounts", deferrals="months of prepaid release", self_assessed="self-assessed tax", posted_by="posted by", received_by="receipt confirmed by", invoices="invoices")
     return x["status"] + "".join(f"; {names[k]}: {', '.join(map(str, v)) if isinstance(v, list) else f'{v:,.2f}' if isinstance(v, float) or k in ('gross', 'payable_total') else v}" for k, v in x.items() if k != "status")
 
 

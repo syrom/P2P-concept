@@ -7,7 +7,9 @@
 | Run a sourcing event, award | No | No | Yes, never own requests | No | No |
 | Place an order | No | No | Yes, never own requests | No | No |
 | Create long-term contracts, release catalogue prices | No | No | Yes | No | No |
-| Confirm receipt, record a return | Own orders | No | No | No | No |
+| Confirm receipt, record a return | Own orders | As named substitute, never for a purchase they approved | As named substitute, never for an order they placed | As named substitute, never if they released the invoice | As named substitute |
+| Name a substitute for approvals | No | For themselves and direct staff | No | No | No |
+| Name a substitute for receipts | For themselves | For themselves and direct staff | For themselves | For themselves | For themselves |
 | Decide on price and quantity differences | No | No | Yes | No | No |
 | Decide on tax, bank account, duplicate, missing order | No | No | No | Yes | No |
 | Change the local account, release to PSFT | No | No | No | Yes, never for purchases they requested or approved | No |
@@ -21,7 +23,9 @@ In the prototype every role can read everything, so that testers can follow a pu
 | Control | Type | Where | Shown by |
 | --- | --- | --- | --- |
 | Requester cannot approve, order or decide on own purchase | Prevents | Application and database trigger | S18 |
-| Approver cannot release the invoice of the same purchase | Prevents | Application | Automated test |
+| Approver, or whoever confirmed the receipt, cannot release the invoice of the same purchase | Prevents | Application | Automated test |
+| A substitute never approves twice in one purchase | Prevents | Approval route and database trigger | S27 |
+| An approver never confirms the receipt of the same purchase | Prevents | Application and database trigger | S28 |
 | Approval levels by amount, never by own staff | Prevents | Approval route | S01, S05, S26 |
 | Budget stop or extra approval | Prevents | Before approval | S14, S22 |
 | No order, no payment | Prevents | Invoice check | S25 |
@@ -32,6 +36,7 @@ In the prototype every role can read everything, so that testers can follow a pu
 | Tax charged differs from the tax rule | Prevents | Tax check | Automated test |
 | Debits equal credits | Prevents | Database trigger at commit | All |
 | Possible order splitting below the sourcing threshold or an approval level | Detects | Daily control | Automated test |
+| Large approval by a substitute | Detects | Daily control | S27 |
 | Contract notice date is near, payment term too long | Detects | Daily control | Demo data |
 | Blocked attempts | Detects | Logged and raised as a finding | S18 |
 | Event log altered | Detects | Daily check and on demand | Audit page |

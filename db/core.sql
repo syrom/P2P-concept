@@ -78,13 +78,19 @@ CREATE TABLE approval_level (
   valid_to DATE, -- End of validity
   PRIMARY KEY (ent_code, level, valid_from)
 );
--- @table delegation | Time-boxed substitute for an approver
+-- @table delegation | Time-boxed substitute for approvals or receipts
 CREATE TABLE delegation (
-  delegator_id VARCHAR NOT NULL REFERENCES person(person_id), -- Absent approver
+  delegation_id VARCHAR PRIMARY KEY, -- Substitution
+  task VARCHAR NOT NULL CHECK (task IN ('APPROVAL','RECEIPT')), -- What the substitute does
+  delegator_id VARCHAR NOT NULL REFERENCES person(person_id), -- Absent person
   delegate_id VARCHAR NOT NULL REFERENCES person(person_id), -- Substitute
   valid_from DATE NOT NULL, -- First day
   valid_to DATE NOT NULL, -- Last day
-  PRIMARY KEY (delegator_id, valid_from)
+  named_by VARCHAR NOT NULL REFERENCES person(person_id), -- Absent person or direct manager
+  status VARCHAR NOT NULL CHECK (status IN ('PROPOSED','ACCEPTED','ACTIVE','DECLINED','ENDED')), -- ACTIVE applies within the period only
+  created_at TIMESTAMP NOT NULL, -- Named
+  changed_at TIMESTAMP NOT NULL, -- Last change of state
+  CHECK (delegator_id <> delegate_id AND valid_from <= valid_to)
 );
 -- @table fx_rate | Reference exchange rates used for limits and budgets
 CREATE TABLE fx_rate (
@@ -352,6 +358,7 @@ CREATE TABLE receipt (
   receipt_id VARCHAR PRIMARY KEY, -- Receipt
   po_id VARCHAR NOT NULL REFERENCES purchase_order(po_id), -- Order
   received_by VARCHAR NOT NULL REFERENCES person(person_id), -- Person confirming
+  on_behalf_of VARCHAR REFERENCES person(person_id), -- Absent requester when a substitute confirms
   received_at TIMESTAMP NOT NULL, -- Date of delivery or service
   note VARCHAR -- Remark
 );
@@ -540,7 +547,7 @@ CREATE TABLE ai_suggestion (
 CREATE TABLE process_command (
   seq BIGINT PRIMARY KEY, -- Order of sending
   business_key VARCHAR NOT NULL, -- Purchase, finding or run; sent one after the other per key
-  action VARCHAR NOT NULL CHECK (action IN ('START','COMPLETE','SIGNAL')), -- Start a process, finish a person's step, report an outside event
+  action VARCHAR NOT NULL CHECK (action IN ('START','COMPLETE','SIGNAL','ASSIGN')), -- Start a process, finish a person's step, report an outside event, hand a step to another person
   process_id VARCHAR NOT NULL, -- BPMN process
   node_id VARCHAR, -- BPMN step, empty for a start
   assignee_id VARCHAR, -- Approver whose step is finished

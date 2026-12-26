@@ -1,5 +1,6 @@
 import { useState } from "preact/hooks";
 import { call, day, Diagram, Field, Head, html, money, nice, Panel, PROCESSES, stamp, Table, Tabs, Tag, Txn, useApp, useData, Wait, whole, word } from "./lib.js";
+import { Asked } from "./substitutes.js";
 
 const Items = ({ rows, empty, right }) => rows.length ? html`<ul class="list">${rows.map((t) => html`<li><a class="item" href=${"#/txn/" + t.txn_id}><strong>${t.title}</strong><span class="meta">${[t.txn_id, t.ent_code, t.supplier].filter(Boolean).join(", ")}</span><span class="right"><span class="num">${money(t.net, t.currency)}</span>${right ? right(t) : html`<${Tag} s=${t.status} />`}</span></a></li>`)}</ul>` : html`<p class="empty">${empty}</p>`;
 
@@ -9,6 +10,7 @@ export function Work() {
   const boss = me.roles.SUPERVISOR, roles = Object.keys(me.roles).map((r) => nice(r).toLowerCase()).join(", ");
   return html`<${Head} title=${`Work for ${me.name}`} text=${`${me.title}, ${me.ent_code}, ${me.dptmt_code}. Roles: ${roles}.`}><a class="btn main" href="#/buy">New purchase</a></${Head}>
     <${Panel} title="Waiting for you" flush><${Items} rows=${w.mine} empty="Nothing is waiting for you. Choose another person at the top to see their work." right=${(t) => html`<${Tag} s=${t.open.label} tone="open" />`} /></${Panel}>
+    <${Asked} />
     ${w.price_changes ? html`<p class="note warn">${w.price_changes} supplier price change${w.price_changes > 1 ? "s need" : " needs"} a decision. <a href="#/contracts">Open catalogues</a></p>` : null}
     ${boss && html`<${Panel} title="Findings to review" aside=${html`<a href="#/controls">Open audit and controls</a>`} flush>${w.findings.length ? html`<ul class="list">${w.findings.map((a) => html`<li class="item"><strong>${a.rule}</strong><span class="meta">${a.detail}</span><span class="right"><${Tag} s=${a.severity} /></span></li>`)}</ul>` : html`<p class="empty">No open findings.</p>`}</${Panel}>`}
     <${Panel} title="Your own requests" flush><${Items} rows=${w.own} empty="You have not requested anything yet." /></${Panel}>
@@ -97,5 +99,5 @@ export function Processes() {
   const start = async (c) => { const r = await act(`scenarios/${c}/start`, {}, (x) => `${x.txn_id} started.`); if (r) location.hash = "#/txn/" + r.txn_id; };
   return html`<${Head} title="Processes and tests" text="Every standard purchase is a test case. Start one and play it step by step, or take over any step yourself.">${ask ? html`<span>All changes will be lost.</span><button class="btn danger" disabled=${busy} onClick=${async () => { await act("reset", {}, "The demo data is back to its start."); setAsk(false); }}>Reset now</button><button class="btn" onClick=${() => setAsk(false)}>Cancel</button>` : html`<button class="btn" onClick=${() => setAsk(true)}>Reset demo data</button>`}</${Head}>
     <${Panel} title="Test cases" flush><${Table} label="Test cases" rows=${d.scenarios} cols=${[["No.", (s) => s.code], ["Purchase", (s) => html`<strong>${s.name}</strong><br /><span class="muted">${s.shows.join(", ")}</span>`], ["Entity", (s) => s.ent_code], ["Requester", (s) => s.who ? name(s.who) : "None"], ["Runs", (s) => s.runs.map((r) => html`<div style="white-space:nowrap"><${Txn} id=${r.txn_id} /> <${Tag} s=${r.status} /></div>`)], ["", (s) => html`<button class="btn" disabled=${busy} aria-label=${`Start ${s.code} ${s.name}`} onClick=${() => start(s.code)}>Start again</button>`]]} /></${Panel}>
-    <${Panel} title="Process diagrams" aside=${html`<div class="key"><span><i style="border:3px solid #1c5b73"></i>Reached by a test case (point at a step to see which)</span></div>`} flush><${Tabs} label="Processes" tabs=${PROCESSES} value=${p} onChange=${set} /><${Diagram} key=${p} id=${p} seen=${p === "supervision" ? ["run_controls", "verify_chain", "anchor"] : Object.keys(nodes)} titles=${titles} /></${Panel}>`;
+    <${Panel} title="Process diagrams" aside=${html`<div class="key"><span><i style="border:3px solid #1c5b73"></i>Reached by a test case (point at a step to see which)</span></div>`} flush><${Tabs} label="Processes" tabs=${PROCESSES} value=${p} onChange=${set} /><${Diagram} key=${p} id=${p} seen=${p === "supervision" ? ["apply_substitutes", "run_controls", "verify_chain", "anchor"] : p === "substitution" ? ["name_substitute", "accept_substitute", "activate"] : Object.keys(nodes)} titles=${titles} /></${Panel}>`;
 }

@@ -22,7 +22,8 @@ log = logging.getLogger("p2p.flowable")
 WORKER, RECEIVE, TIMERS = "p2p-service", ("submit_bid", "deliver", "await_invoice"), "wait_due"
 LOST_AFTER, SETTLE_LIMIT, JOB_LOCK, CATCH_UP = 60, 10, 60, 1  # seconds
 IN_MOTION = """SELECT txn_id FROM requisition WHERE status IN ('SUBMITTED', 'AWARDED', 'ORDERING') UNION SELECT txn_id FROM invoice WHERE status IN ('RECEIVED', 'RELEASED')
-               UNION SELECT txn_id FROM requisition JOIN rfq USING (pr_id) WHERE rfq.status = 'PREPARED'"""
+               UNION SELECT txn_id FROM requisition JOIN rfq USING (pr_id) WHERE rfq.status = 'PREPARED'
+               UNION SELECT delegation_id FROM delegation WHERE status = 'ACCEPTED'"""
 
 
 class Rest:
@@ -71,7 +72,7 @@ class Flowable(BuiltIn):
     # ---- called by the business rules, inside their transaction ---------------
     def queue(self, action, process, node, v, assignee=None):
         db = self.e.db
-        db.ins("process_command", seq=(db.val("SELECT MAX(seq) FROM process_command") or 0) + 1, business_key=v.get("txnId") or v.get("alertId") or process, action=action,
+        db.ins("process_command", seq=(db.val("SELECT MAX(seq) FROM process_command") or 0) + 1, business_key=v.get("txnId") or v.get("alertId") or v.get("delegationId") or process, action=action,
                process_id=process, node_id=node, assignee_id=assignee, variables=json.dumps(v), target_id=None, status="QUEUED", created_at=self.e.now)
         self.dirty = True
         self.controls = self.controls or process == "supervision"
@@ -81,6 +82,9 @@ class Flowable(BuiltIn):
 
     def complete(self, process, node, more=False, actor=None, **v):
         self.queue("COMPLETE", process, node, v, actor)
+
+    def assign(self, process, node, person, **v):
+        self.queue("ASSIGN", process, node, v, person)
 
     def signal(self, process, node, **v):
         self.queue("SIGNAL", process, node, v)
@@ -162,6 +166,15 @@ class Flowable(BuiltIn):
             target = found[0]["id"]
             self.mark(c, target_id=target)
         self.rest("POST", f"/service/runtime/tasks/{target}", dict(action="complete", variables=pack(v)))  # None: already completed
+        return True
+
+    def do_assign(self, c, v):
+        """The open task gets another person, the list of approvers changes for the tasks that follow. May be repeated safely."""
+        found = self.rest("POST", "/service/query/tasks", dict(self.where(c["process_id"], v), taskDefinitionKey=c["node_id"]))["data"]
+        if not found:
+            return False
+        self.rest("PUT", f"/service/runtime/process-instances/{found[0]['processInstanceId']}/variables", pack(dict(approvers=v["approvers"])))
+        self.rest("PUT", f"/service/runtime/tasks/{found[0]['id']}", dict(assignee=c["assignee_id"]))
         return True
 
     def do_signal(self, c, v):

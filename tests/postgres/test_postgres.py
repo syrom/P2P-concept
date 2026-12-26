@@ -4,6 +4,7 @@ Needs an empty database whose URL is in P2P_PG_URL (superuser, throw-away). Skip
 """
 import os
 import threading
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -104,7 +105,7 @@ def test_only_the_function_writes_the_log(con):
 
 @pytest.fixture(scope="module")
 def demo(con):
-    """All 26 played scenarios in PostgreSQL. Loading them already proves foreign keys and checks."""
+    """All played scenarios in PostgreSQL. Loading them already proves foreign keys and checks."""
     pytest.importorskip("duckdb")
     import re
     import sys
@@ -148,19 +149,22 @@ KEYS = dict(txn="txn_id", requisition="pr_id", requisition_line="pr_id", approva
 
 def expected(src, who):
     """The rule of docs/05 written a second time, in Python and without SQL: {table: visible keys}."""
-    T = {t: src.q(f"SELECT * FROM {t}") for t in [*KEYS, "role_assignment", "dptmt", "project"]}
+    T = {t: src.q(f"SELECT * FROM {t}") for t in [*KEYS, "role_assignment", "dptmt", "project", "delegation"]}
     has = lambda *roles: {r["ent_code"] for r in T["role_assignment"] if r["person_id"] == who and r["role"] in roles}  # noqa: E731
     wide, boss = has("PURCHASER", "ACCOUNTANT", "SUPERVISOR"), bool(has("SUPERVISOR"))
     own = {r["pr_id"] for r in T["requisition"] if r["requester_id"] == who}
     approves = {r["pr_id"] for r in T["approval_step"] if who in (r["approver_id"], r["acting_id"]) and r["status"] != "CANCELLED"}
     pr = {r["pr_id"]: r for r in T["requisition"]}
-    own_txn = {pr[p]["txn_id"] for p in own}
+    away = {r["delegator_id"] for r in T["delegation"] if (r["delegate_id"], r["task"], r["status"]) == (who, "RECEIPT", "ACTIVE") and r["valid_from"] <= date.today() <= r["valid_to"]}
+    order = {r["po_id"]: r["pr_id"] for r in T["purchase_order"]}
+    receives = {p for p, r in pr.items() if r["requester_id"] in away} - approves | {order[r["po_id"]] for r in T["receipt"] if r["received_by"] == who}
+    own_txn = {pr[p]["txn_id"] for p in own | receives}
     ent = {r["txn_id"]: r["ent_code"] for r in T["txn"]}
     codes = {("DPTMT", d["dptmt_code"]) for d in T["dptmt"] if d["manager_id"] == who} | {("PROJ", p["proj_code"]) for p in T["project"] if p["owner_id"] == who}
     see = {}
-    see["requisition"] = {p for p, r in pr.items() if r["ent_code"] in wide} | own | approves
-    see["txn"] = {t for t, e in ent.items() if e in wide} | {pr[p]["txn_id"] for p in own | approves}
-    see["purchase_order"] = {r["po_id"] for r in T["purchase_order"] if r["ent_code"] in wide or r["pr_id"] in own}
+    see["requisition"] = {p for p, r in pr.items() if r["ent_code"] in wide} | own | approves | receives
+    see["txn"] = {t for t, e in ent.items() if e in wide} | {pr[p]["txn_id"] for p in own | approves | receives}
+    see["purchase_order"] = {r["po_id"] for r in T["purchase_order"] if r["ent_code"] in wide or r["pr_id"] in own | receives}
     see["invoice"] = {r["invoice_id"] for r in T["invoice"] if r["ent_code"] in wide or r["txn_id"] in own_txn}
     see["contract"] = {r["contract_id"] for r in T["contract"] if r["contract_type"] == "FRAMEWORK" or r["ent_code"] in wide or r["owner_id"] == who} | {pr[p]["contract_id"] for p in own | approves} - {None}
     see["budget"] = {r["budget_id"] for r in T["budget"] if r["ent_code"] in wide or (r["dimension"], r["code"]) in codes}
@@ -240,6 +244,38 @@ def test_no_person_no_rows_and_other_roles_see_all(demo):
                 assert pg.execute(f"SELECT count(*) FROM {t}").fetchone()[0] == src.val(f"SELECT count(*) FROM {t}")
 
 
+SUB = "INSERT INTO delegation VALUES (%s, %s, %s, %s, current_date, current_date, %s, 'ACTIVE', now(), now())"
+
+
+def test_substitutes_for_receipts(demo):
+    """Jonas sees and confirms Lena's purchases while he stands in for her. An approver of the purchase cannot, not even past the program."""
+    pg, src = demo
+    r = src.one("""SELECT q.pr_id, o.po_id FROM requisition q JOIN purchase_order o USING (pr_id) WHERE requester_id = 'camille' AND NOT EXISTS (SELECT 1 FROM receipt x WHERE x.po_id = o.po_id AND received_by <> 'camille') ORDER BY 1 LIMIT 1""")
+    new = "INSERT INTO receipt (receipt_id, po_id, received_by, on_behalf_of, received_at) VALUES ('GR-X', %s, %s, 'camille', now())"
+    with As(pg, "jonas") as me:
+        assert r["pr_id"] not in me.keys("requisition") and me.changed(new, r["po_id"], "jonas") is None
+    with pg.transaction(force_rollback=True):
+        for n, who in enumerate(("jonas", "hugo")):
+            pg.execute(SUB, (f"SB-{n}", "RECEIPT", "camille", who, "camille"))
+        with As(pg, "jonas") as me:
+            assert {r["pr_id"]} <= me.keys("requisition") and {r["po_id"]} <= me.keys("purchase_order")
+            assert me.changed("UPDATE purchase_order SET status = status WHERE po_id = %s", r["po_id"]) == 1
+            assert me.changed("UPDATE requisition SET title = 'x' WHERE pr_id = %s", r["pr_id"]) == 0
+            assert me.changed(new, r["po_id"], "jonas") == 1
+        with As(pg, "", "p2p_worker") as me, pytest.raises(psycopg.errors.RaiseException, match="approver cannot confirm"), pg.transaction():
+            pg.execute(new, (r["po_id"], "hugo"))
+        pg.execute("UPDATE delegation SET valid_from = current_date - 9, valid_to = current_date - 1 WHERE delegation_id = 'SB-0'")
+        with As(pg, "jonas") as me:
+            assert r["pr_id"] not in me.keys("requisition")
+
+
+def test_substitute_never_approves_twice(demo):
+    pg, src = demo
+    pid = src.val("SELECT pr_id FROM requisition JOIN txn USING (txn_id) WHERE scenario = 'S27'")
+    with pg.transaction(force_rollback=True), pytest.raises(psycopg.errors.RaiseException, match="twice"), pg.transaction():
+        pg.execute("UPDATE approval_step SET acting_id = 'karen' WHERE pr_id = %s AND acting_id = 'philippe'", (pid,))
+
+
 def test_writing_follows_the_same_borders(demo):
     pg, src = demo
     pr = src.one("SELECT * FROM requisition WHERE requester_id = 'camille' ORDER BY pr_id LIMIT 1")
@@ -252,7 +288,10 @@ def test_writing_follows_the_same_borders(demo):
         assert me.changed("UPDATE requisition SET title = 'x' WHERE requester_id <> 'camille'") == 0
         assert me.changed("INSERT INTO role_assignment VALUES ('camille', 'ACCOUNTANT', 'FR01')") is None
         assert me.changed("UPDATE approval_level SET above_eur = 1") is None
-        assert me.changed("INSERT INTO delegation VALUES ('hugo', 'camille', current_date, current_date)") is None
+        assert me.changed(SUB, "SB-X", "RECEIPT", "camille", "hugo", "camille") == 1
+        assert me.changed(SUB, "SB-Y", "APPROVAL", "hugo", "camille", "camille") is None  # in the name of the manager
+        assert me.changed(SUB, "SB-Y", "RECEIPT", "camille", "hugo", "hugo") is None  # somebody else as author
+        assert me.changed("UPDATE delegation SET status = 'ENDED' WHERE delegator_id = 'david'") == 0
         assert me.changed("INSERT INTO control_alert VALUES ('A-X', 'Blocked attempt', 'LOW', NULL, 'x', 'OPEN', NULL, NULL, now())") == 1
         assert me.changed("UPDATE catalogue_item SET price = 1") == 0
         assert me.changed("INSERT INTO process_step VALUES ('j', 'p', 'n', '{}', now())") is None
