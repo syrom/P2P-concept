@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/" id="purchase_channel_defs" name="Purchase channel" namespace="https://comp.example/p2p">
+  <decision id="purchase_channel" name="Purchase channel">
+    <decisionTable id="t1" hitPolicy="FIRST">
+      <input id="i1" label="Covered by a framework contract"><inputExpression id="ie1" typeRef="boolean"><text>underContract</text></inputExpression></input>
+      <input id="i2" label="Net amount in EUR"><inputExpression id="ie2" typeRef="number"><text>totalEur</text></inputExpression></input>
+      <output id="o1" label="Channel" name="channel" typeRef="string"/>
+      <rule id="r1"><inputEntry id="r1i1"><text>true</text></inputEntry><inputEntry id="r1i2"><text></text></inputEntry><outputEntry id="r1o1"><text>"CATALOGUE"</text></outputEntry></rule>
+      <rule id="r2"><inputEntry id="r2i1"><text>false</text></inputEntry><inputEntry id="r2i2"><text>&gt;= 50000</text></inputEntry><outputEntry id="r2o1"><text>"SOURCING"</text></outputEntry></rule>
+      <rule id="r3"><inputEntry id="r3i1"><text>false</text></inputEntry><inputEntry id="r3i2"><text>&lt; 50000</text></inputEntry><outputEntry id="r3o1"><text>"BUYER"</text></outputEntry></rule>
+    </decisionTable>
+  </decision>
+</definitions>

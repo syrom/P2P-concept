@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:flowable="http://flowable.org/bpmn" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:omgdc="http://www.omg.org/spec/DD/20100524/DC" xmlns:omgdi="http://www.omg.org/spec/DD/20100524/DI" targetNamespace="https://comp.example/p2p">
+<collaboration id="collab_invoice_to_voucher"><participant id="pool_invoice_to_voucher" name="Invoice to voucher" processRef="invoice_to_voucher"/></collaboration>
+<process id="invoice_to_voucher" name="Invoice to voucher" isExecutable="true">
+<laneSet>
+<lane id="lane_invoice_to_voucher_0" name="Supplier"><flowNodeRef>start_invoice</flowNodeRef><flowNodeRef>end_refused</flowNodeRef></lane>
+<lane id="lane_invoice_to_voucher_1" name="Purchaser"><flowNodeRef>resolve_buyer</flowNodeRef><flowNodeRef>refuse</flowNodeRef></lane>
+<lane id="lane_invoice_to_voucher_2" name="AP accountant"><flowNodeRef>gw_owner</flowNodeRef><flowNodeRef>resolve_ap</flowNodeRef><flowNodeRef>gw_resolved</flowNodeRef><flowNodeRef>review</flowNodeRef></lane>
+<lane id="lane_invoice_to_voucher_3" name="P2P system"><flowNodeRef>read_invoice</flowNodeRef><flowNodeRef>determine_tax</flowNodeRef><flowNodeRef>match</flowNodeRef><flowNodeRef>gw_exception</flowNodeRef><flowNodeRef>gw_auto</flowNodeRef><flowNodeRef>hand_over</flowNodeRef><flowNodeRef>end_posted</flowNodeRef></lane>
+</laneSet>
+<startEvent id="start_invoice" name="Invoice arrives"/>
+<serviceTask id="read_invoice" name="Read and keep original" flowable:type="external-worker" flowable:topic="invoice_to_voucher.read_invoice"/>
+<serviceTask id="determine_tax" name="Determine tax per line" flowable:type="external-worker" flowable:topic="invoice_to_voucher.determine_tax"/>
+<serviceTask id="match" name="Match order and receipt" flowable:type="external-worker" flowable:topic="invoice_to_voucher.match"/>
+<exclusiveGateway id="gw_exception" name="Exceptions?"/>
+<exclusiveGateway id="gw_owner" name="Who decides?"/>
+<userTask id="resolve_buyer" name="Resolve price or quantity" flowable:candidateGroups="PURCHASER"/>
+<userTask id="resolve_ap" name="Resolve tax, bank or duplicate" flowable:candidateGroups="ACCOUNTANT"/>
+<exclusiveGateway id="gw_resolved" name="Accepted?"/>
+<serviceTask id="refuse" name="Refuse invoice with reason" flowable:type="external-worker" flowable:topic="invoice_to_voucher.refuse"/>
+<endEvent id="end_refused" name="Refused"/>
+<exclusiveGateway id="gw_auto" name="Within auto limit?"/>
+<userTask id="review" name="Review and release" flowable:candidateGroups="ACCOUNTANT"/>
+<callActivity id="hand_over" name="Post and hand over" calledElement="post_and_hand_over" flowable:inheritVariables="true"><extensionElements></extensionElements></callActivity>
+<endEvent id="end_posted" name="Voucher in PSFT"/>
+<sequenceFlow id="f_invoice_to_voucher_0" sourceRef="start_invoice" targetRef="read_invoice"></sequenceFlow>
+<sequenceFlow id="f_invoice_to_voucher_1" sourceRef="read_invoice" targetRef="determine_tax"></sequenceFlow>
+<sequenceFlow id="f_invoice_to_voucher_2" sourceRef="determine_tax" targetRef="match"></sequenceFlow>
+<sequenceFlow id="f_invoice_to_voucher_3" sourceRef="match" targetRef="gw_exception"></sequenceFlow>
+<sequenceFlow id="f_invoice_to_voucher_4" sourceRef="gw_exception" targetRef="gw_owner" name="Yes"><conditionExpression xsi:type="tFormalExpression">${exceptions == true}</conditionExpression></sequenceFlow>
+<sequenceFlow id="f_invoice_to_voucher_5" sourceRef="gw_exception" targetRef="gw_auto" name="No"><conditionExpression xsi:type="tFormalExpression">${exceptions == false}</conditionExpression></sequenceFlow>
+<sequenceFlow id="f_invoice_to_voucher_6" sourceRef="gw_owner" targetRef="resolve_buyer" name="Order"><conditionExpression xsi:type="tFormalExpression">${exceptionOwner == 'PURCHASER'}</conditionExpression></sequenceFlow>
+<sequenceFlow id="f_invoice_to_voucher_7" sourceRef="gw_owner" targetRef="resolve_ap" name="Tax, bank"><conditionExpression xsi:type="tFormalExpression">${exceptionOwner == 'ACCOUNTANT'}</conditionExpression></sequenceFlow>
+<sequenceFlow id="f_invoice_to_voucher_8" sourceRef="resolve_buyer" targetRef="gw_resolved"></sequenceFlow>
+<sequenceFlow id="f_invoice_to_voucher_9" sourceRef="resolve_ap" targetRef="gw_resolved"></sequenceFlow>
+<sequenceFlow id="f_invoice_to_voucher_10" sourceRef="gw_resolved" targetRef="refuse" name="No"><conditionExpression xsi:type="tFormalExpression">${accepted == false}</conditionExpression></sequenceFlow>
+<sequenceFlow id="f_invoice_to_voucher_11" sourceRef="gw_resolved" targetRef="review" name="Yes"><conditionExpression xsi:type="tFormalExpression">${accepted == true}</conditionExpression></sequenceFlow>
+<sequenceFlow id="f_invoice_to_voucher_12" sourceRef="refuse" targetRef="end_refused"></sequenceFlow>
+<sequenceFlow id="f_invoice_to_voucher_13" sourceRef="gw_auto" targetRef="review" name="No"><conditionExpression xsi:type="tFormalExpression">${autoPost == false}</conditionExpression></sequenceFlow>
+<sequenceFlow id="f_invoice_to_voucher_14" sourceRef="gw_auto" targetRef="hand_over" name="Yes"><conditionExpression xsi:type="tFormalExpression">${autoPost == true}</conditionExpression></sequenceFlow>
+<sequenceFlow id="f_invoice_to_voucher_15" sourceRef="review" targetRef="hand_over"></sequenceFlow>
+<sequenceFlow id="f_invoice_to_voucher_16" sourceRef="hand_over" targetRef="end_posted"></sequenceFlow>
+</process>
+<bpmndi:BPMNDiagram id="dia_invoice_to_voucher"><bpmndi:BPMNPlane id="plane_invoice_to_voucher" bpmnElement="collab_invoice_to_voucher">
+<bpmndi:BPMNShape id="s_pool_invoice_to_voucher" bpmnElement="pool_invoice_to_voucher" isHorizontal="true"><omgdc:Bounds x="72" y="48" width="1750" height="464"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_lane_invoice_to_voucher_0" bpmnElement="lane_invoice_to_voucher_0" isHorizontal="true"><omgdc:Bounds x="102" y="48" width="1720" height="116"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_lane_invoice_to_voucher_1" bpmnElement="lane_invoice_to_voucher_1" isHorizontal="true"><omgdc:Bounds x="102" y="164" width="1720" height="116"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_lane_invoice_to_voucher_2" bpmnElement="lane_invoice_to_voucher_2" isHorizontal="true"><omgdc:Bounds x="102" y="280" width="1720" height="116"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_lane_invoice_to_voucher_3" bpmnElement="lane_invoice_to_voucher_3" isHorizontal="true"><omgdc:Bounds x="102" y="396" width="1720" height="116"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_start_invoice" bpmnElement="start_invoice"><omgdc:Bounds x="208.0" y="88.0" width="36" height="36"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_read_invoice" bpmnElement="read_invoice"><omgdc:Bounds x="329.0" y="423.0" width="130" height="62"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_determine_tax" bpmnElement="determine_tax"><omgdc:Bounds x="497.0" y="423.0" width="130" height="62"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_match" bpmnElement="match"><omgdc:Bounds x="665.0" y="423.0" width="130" height="62"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_gw_exception" bpmnElement="gw_exception"><omgdc:Bounds x="876.0" y="432.0" width="44" height="44"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_gw_owner" bpmnElement="gw_owner"><omgdc:Bounds x="876.0" y="316.0" width="44" height="44"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_resolve_buyer" bpmnElement="resolve_buyer"><omgdc:Bounds x="1001.0" y="191.0" width="130" height="62"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_resolve_ap" bpmnElement="resolve_ap"><omgdc:Bounds x="1001.0" y="307.0" width="130" height="62"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_gw_resolved" bpmnElement="gw_resolved"><omgdc:Bounds x="1212.0" y="316.0" width="44" height="44"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_refuse" bpmnElement="refuse"><omgdc:Bounds x="1337.0" y="191.0" width="130" height="62"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_end_refused" bpmnElement="end_refused"><omgdc:Bounds x="1552.0" y="88.0" width="36" height="36"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_gw_auto" bpmnElement="gw_auto"><omgdc:Bounds x="1212.0" y="432.0" width="44" height="44"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_review" bpmnElement="review"><omgdc:Bounds x="1337.0" y="307.0" width="130" height="62"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_hand_over" bpmnElement="hand_over"><omgdc:Bounds x="1505.0" y="423.0" width="130" height="62"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_end_posted" bpmnElement="end_posted"><omgdc:Bounds x="1720.0" y="436.0" width="36" height="36"/></bpmndi:BPMNShape>
+<bpmndi:BPMNEdge id="e_invoice_to_voucher_0" bpmnElement="f_invoice_to_voucher_0"><omgdi:waypoint x="226.0" y="124.0"/><omgdi:waypoint x="226.0" y="454.0"/><omgdi:waypoint x="329.0" y="454.0"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="e_invoice_to_voucher_1" bpmnElement="f_invoice_to_voucher_1"><omgdi:waypoint x="459.0" y="454.0"/><omgdi:waypoint x="497.0" y="454.0"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="e_invoice_to_voucher_2" bpmnElement="f_invoice_to_voucher_2"><omgdi:waypoint x="627.0" y="454.0"/><omgdi:waypoint x="665.0" y="454.0"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="e_invoice_to_voucher_3" bpmnElement="f_invoice_to_voucher_3"><omgdi:waypoint x="795.0" y="454.0"/><omgdi:waypoint x="876.0" y="454.0"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="e_invoice_to_voucher_4" bpmnElement="f_invoice_to_voucher_4"><omgdi:waypoint x="898.0" y="432.0"/><omgdi:waypoint x="898.0" y="360.0"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="e_invoice_to_voucher_5" bpmnElement="f_invoice_to_voucher_5"><omgdi:waypoint x="920.0" y="454.0"/><omgdi:waypoint x="1212.0" y="454.0"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="e_invoice_to_voucher_6" bpmnElement="f_invoice_to_voucher_6"><omgdi:waypoint x="898.0" y="316.0"/><omgdi:waypoint x="898.0" y="222.0"/><omgdi:waypoint x="1001.0" y="222.0"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="e_invoice_to_voucher_7" bpmnElement="f_invoice_to_voucher_7"><omgdi:waypoint x="920.0" y="338.0"/><omgdi:waypoint x="1001.0" y="338.0"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="e_invoice_to_voucher_8" bpmnElement="f_invoice_to_voucher_8"><omgdi:waypoint x="1131.0" y="222.0"/><omgdi:waypoint x="1234.0" y="222.0"/><omgdi:waypoint x="1234.0" y="316.0"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="e_invoice_to_voucher_9" bpmnElement="f_invoice_to_voucher_9"><omgdi:waypoint x="1131.0" y="338.0"/><omgdi:waypoint x="1212.0" y="338.0"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="e_invoice_to_voucher_10" bpmnElement="f_invoice_to_voucher_10"><omgdi:waypoint x="1256.0" y="338.0"/><omgdi:waypoint x="1275.0" y="338.0"/><omgdi:waypoint x="1275.0" y="222.0"/><omgdi:waypoint x="1337.0" y="222.0"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="e_invoice_to_voucher_11" bpmnElement="f_invoice_to_voucher_11"><omgdi:waypoint x="1256.0" y="338.0"/><omgdi:waypoint x="1337.0" y="338.0"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="e_invoice_to_voucher_12" bpmnElement="f_invoice_to_voucher_12"><omgdi:waypoint x="1467.0" y="222.0"/><omgdi:waypoint x="1570.0" y="222.0"/><omgdi:waypoint x="1570.0" y="124.0"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="e_invoice_to_voucher_13" bpmnElement="f_invoice_to_voucher_13"><omgdi:waypoint x="1234.0" y="432.0"/><omgdi:waypoint x="1234.0" y="400.5"/><omgdi:waypoint x="1402.0" y="400.5"/><omgdi:waypoint x="1402.0" y="369.0"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="e_invoice_to_voucher_14" bpmnElement="f_invoice_to_voucher_14"><omgdi:waypoint x="1256.0" y="454.0"/><omgdi:waypoint x="1505.0" y="454.0"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="e_invoice_to_voucher_15" bpmnElement="f_invoice_to_voucher_15"><omgdi:waypoint x="1467.0" y="338.0"/><omgdi:waypoint x="1570.0" y="338.0"/><omgdi:waypoint x="1570.0" y="423.0"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="e_invoice_to_voucher_16" bpmnElement="f_invoice_to_voucher_16"><omgdi:waypoint x="1635.0" y="454.0"/><omgdi:waypoint x="1720.0" y="454.0"/></bpmndi:BPMNEdge>
+</bpmndi:BPMNPlane></bpmndi:BPMNDiagram></definitions>

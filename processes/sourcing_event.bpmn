@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:flowable="http://flowable.org/bpmn" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:omgdc="http://www.omg.org/spec/DD/20100524/DC" xmlns:omgdi="http://www.omg.org/spec/DD/20100524/DI" targetNamespace="https://comp.example/p2p">
+<collaboration id="collab_sourcing_event"><participant id="pool_sourcing_event" name="Sourcing event (RFQ)" processRef="sourcing_event"/></collaboration>
+<process id="sourcing_event" name="Sourcing event (RFQ)" isExecutable="true">
+<laneSet>
+<lane id="lane_sourcing_event_0" name="Purchaser"><flowNodeRef>start_rfq</flowNodeRef><flowNodeRef>prepare_rfq</flowNodeRef><flowNodeRef>evaluate</flowNodeRef></lane>
+<lane id="lane_sourcing_event_1" name="Supplier"><flowNodeRef>submit_bid</flowNodeRef></lane>
+<lane id="lane_sourcing_event_2" name="P2P system"><flowNodeRef>invite</flowNodeRef><flowNodeRef>record_award</flowNodeRef><flowNodeRef>end_awarded</flowNodeRef></lane>
+</laneSet>
+<startEvent id="start_rfq" name="Sourcing needed"/>
+<userTask id="prepare_rfq" name="Select bidders and deadline" flowable:candidateGroups="PURCHASER"/>
+<serviceTask id="invite" name="Send invitations" flowable:type="external-worker" flowable:topic="sourcing_event.invite"/>
+<receiveTask id="submit_bid" name="Submit offers"/>
+<userTask id="evaluate" name="Compare offers and award" flowable:candidateGroups="PURCHASER"/>
+<serviceTask id="record_award" name="Record award and reason" flowable:type="external-worker" flowable:topic="sourcing_event.record_award"/>
+<endEvent id="end_awarded" name="Awarded"/>
+<sequenceFlow id="f_sourcing_event_0" sourceRef="start_rfq" targetRef="prepare_rfq"></sequenceFlow>
+<sequenceFlow id="f_sourcing_event_1" sourceRef="prepare_rfq" targetRef="invite"></sequenceFlow>
+<sequenceFlow id="f_sourcing_event_2" sourceRef="invite" targetRef="submit_bid"></sequenceFlow>
+<sequenceFlow id="f_sourcing_event_3" sourceRef="submit_bid" targetRef="evaluate"></sequenceFlow>
+<sequenceFlow id="f_sourcing_event_4" sourceRef="evaluate" targetRef="record_award"></sequenceFlow>
+<sequenceFlow id="f_sourcing_event_5" sourceRef="record_award" targetRef="end_awarded"></sequenceFlow>
+</process>
+<bpmndi:BPMNDiagram id="dia_sourcing_event"><bpmndi:BPMNPlane id="plane_sourcing_event" bpmnElement="collab_sourcing_event">
+<bpmndi:BPMNShape id="s_pool_sourcing_event" bpmnElement="pool_sourcing_event" isHorizontal="true"><omgdc:Bounds x="72" y="48" width="1246" height="348"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_lane_sourcing_event_0" bpmnElement="lane_sourcing_event_0" isHorizontal="true"><omgdc:Bounds x="102" y="48" width="1216" height="116"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_lane_sourcing_event_1" bpmnElement="lane_sourcing_event_1" isHorizontal="true"><omgdc:Bounds x="102" y="164" width="1216" height="116"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_lane_sourcing_event_2" bpmnElement="lane_sourcing_event_2" isHorizontal="true"><omgdc:Bounds x="102" y="280" width="1216" height="116"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_start_rfq" bpmnElement="start_rfq"><omgdc:Bounds x="208.0" y="88.0" width="36" height="36"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_prepare_rfq" bpmnElement="prepare_rfq"><omgdc:Bounds x="329.0" y="75.0" width="130" height="62"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_invite" bpmnElement="invite"><omgdc:Bounds x="497.0" y="307.0" width="130" height="62"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_submit_bid" bpmnElement="submit_bid"><omgdc:Bounds x="665.0" y="191.0" width="130" height="62"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_evaluate" bpmnElement="evaluate"><omgdc:Bounds x="833.0" y="75.0" width="130" height="62"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_record_award" bpmnElement="record_award"><omgdc:Bounds x="1001.0" y="307.0" width="130" height="62"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_end_awarded" bpmnElement="end_awarded"><omgdc:Bounds x="1216.0" y="320.0" width="36" height="36"/></bpmndi:BPMNShape>
+<bpmndi:BPMNEdge id="e_sourcing_event_0" bpmnElement="f_sourcing_event_0"><omgdi:waypoint x="244.0" y="106.0"/><omgdi:waypoint x="329.0" y="106.0"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="e_sourcing_event_1" bpmnElement="f_sourcing_event_1"><omgdi:waypoint x="459.0" y="106.0"/><omgdi:waypoint x="562.0" y="106.0"/><omgdi:waypoint x="562.0" y="307.0"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="e_sourcing_event_2" bpmnElement="f_sourcing_event_2"><omgdi:waypoint x="627.0" y="338.0"/><omgdi:waypoint x="730.0" y="338.0"/><omgdi:waypoint x="730.0" y="253.0"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="e_sourcing_event_3" bpmnElement="f_sourcing_event_3"><omgdi:waypoint x="795.0" y="222.0"/><omgdi:waypoint x="898.0" y="222.0"/><omgdi:waypoint x="898.0" y="137.0"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="e_sourcing_event_4" bpmnElement="f_sourcing_event_4"><omgdi:waypoint x="963.0" y="106.0"/><omgdi:waypoint x="1066.0" y="106.0"/><omgdi:waypoint x="1066.0" y="307.0"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="e_sourcing_event_5" bpmnElement="f_sourcing_event_5"><omgdi:waypoint x="1131.0" y="338.0"/><omgdi:waypoint x="1216.0" y="338.0"/></bpmndi:BPMNEdge>
+</bpmndi:BPMNPlane></bpmndi:BPMNDiagram></definitions>

@@ -1,0 +1,534 @@
+-- P2P core data model for COMP.
+-- Portable SQL: runs unchanged on PostgreSQL (target) and, with foreign keys and
+-- CHECK clauses stripped, on DuckDB (prototype). The text after "--" on each line is
+-- the column description used to generate docs/03-data-model.md.
+
+-- @domain Organisation and reference data
+-- @table ent | Legal entity (ENT) running its own books in PSFT
+CREATE TABLE ent (
+  ent_code VARCHAR PRIMARY KEY, -- Entity code
+  name VARCHAR NOT NULL, -- Legal name
+  is_mother BOOLEAN NOT NULL, -- True for MOTHER
+  country VARCHAR NOT NULL, -- ISO 3166 country
+  state_province VARCHAR, -- State or province, needed for US and Canadian tax
+  tax_regime VARCHAR NOT NULL CHECK (tax_regime IN ('EU_VAT','CA_GST','US_SALES','OTHER_VAT')), -- Tax family
+  currency VARCHAR NOT NULL, -- Functional currency
+  proj_code_mandatory BOOLEAN NOT NULL, -- PROJ_CODE required on every requisition of this ENT
+  psft_business_unit VARCHAR NOT NULL -- PSFT business unit
+);
+-- @table group_acct | GROUP_ACCTS, the group IFRS chart of accounts
+CREATE TABLE group_acct (
+  group_acct VARCHAR PRIMARY KEY, -- Group account number
+  name VARCHAR NOT NULL, -- Account name
+  acct_type VARCHAR NOT NULL CHECK (acct_type IN ('EXPENSE','ASSET','PAYABLE','TAX','PREPAID','CLEARING')) -- Use in P2P postings
+);
+-- @table local_acct | LOCAL_ACCTS, local GAAP accounts; one group account has 1..n local accounts per ENT
+CREATE TABLE local_acct (
+  ent_code VARCHAR NOT NULL REFERENCES ent(ent_code), -- Entity
+  local_acct VARCHAR NOT NULL, -- Local account number
+  name VARCHAR NOT NULL, -- Local account name
+  group_acct VARCHAR NOT NULL REFERENCES group_acct(group_acct), -- Parent group account
+  is_default BOOLEAN NOT NULL, -- Proposed when the group account is chosen
+  PRIMARY KEY (ent_code, local_acct)
+);
+-- @table person | Employee, replicated from HRTB
+CREATE TABLE person (
+  person_id VARCHAR PRIMARY KEY, -- HRTB employee ID
+  name VARCHAR NOT NULL, -- Display name
+  ent_code VARCHAR NOT NULL REFERENCES ent(ent_code), -- Employing entity
+  dptmt_code VARCHAR NOT NULL, -- Home department
+  manager_id VARCHAR REFERENCES person(person_id), -- Direct manager
+  job_title VARCHAR NOT NULL, -- Job title
+  active BOOLEAN NOT NULL -- False after leaving
+);
+-- @table role_assignment | P2P roles held by a person, per entity
+CREATE TABLE role_assignment (
+  person_id VARCHAR NOT NULL REFERENCES person(person_id), -- Person
+  role VARCHAR NOT NULL CHECK (role IN ('REQUESTER','PURCHASER','APPROVER','ACCOUNTANT','SUPERVISOR')), -- Role
+  ent_code VARCHAR NOT NULL REFERENCES ent(ent_code), -- Entity in which the role may be used
+  PRIMARY KEY (person_id, role, ent_code)
+);
+-- @table dptmt | Department (DPTMT_CODE), replicated from HRTB
+CREATE TABLE dptmt (
+  dptmt_code VARCHAR PRIMARY KEY, -- Department code
+  name VARCHAR NOT NULL, -- Name
+  ent_code VARCHAR NOT NULL REFERENCES ent(ent_code), -- Entity
+  manager_id VARCHAR NOT NULL REFERENCES person(person_id) -- Responsible manager
+);
+-- @table project | Project (PROJ_CODE), may span several ENTs
+CREATE TABLE project (
+  proj_code VARCHAR PRIMARY KEY, -- Project code
+  name VARCHAR NOT NULL, -- Name
+  owner_id VARCHAR NOT NULL REFERENCES person(person_id), -- Accountable owner, always in the approval route
+  active BOOLEAN NOT NULL -- Open for new requisitions
+);
+-- @table project_approver | People who may be chosen as approvers for a project at run time
+CREATE TABLE project_approver (
+  proj_code VARCHAR NOT NULL REFERENCES project(proj_code), -- Project
+  person_id VARCHAR NOT NULL REFERENCES person(person_id), -- Candidate approver, any ENT
+  responsibility VARCHAR NOT NULL, -- Area covered, for example technical or finance
+  PRIMARY KEY (proj_code, person_id)
+);
+-- @table approval_limit | Maximum amount a person may approve
+CREATE TABLE approval_limit (
+  person_id VARCHAR NOT NULL REFERENCES person(person_id), -- Approver
+  limit_eur DECIMAL(18,2) NOT NULL, -- Limit in EUR
+  valid_from DATE NOT NULL, -- Start of validity
+  valid_to DATE, -- End of validity
+  PRIMARY KEY (person_id, valid_from)
+);
+-- @table delegation | Time-boxed substitute for an approver
+CREATE TABLE delegation (
+  delegator_id VARCHAR NOT NULL REFERENCES person(person_id), -- Absent approver
+  delegate_id VARCHAR NOT NULL REFERENCES person(person_id), -- Substitute
+  valid_from DATE NOT NULL, -- First day
+  valid_to DATE NOT NULL, -- Last day
+  PRIMARY KEY (delegator_id, valid_from)
+);
+-- @table fx_rate | Reference exchange rates used for limits and budgets
+CREATE TABLE fx_rate (
+  currency VARCHAR NOT NULL, -- Currency
+  rate_date DATE NOT NULL, -- Rate date
+  eur_per_unit DECIMAL(18,8) NOT NULL, -- EUR for one unit of currency
+  PRIMARY KEY (currency, rate_date)
+);
+-- @table supplier | Read-only copy of the PSFT supplier master
+CREATE TABLE supplier (
+  supplier_id VARCHAR PRIMARY KEY, -- PSFT supplier ID
+  name VARCHAR NOT NULL, -- Legal name
+  country VARCHAR NOT NULL, -- Country
+  state_province VARCHAR, -- State or province
+  tax_id VARCHAR, -- VAT ID, GST number or EIN
+  iban VARCHAR, -- Bank account on the PSFT master, read only
+  currency VARCHAR NOT NULL, -- Order currency
+  payment_terms_days INTEGER NOT NULL, -- Agreed payment term
+  order_channel VARCHAR NOT NULL CHECK (order_channel IN ('CXML','PEPPOL','EMAIL')), -- How orders are sent
+  charges_us_tax BOOLEAN NOT NULL, -- Supplier collects US sales tax in the ship-to state
+  active BOOLEAN NOT NULL -- Usable for new orders
+);
+-- @table category | Purchase category with its default accounting and tax treatment
+CREATE TABLE category (
+  category_code VARCHAR PRIMARY KEY, -- Category
+  name VARCHAR NOT NULL, -- Name
+  supply_type VARCHAR NOT NULL CHECK (supply_type IN ('GOODS','SERVICES')), -- Goods or services
+  treatment VARCHAR NOT NULL CHECK (treatment IN ('EXPENSE','ASSET','PREPAID')), -- Direct P&L, capitalised or deferred
+  group_acct VARCHAR NOT NULL REFERENCES group_acct(group_acct), -- Default group account
+  tax_category VARCHAR NOT NULL, -- Key into tax_rule
+  asset_class VARCHAR, -- PSFT asset profile when capitalised
+  useful_life_months INTEGER, -- Depreciation period proposed to PSFT
+  keywords VARCHAR -- Search terms for guided buying
+);
+-- @table tax_rule | Dated tax determination table; one row per tax component
+CREATE TABLE tax_rule (
+  rule_id VARCHAR PRIMARY KEY, -- Rule
+  country VARCHAR NOT NULL, -- Country of the buying ENT
+  state_province VARCHAR, -- State or province if relevant
+  origin VARCHAR NOT NULL CHECK (origin IN ('DOMESTIC','EU','NON_EU')), -- Where the supplier is established
+  supply_type VARCHAR NOT NULL, -- GOODS, SERVICES or ANY
+  tax_category VARCHAR NOT NULL, -- Category key
+  component VARCHAR NOT NULL, -- VAT, GST, QST or SALES
+  tax_code VARCHAR NOT NULL, -- PSFT tax code
+  treatment VARCHAR NOT NULL CHECK (treatment IN ('INPUT','REVERSE_CHARGE','ACQUISITION','IMPORT','EXEMPT','SALES_TAX')), -- Tax mechanism
+  rate DECIMAL(9,5) NOT NULL, -- Rate in percent
+  recoverable_pct DECIMAL(9,5) NOT NULL, -- Share recoverable
+  legal_ref VARCHAR NOT NULL, -- Legal basis shown to the accountant
+  valid_from DATE NOT NULL, -- Start of validity
+  valid_to DATE -- End of validity
+);
+-- @table policy | Company rules that change without a software release
+CREATE TABLE policy (
+  policy_key VARCHAR PRIMARY KEY, -- Rule name
+  num_value DECIMAL(18,4) NOT NULL, -- Value
+  description VARCHAR NOT NULL -- Meaning and unit
+);
+
+-- @domain Budget and commitments
+-- @table budget | Annual budget per department or project
+CREATE TABLE budget (
+  budget_id VARCHAR PRIMARY KEY, -- Budget
+  ent_code VARCHAR NOT NULL REFERENCES ent(ent_code), -- Entity holding the budget
+  dimension VARCHAR NOT NULL CHECK (dimension IN ('DPTMT','PROJ')), -- Budget dimension
+  code VARCHAR NOT NULL, -- DPTMT_CODE or PROJ_CODE
+  fiscal_year INTEGER NOT NULL, -- Year
+  amount_eur DECIMAL(18,2) NOT NULL, -- Approved budget
+  overrun_policy VARCHAR NOT NULL CHECK (overrun_policy IN ('OVERRIDE','BLOCK')), -- Extra approval or hard stop
+  UNIQUE (dimension, code, fiscal_year)
+);
+-- @table commitment | Append-only budget movements; the balance per kind is the sum of its rows
+CREATE TABLE commitment (
+  commitment_id VARCHAR PRIMARY KEY, -- Movement
+  budget_id VARCHAR NOT NULL REFERENCES budget(budget_id), -- Budget charged
+  kind VARCHAR NOT NULL CHECK (kind IN ('PRE_ENCUMBRANCE','ENCUMBRANCE','ACTUAL')), -- Requested, ordered or invoiced
+  doc_type VARCHAR NOT NULL, -- Source document type
+  doc_id VARCHAR NOT NULL, -- Source document
+  amount_eur DECIMAL(18,2) NOT NULL, -- Signed amount
+  created_at TIMESTAMP NOT NULL -- Time of movement
+);
+
+-- @domain Contracts and catalogues
+-- @table contract | Framework or long-term contract
+CREATE TABLE contract (
+  contract_id VARCHAR PRIMARY KEY, -- Contract
+  contract_type VARCHAR NOT NULL CHECK (contract_type IN ('FRAMEWORK','LONG_TERM')), -- Framework or long-term
+  title VARCHAR NOT NULL, -- Title
+  ent_code VARCHAR NOT NULL REFERENCES ent(ent_code), -- Contracting entity
+  supplier_id VARCHAR NOT NULL REFERENCES supplier(supplier_id), -- Supplier
+  owner_id VARCHAR NOT NULL REFERENCES person(person_id), -- Business owner
+  category_code VARCHAR REFERENCES category(category_code), -- Category for scheduled instalments
+  dptmt_code VARCHAR REFERENCES dptmt(dptmt_code), -- Department charged
+  currency VARCHAR NOT NULL, -- Currency
+  ceiling_amount DECIMAL(18,2) NOT NULL, -- Maximum contract value
+  start_date DATE NOT NULL, -- Start
+  end_date DATE NOT NULL, -- End
+  notice_days INTEGER NOT NULL, -- Notice period for termination
+  payment_type VARCHAR NOT NULL, -- Payment type for instalments
+  mandate_ref VARCHAR, -- Direct debit mandate
+  ifrs16_scope BOOLEAN NOT NULL, -- Lease to be assessed under IFRS 16 by PSFT lease accounting
+  status VARCHAR NOT NULL -- DRAFT, ACTIVE or ENDED
+);
+-- @table contract_schedule | Expected instalments of a long-term contract
+CREATE TABLE contract_schedule (
+  contract_id VARCHAR NOT NULL REFERENCES contract(contract_id), -- Contract
+  seq INTEGER NOT NULL, -- Instalment number
+  due_date DATE NOT NULL, -- Expected invoice date
+  service_from DATE NOT NULL, -- Service period start
+  service_to DATE NOT NULL, -- Service period end
+  net_amount DECIMAL(18,2) NOT NULL, -- Expected net amount
+  status VARCHAR NOT NULL, -- PLANNED, INVOICED or POSTED
+  invoice_id VARCHAR, -- Matched invoice
+  PRIMARY KEY (contract_id, seq)
+);
+-- @table catalogue | Product catalogue made available by a framework contract
+CREATE TABLE catalogue (
+  catalogue_id VARCHAR PRIMARY KEY, -- Catalogue
+  contract_id VARCHAR NOT NULL REFERENCES contract(contract_id), -- Framework contract
+  name VARCHAR NOT NULL, -- Name
+  source VARCHAR NOT NULL CHECK (source IN ('MANUAL','API','PUNCHOUT')), -- Maintenance channel
+  last_sync TIMESTAMP NOT NULL -- Last update
+);
+-- @table catalogue_item | Orderable item
+CREATE TABLE catalogue_item (
+  item_id VARCHAR PRIMARY KEY, -- Item
+  catalogue_id VARCHAR NOT NULL REFERENCES catalogue(catalogue_id), -- Catalogue
+  sku VARCHAR NOT NULL, -- Supplier article number
+  name VARCHAR NOT NULL, -- Name
+  category_code VARCHAR NOT NULL REFERENCES category(category_code), -- Category
+  unit VARCHAR NOT NULL, -- Unit
+  price DECIMAL(18,2) NOT NULL, -- Contract price, net
+  currency VARCHAR NOT NULL, -- Currency
+  lead_days INTEGER NOT NULL, -- Delivery time
+  active BOOLEAN NOT NULL -- Visible to requesters
+);
+-- @table catalogue_change | Price or range change received from a supplier, released by a purchaser
+CREATE TABLE catalogue_change (
+  change_id VARCHAR PRIMARY KEY, -- Change
+  item_id VARCHAR NOT NULL REFERENCES catalogue_item(item_id), -- Item
+  old_price DECIMAL(18,2) NOT NULL, -- Current price
+  new_price DECIMAL(18,2) NOT NULL, -- Proposed price
+  source VARCHAR NOT NULL, -- API or manual
+  status VARCHAR NOT NULL, -- PROPOSED, ACCEPTED or REJECTED
+  decided_by VARCHAR REFERENCES person(person_id), -- Purchaser
+  created_at TIMESTAMP NOT NULL -- Received
+);
+
+-- @domain Requisition, approval and sourcing
+-- @table txn | One purchase from need to posting; groups all its documents
+CREATE TABLE txn (
+  txn_id VARCHAR PRIMARY KEY, -- Transaction
+  title VARCHAR NOT NULL, -- Title
+  ent_code VARCHAR NOT NULL REFERENCES ent(ent_code), -- Entity
+  scenario VARCHAR, -- Test scenario code, empty for real purchases
+  created_at TIMESTAMP NOT NULL -- Start
+);
+-- @table requisition | Purchase requisition
+CREATE TABLE requisition (
+  pr_id VARCHAR PRIMARY KEY, -- Requisition
+  txn_id VARCHAR NOT NULL REFERENCES txn(txn_id), -- Transaction
+  ent_code VARCHAR NOT NULL REFERENCES ent(ent_code), -- Buying entity
+  requester_id VARCHAR NOT NULL REFERENCES person(person_id), -- Requester
+  title VARCHAR NOT NULL, -- What is needed
+  justification VARCHAR NOT NULL, -- Business reason
+  channel VARCHAR NOT NULL CHECK (channel IN ('CATALOGUE','ONE_OFF','LONG_TERM')), -- Buying channel
+  coding_basis VARCHAR NOT NULL CHECK (coding_basis IN ('DPTMT','PROJ')), -- Drives the approval route
+  dptmt_code VARCHAR NOT NULL REFERENCES dptmt(dptmt_code), -- Department charged
+  proj_code VARCHAR REFERENCES project(proj_code), -- Project charged
+  supplier_id VARCHAR REFERENCES supplier(supplier_id), -- Proposed supplier
+  contract_id VARCHAR REFERENCES contract(contract_id), -- Framework or long-term contract
+  currency VARCHAR NOT NULL, -- Currency
+  total_net DECIMAL(18,2) NOT NULL, -- Net total
+  total_eur DECIMAL(18,2) NOT NULL, -- Net total in EUR
+  payment_type VARCHAR NOT NULL CHECK (payment_type IN ('STANDARD','RECURRING','DIRECT_DEBIT','CARD')), -- Payment type
+  advance_pct DECIMAL(9,4) NOT NULL, -- Advance payment in percent
+  budget_id VARCHAR REFERENCES budget(budget_id), -- Budget checked
+  budget_result VARCHAR, -- OK, OVER or NO_BUDGET
+  status VARCHAR NOT NULL, -- DRAFT, PENDING_APPROVAL, SOURCING, APPROVED, ORDERED, REJECTED, BUDGET_BLOCKED
+  created_at TIMESTAMP NOT NULL -- Created
+);
+-- @table requisition_line | Requisition line with accounting coding
+CREATE TABLE requisition_line (
+  pr_id VARCHAR NOT NULL REFERENCES requisition(pr_id), -- Requisition
+  line_no INTEGER NOT NULL, -- Line
+  description VARCHAR NOT NULL, -- Description
+  category_code VARCHAR NOT NULL REFERENCES category(category_code), -- Category
+  item_id VARCHAR REFERENCES catalogue_item(item_id), -- Catalogue item
+  qty DECIMAL(18,3) NOT NULL CHECK (qty > 0), -- Quantity
+  unit VARCHAR NOT NULL, -- Unit
+  unit_price DECIMAL(18,2) NOT NULL CHECK (unit_price >= 0), -- Net unit price
+  net_amount DECIMAL(18,2) NOT NULL, -- Net amount
+  group_acct VARCHAR NOT NULL REFERENCES group_acct(group_acct), -- Group account
+  local_acct VARCHAR NOT NULL, -- Local account
+  PRIMARY KEY (pr_id, line_no)
+);
+-- @table approval_step | One decision required in an approval route
+CREATE TABLE approval_step (
+  step_id VARCHAR PRIMARY KEY, -- Step
+  pr_id VARCHAR NOT NULL REFERENCES requisition(pr_id), -- Requisition
+  round INTEGER NOT NULL, -- Increases when a changed amount needs new approval
+  seq INTEGER NOT NULL, -- Order in the route
+  approver_id VARCHAR NOT NULL REFERENCES person(person_id), -- Approver by rule
+  acting_id VARCHAR NOT NULL REFERENCES person(person_id), -- Approver or active substitute
+  basis VARCHAR NOT NULL CHECK (basis IN ('DPTMT_HIERARCHY','PROJECT_OWNER','PROJECT_RUNTIME','LIMIT_HOLDER','BUDGET_OVERRIDE')), -- Why this person
+  status VARCHAR NOT NULL CHECK (status IN ('WAITING','PENDING','APPROVED','REJECTED','CANCELLED')), -- State
+  decided_at TIMESTAMP, -- Decision time
+  comment VARCHAR -- Comment
+);
+-- @table rfq | Sourcing event
+CREATE TABLE rfq (
+  rfq_id VARCHAR PRIMARY KEY, -- Sourcing event
+  pr_id VARCHAR NOT NULL REFERENCES requisition(pr_id), -- Requisition
+  buyer_id VARCHAR NOT NULL REFERENCES person(person_id), -- Purchaser
+  due_date DATE NOT NULL, -- Deadline
+  status VARCHAR NOT NULL, -- OPEN, BIDS_IN or AWARDED
+  awarded_supplier_id VARCHAR REFERENCES supplier(supplier_id), -- Winner
+  award_reason VARCHAR -- Justification kept for audit
+);
+-- @table rfq_bid | Supplier invited to a sourcing event and its offer
+CREATE TABLE rfq_bid (
+  rfq_id VARCHAR NOT NULL REFERENCES rfq(rfq_id), -- Sourcing event
+  supplier_id VARCHAR NOT NULL REFERENCES supplier(supplier_id), -- Bidder
+  net_amount DECIMAL(18,2), -- Offer, empty until received
+  delivery_days INTEGER, -- Delivery time
+  quality_score INTEGER, -- 0 to 100, scored by the purchaser
+  PRIMARY KEY (rfq_id, supplier_id)
+);
+
+-- @domain Order and receipt
+-- @table purchase_order | Purchase order
+CREATE TABLE purchase_order (
+  po_id VARCHAR PRIMARY KEY, -- Order
+  txn_id VARCHAR NOT NULL REFERENCES txn(txn_id), -- Transaction
+  pr_id VARCHAR NOT NULL REFERENCES requisition(pr_id), -- Requisition
+  ent_code VARCHAR NOT NULL REFERENCES ent(ent_code), -- Entity
+  supplier_id VARCHAR NOT NULL REFERENCES supplier(supplier_id), -- Supplier
+  buyer_id VARCHAR REFERENCES person(person_id), -- Purchaser, empty when created automatically
+  currency VARCHAR NOT NULL, -- Currency
+  total_net DECIMAL(18,2) NOT NULL, -- Net total
+  payment_type VARCHAR NOT NULL, -- Payment type
+  payment_terms_days INTEGER NOT NULL, -- Payment term
+  advance_pct DECIMAL(9,4) NOT NULL, -- Agreed advance
+  status VARCHAR NOT NULL, -- SENT, PARTLY_RECEIVED, RECEIVED or CLOSED
+  sent_at TIMESTAMP NOT NULL -- Sent to supplier
+);
+-- @table po_line | Order line with quantities used for matching
+CREATE TABLE po_line (
+  po_id VARCHAR NOT NULL REFERENCES purchase_order(po_id), -- Order
+  line_no INTEGER NOT NULL, -- Line
+  description VARCHAR NOT NULL, -- Description
+  category_code VARCHAR NOT NULL REFERENCES category(category_code), -- Category
+  qty DECIMAL(18,3) NOT NULL, -- Ordered
+  unit VARCHAR NOT NULL, -- Unit
+  unit_price DECIMAL(18,2) NOT NULL, -- Net unit price
+  net_amount DECIMAL(18,2) NOT NULL, -- Net amount
+  group_acct VARCHAR NOT NULL REFERENCES group_acct(group_acct), -- Group account
+  local_acct VARCHAR NOT NULL, -- Local account
+  qty_received DECIMAL(18,3) NOT NULL, -- Received so far
+  qty_invoiced DECIMAL(18,3) NOT NULL, -- Invoiced so far
+  PRIMARY KEY (po_id, line_no)
+);
+-- @table receipt | Goods receipt or service confirmation
+CREATE TABLE receipt (
+  receipt_id VARCHAR PRIMARY KEY, -- Receipt
+  po_id VARCHAR NOT NULL REFERENCES purchase_order(po_id), -- Order
+  received_by VARCHAR NOT NULL REFERENCES person(person_id), -- Person confirming
+  received_at TIMESTAMP NOT NULL, -- Date of delivery or service
+  note VARCHAR -- Remark
+);
+-- @table receipt_line | Quantity received, negative for returns
+CREATE TABLE receipt_line (
+  receipt_id VARCHAR NOT NULL REFERENCES receipt(receipt_id), -- Receipt
+  line_no INTEGER NOT NULL, -- Order line
+  qty DECIMAL(18,3) NOT NULL, -- Quantity
+  PRIMARY KEY (receipt_id, line_no)
+);
+
+-- @domain Invoice and posting
+-- @table invoice | Supplier invoice, advance invoice, credit note or card charge
+CREATE TABLE invoice (
+  invoice_id VARCHAR PRIMARY KEY, -- Internal number
+  txn_id VARCHAR NOT NULL REFERENCES txn(txn_id), -- Transaction
+  doc_type VARCHAR NOT NULL CHECK (doc_type IN ('INVOICE','ADVANCE','CREDIT_NOTE','CARD_CHARGE')), -- Document type
+  supplier_invoice_no VARCHAR NOT NULL, -- Supplier's number
+  ent_code VARCHAR NOT NULL REFERENCES ent(ent_code), -- Entity
+  supplier_id VARCHAR NOT NULL REFERENCES supplier(supplier_id), -- Supplier
+  po_id VARCHAR REFERENCES purchase_order(po_id), -- Order
+  contract_id VARCHAR REFERENCES contract(contract_id), -- Long-term contract
+  contract_seq INTEGER, -- Instalment
+  corrects_invoice_id VARCHAR REFERENCES invoice(invoice_id), -- Invoice corrected by a credit note
+  issue_date DATE NOT NULL, -- Invoice date
+  due_date DATE NOT NULL, -- Calculated due date
+  currency VARCHAR NOT NULL, -- Currency
+  net_amount DECIMAL(18,2) NOT NULL, -- Net, negative for credit notes
+  tax_charged DECIMAL(18,2) NOT NULL, -- Tax shown by the supplier
+  gross_amount DECIMAL(18,2) NOT NULL, -- Gross
+  advance_deducted DECIMAL(18,2) NOT NULL, -- Net advance deducted on a final invoice
+  payable_amount DECIMAL(18,2) NOT NULL, -- Open amount passed to PSFT
+  iban VARCHAR, -- Bank account printed on the invoice
+  payment_type VARCHAR NOT NULL, -- Payment type
+  intake_channel VARCHAR NOT NULL, -- APPROVED_PLATFORM, PEPPOL, EMAIL or CARD_FEED
+  status VARCHAR NOT NULL, -- EXCEPTION, READY, POSTED, REFUSED
+  posted_by VARCHAR, -- Accountant or SYSTEM for automatic posting
+  received_at TIMESTAMP NOT NULL, -- Arrival
+  source_xml VARCHAR, -- Original structured invoice
+  source_sha256 VARCHAR -- Fingerprint of the original
+);
+-- @table invoice_line | Invoice line, coded and matched on its own
+CREATE TABLE invoice_line (
+  invoice_id VARCHAR NOT NULL REFERENCES invoice(invoice_id), -- Invoice
+  line_no INTEGER NOT NULL, -- Line
+  po_line_no INTEGER, -- Order line
+  description VARCHAR NOT NULL, -- Description
+  category_code VARCHAR NOT NULL REFERENCES category(category_code), -- Category
+  qty DECIMAL(18,3) NOT NULL, -- Quantity
+  unit_price DECIMAL(18,2) NOT NULL, -- Net unit price
+  net_amount DECIMAL(18,2) NOT NULL, -- Net amount
+  tax_charged_rate DECIMAL(9,5) NOT NULL, -- Rate shown by the supplier
+  group_acct VARCHAR NOT NULL REFERENCES group_acct(group_acct), -- Group account
+  local_acct VARCHAR NOT NULL, -- Local account
+  PRIMARY KEY (invoice_id, line_no)
+);
+-- @table invoice_tax | Tax determined per line and component
+CREATE TABLE invoice_tax (
+  invoice_id VARCHAR NOT NULL REFERENCES invoice(invoice_id), -- Invoice
+  line_no INTEGER NOT NULL, -- Line
+  component VARCHAR NOT NULL, -- VAT, GST, QST or SALES
+  tax_code VARCHAR NOT NULL, -- Tax code
+  treatment VARCHAR NOT NULL, -- Mechanism, including USE_TAX
+  rate DECIMAL(9,5) NOT NULL, -- Rate
+  base_amount DECIMAL(18,2) NOT NULL, -- Base
+  tax_amount DECIMAL(18,2) NOT NULL, -- Tax
+  recoverable_amount DECIMAL(18,2) NOT NULL, -- Recoverable part
+  legal_ref VARCHAR NOT NULL, -- Legal basis
+  PRIMARY KEY (invoice_id, line_no, component)
+);
+-- @table invoice_exception | Reason why an invoice cannot be posted yet
+CREATE TABLE invoice_exception (
+  exception_id VARCHAR PRIMARY KEY, -- Exception
+  invoice_id VARCHAR NOT NULL REFERENCES invoice(invoice_id), -- Invoice
+  kind VARCHAR NOT NULL CHECK (kind IN ('PRICE','QUANTITY','DUPLICATE','BANK_MISMATCH','TAX_MISMATCH','TAX_REVIEW','AMOUNT','NO_APPROVAL')), -- Type
+  detail VARCHAR NOT NULL, -- Explanation
+  owner_role VARCHAR NOT NULL, -- Role that must act
+  status VARCHAR NOT NULL, -- OPEN, ACCEPTED or REFUSED
+  resolved_by VARCHAR REFERENCES person(person_id), -- Person
+  resolution VARCHAR -- Reason given
+);
+-- @table advance_settlement | Advance consumed by a final invoice
+CREATE TABLE advance_settlement (
+  advance_invoice_id VARCHAR NOT NULL REFERENCES invoice(invoice_id), -- Advance invoice
+  final_invoice_id VARCHAR NOT NULL REFERENCES invoice(invoice_id), -- Final invoice
+  net_amount DECIMAL(18,2) NOT NULL, -- Net amount deducted
+  PRIMARY KEY (advance_invoice_id, final_invoice_id)
+);
+-- @table posting_line | Proposed journal line sent to PSFT, in local and group accounts
+CREATE TABLE posting_line (
+  invoice_id VARCHAR NOT NULL REFERENCES invoice(invoice_id), -- Invoice
+  seq INTEGER NOT NULL, -- Line
+  side VARCHAR NOT NULL CHECK (side IN ('D','C')), -- Debit or credit
+  local_acct VARCHAR NOT NULL, -- Local account
+  group_acct VARCHAR NOT NULL REFERENCES group_acct(group_acct), -- Group account
+  dptmt_code VARCHAR, -- Department
+  proj_code VARCHAR, -- Project
+  amount DECIMAL(18,2) NOT NULL CHECK (amount >= 0), -- Amount in document currency
+  text VARCHAR NOT NULL, -- Posting text
+  PRIMARY KEY (invoice_id, seq)
+);
+-- @table asset_candidate | Capitalised line handed to the PSFT asset register
+CREATE TABLE asset_candidate (
+  asset_id VARCHAR PRIMARY KEY, -- Candidate
+  invoice_id VARCHAR NOT NULL REFERENCES invoice(invoice_id), -- Invoice
+  line_no INTEGER NOT NULL, -- Line
+  ent_code VARCHAR NOT NULL REFERENCES ent(ent_code), -- Entity
+  asset_class VARCHAR NOT NULL, -- Asset profile
+  description VARCHAR NOT NULL, -- Description
+  cost DECIMAL(18,2) NOT NULL, -- Acquisition cost
+  currency VARCHAR NOT NULL, -- Currency
+  in_service_date DATE NOT NULL, -- Start of depreciation
+  useful_life_months INTEGER NOT NULL -- Depreciation period
+);
+-- @table deferral | Monthly release of a prepaid expense
+CREATE TABLE deferral (
+  invoice_id VARCHAR NOT NULL REFERENCES invoice(invoice_id), -- Invoice
+  period VARCHAR NOT NULL, -- Month, YYYY-MM
+  amount DECIMAL(18,2) NOT NULL, -- Amount released
+  group_acct VARCHAR NOT NULL REFERENCES group_acct(group_acct), -- Expense account
+  PRIMARY KEY (invoice_id, period)
+);
+-- @table outbound_message | Transactional outbox to other systems
+CREATE TABLE outbound_message (
+  message_id VARCHAR PRIMARY KEY, -- Message and idempotency key
+  txn_id VARCHAR NOT NULL REFERENCES txn(txn_id), -- Transaction
+  target VARCHAR NOT NULL CHECK (target IN ('PSFT','KYRIBA','SUPPLIER','APPROVED_PLATFORM')), -- Receiving system
+  message_type VARCHAR NOT NULL, -- Message type
+  ref_id VARCHAR NOT NULL, -- Source document
+  payload VARCHAR NOT NULL, -- JSON payload
+  status VARCHAR NOT NULL, -- QUEUED, SENT, CONFIRMED or FAILED
+  created_at TIMESTAMP NOT NULL -- Created
+);
+
+-- @domain Audit, control and AI
+-- @table event_log | Append-only, hash-chained record of every action
+CREATE TABLE event_log (
+  seq BIGINT PRIMARY KEY, -- Position in the chain
+  occurred_at TIMESTAMP NOT NULL, -- Time
+  actor_id VARCHAR NOT NULL, -- Person, SYSTEM or SUPPLIER
+  actor_role VARCHAR NOT NULL, -- Role used
+  action VARCHAR NOT NULL, -- What happened
+  txn_id VARCHAR, -- Transaction
+  doc_id VARCHAR, -- Document
+  process_id VARCHAR, -- BPMN process
+  node_id VARCHAR, -- BPMN step
+  detail VARCHAR NOT NULL, -- JSON details
+  prev_hash VARCHAR NOT NULL, -- Hash of the previous entry
+  hash VARCHAR NOT NULL UNIQUE -- SHA-256 over this entry and prev_hash
+);
+-- @table ledger_anchor | Daily proof that the event log existed in this form
+CREATE TABLE ledger_anchor (
+  anchor_date DATE PRIMARY KEY, -- Day
+  last_seq BIGINT NOT NULL, -- Last entry covered
+  root_hash VARCHAR NOT NULL, -- Merkle root of the day
+  timestamp_token VARCHAR, -- RFC 3161 token from a qualified provider
+  provider VARCHAR -- Trust service provider
+);
+-- @table control_alert | Finding of an automatic control, reviewed by supervision
+CREATE TABLE control_alert (
+  alert_id VARCHAR PRIMARY KEY, -- Alert
+  rule VARCHAR NOT NULL, -- Control
+  severity VARCHAR NOT NULL CHECK (severity IN ('LOW','MEDIUM','HIGH')), -- Severity
+  txn_id VARCHAR, -- Transaction
+  detail VARCHAR NOT NULL, -- Finding
+  status VARCHAR NOT NULL, -- OPEN or REVIEWED
+  reviewed_by VARCHAR REFERENCES person(person_id), -- Reviewer
+  conclusion VARCHAR, -- Review result
+  created_at TIMESTAMP NOT NULL -- Raised
+);
+-- @table ai_suggestion | Every AI proposal with the human decision on it
+CREATE TABLE ai_suggestion (
+  suggestion_id VARCHAR PRIMARY KEY, -- Suggestion
+  kind VARCHAR NOT NULL, -- Use case
+  model VARCHAR NOT NULL, -- Model and version
+  input_text VARCHAR NOT NULL, -- Input
+  output_json VARCHAR NOT NULL, -- Proposal with reasons
+  confidence DECIMAL(5,4) NOT NULL, -- 0 to 1
+  person_id VARCHAR REFERENCES person(person_id), -- User
+  outcome VARCHAR NOT NULL, -- PROPOSED, ACCEPTED, CHANGED or DISCARDED
+  created_at TIMESTAMP NOT NULL -- Created
+);
