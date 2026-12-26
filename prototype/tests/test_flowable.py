@@ -11,7 +11,7 @@ from app.engine import Engine
 
 URL = os.environ.get("FLOWABLE_TEST_URL")
 pytestmark = pytest.mark.skipif(not URL, reason="FLOWABLE_TEST_URL is not set")
-LOG = "SELECT txn_id, process_id, node_id, action, actor_id, doc_id FROM event_log ORDER BY txn_id, doc_id, seq"  # parallel documents may overtake each other
+LOG = "SELECT txn_id, process_id, node_id, action, actor_id, doc_id FROM event_log ORDER BY txn_id, doc_id, CASE WHEN txn_id IS NULL THEN process_id END, seq"  # parallel documents, and supervision and seal, may overtake each other
 
 
 def server():
