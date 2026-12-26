@@ -160,6 +160,8 @@ class Engine(Paper, Buying):
                     gross_amount=gross, advance_deducted=-sum((l["net"] for l in d["lines"] if self.deducts(d, l, po)), D0), payable_amount=gross, iban=next((x for x in d["ibans"] if plain(x) == plain(s["iban"])), next(iter(d["ibans"]), None)),
                     payment_type=ptype, intake_channel=channel, status="RECEIVED", posted_by=None, received_at=self.now, source_format=d["format"],
                     source_profile=d["profile"], source_file=raw, source_sha256=hashlib.sha256(raw).hexdigest())
+        if d.get("reading_id"):  # before the process starts, because its first step reads the confirmed values
+            self.db.upd("invoice_reading", dict(reading_id=d["reading_id"]), invoice_id=inv)
         if inst:
             self.sys("Instalment due", txn, k["contract_id"], LTC, "wait_due", instalment=inst["seq"], due=inst["due_date"])
             self.flow.signal(LTC, "await_invoice", txnId=txn, invoiceId=inv)

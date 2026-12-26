@@ -201,9 +201,9 @@ class Paper:
         read = [{k: value(k, l[k]["value"]) for k in LINE} for l in proposal["lines"]]
         second = bool(SENSITIVE & set(changed))
         self.db.upd("invoice_reading", dict(reading_id=rid), confirmed=json.dumps(c), status="CONFIRMED", second_person=second, checked_by=actor, checked_at=self.now, txn_id=txn, ent_code=ent)
-        inv = self.intake(self.db.val("SELECT source_file FROM invoice_reading WHERE reading_id = ?", rid), r["channel"], None, dict(d, profile=METHOD[r["method"]]))
+        inv = self.intake(self.db.val("SELECT source_file FROM invoice_reading WHERE reading_id = ?", rid), r["channel"], None, dict(d, profile=METHOD[r["method"]], reading_id=rid))
         txn = self.db.val("SELECT txn_id FROM invoice WHERE invoice_id = ?", inv)
-        self.db.upd("invoice_reading", dict(reading_id=rid), invoice_id=inv, txn_id=txn)
+        self.db.upd("invoice_reading", dict(reading_id=rid), txn_id=txn)
 
         def shown(k, x):
             return "none" if x is None else "…" + x[-4:] if k == "iban" else x  # the log gets no complete bank account
