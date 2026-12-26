@@ -90,6 +90,7 @@ One message per invoice after posting: ENT, due date, amount, currency, method a
 
 - The nightly import brings people, managers and departments. The route is calculated when the requisition is submitted and is then fixed for that requisition.
 - If an approver leaves or moves, open steps go to the new manager and the change is logged.
+- HRTB also delivers a **pseudonym** per person for the event log, for example `HR-7F3K2Q`. It must be random, never change, never be given to another person and not be derived from the personnel number. If HRTB cannot create it, this system does so at the first import and reports it back. To be agreed with the HRTB team.
 - The import stops and raises a finding if a manager chain has a loop or ends early, or if more than 5 % of people changed. The 5 % is a proposal.
 - Approval levels are not HR data. They are maintained in this system with two-person release.
 

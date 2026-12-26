@@ -2,7 +2,7 @@
 
 Generated from [`db/core.sql`](../db/core.sql) by `tools/build_docs.py`. Change the SQL, not this file.
 
-The model has 49 tables in 8 domains. The same SQL runs on PostgreSQL (target) and DuckDB (prototype). An automated test loads all prototype data into PostgreSQL with every foreign key and check active.
+The model has 50 tables in 8 domains. The same SQL runs on PostgreSQL (target) and DuckDB (prototype). An automated test loads all prototype data into PostgreSQL with every foreign key and check active.
 
 ## The whole in one picture
 
@@ -181,6 +181,7 @@ Employee, replicated from HRTB.
 | `manager_id` | VARCHAR, optional | FK to `person` | Direct manager |
 | `job_title` | VARCHAR |  | Job title |
 | `active` | BOOLEAN |  | False after leaving |
+| `log_id` | VARCHAR |  | Pseudonym from HRTB for the event log: random, stable, never given to another person |
 
 ### `role_assignment`
 
@@ -1004,6 +1005,10 @@ erDiagram
   EVENT_LOG {
     int seq PK
   }
+  EVENT_TEXT {
+    int seq PK
+    string field PK
+  }
   LEDGER_ANCHOR {
     date anchor_date PK
   }
@@ -1025,16 +1030,27 @@ Append-only, hash-chained record of every action.
 | --- | --- | --- | --- |
 | `seq` | BIGINT | PK | Position in the chain |
 | `occurred_at` | TIMESTAMP |  | Time |
-| `actor_id` | VARCHAR |  | Person, SYSTEM or SUPPLIER |
+| `actor_id` | VARCHAR |  | Pseudonym of the person (person.log_id), SYSTEM or the supplier ID |
 | `actor_role` | VARCHAR |  | Role used |
 | `action` | VARCHAR |  | What happened |
 | `txn_id` | VARCHAR, optional |  | Transaction |
 | `doc_id` | VARCHAR, optional |  | Document |
 | `process_id` | VARCHAR, optional |  | BPMN process |
 | `node_id` | VARCHAR, optional |  | BPMN step |
-| `detail` | VARCHAR |  | JSON details |
+| `detail` | VARCHAR |  | JSON details with pseudonyms. For a typed text only its salted fingerprint |
 | `prev_hash` | VARCHAR |  | Hash of the previous entry |
 | `hash` | VARCHAR |  | SHA-256 over this entry and prev_hash |
+
+### `event_text`
+
+Texts typed by people, kept beside the log so that they can be deleted without breaking the chain.
+
+| Column | Type | Key | Meaning |
+| --- | --- | --- | --- |
+| `seq` | BIGINT | PK | Log entry |
+| `field` | VARCHAR | PK | Name of the detail, for example comment or reason |
+| `salt` | VARCHAR |  | Random value. Without it nobody can guess a deleted text from its fingerprint |
+| `text` | VARCHAR |  | What the person wrote |
 
 ### `ledger_anchor`
 

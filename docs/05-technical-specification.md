@@ -82,7 +82,7 @@ stateDiagram-v2
 
 ## Rules for Flowable
 
-- **PostgreSQL is the truth.** Flowable knows which step is next. It holds only keys such as `txn_id`, the approver list and the result of a step. Amounts and documents stay in the P2P tables.
+- **PostgreSQL is the truth.** Flowable knows which step is next. It holds only keys such as `txn_id`, the approver list and the result of a step. The approvers appear there with their personnel number, so its history needs a deletion period of its own. Amounts and documents stay in the P2P tables.
 - **Commands wait in the database.** A decision and its message to Flowable (`process_command`) are stored in one transaction. The worker sends it afterwards. If Flowable is down, nothing is lost: the decision is saved and the next steps follow when it is back.
 - **Tasks can repeat.** A worker may receive a task twice. The result of every task is stored with its job number (`process_step`), so a repeat returns the stored result and has no second effect.
 - **Approvals can change hands.** When an absence starts or ends, the rules decide again who takes the open steps. The command `ASSIGN` gives the open task to that person and updates the approver list for the tasks that follow. The number of steps never changes.

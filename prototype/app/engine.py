@@ -6,7 +6,7 @@ from datetime import timedelta
 from decimal import Decimal
 
 from . import einvoice, tax
-from .buying import FND, GENESIS, INV, PAY, PAY_NODE, R2O, RCV, RFQ, SUP, Buying, event_hash
+from .buying import FND, GENESIS, INV, PAY, PAY_NODE, R2O, RCV, RFQ, SUP, Buying, event_hash, jdump, text_hash
 from .contracts import D0, LTC, number
 from .errors import Denied, Invalid
 from .seed import SENDS
@@ -665,16 +665,43 @@ class Engine(Buying):
     def denied(self, actor, txn, action, reason):
         """Called after the rollback, so that the attempt itself stays on record."""
         self.log(actor, "NONE", "Blocked attempt", txn, attempted=action, reason=reason)
-        self.alert("Blocked attempt", "HIGH", txn, f"{self.person(actor)['name']} tried '{action}'. {reason}")
+        self.alert("Blocked attempt", "HIGH", txn, f"{self.pseudonym(actor)} tried '{action}'. {reason}")
 
     def verify_chain(self):
-        prev, n = GENESIS, 0
+        prev, n, texts = GENESIS, 0, {(t["seq"], t["field"]): t for t in self.db.q("SELECT * FROM event_text")}
         for e in self.db.q("SELECT * FROM event_log ORDER BY seq"):
             fields = [e[k] for k in ("actor_id", "actor_role", "action", "txn_id", "doc_id", "process_id", "node_id", "detail", "prev_hash")]
             if e["prev_hash"] != prev or e["hash"] != event_hash(e["seq"], e["occurred_at"], *fields):
                 return dict(ok=False, broken_seq=e["seq"], checked=n)
+            for k, v in json.loads(e["detail"]).items():
+                if isinstance(v, dict) and "sha256" in v:  # a typed text: unchanged, or deleted after its period and not before
+                    t = texts.get((e["seq"], k))
+                    if text_hash(t["salt"], t["text"]) != v["sha256"] if t else not self.expired(e["occurred_at"]):
+                        return dict(ok=False, broken_seq=e["seq"], checked=n)
             prev, n = e["hash"], n + 1
         return dict(ok=True, broken_seq=None, checked=n)
+
+    def expired(self, at):
+        return at.year + int(self.policy("TEXT_RETENTION_YEARS")) < self.now.year
+
+    def delete_expired_texts(self):
+        """Typed texts leave after their period. The fingerprint stays in the log, so the chain remains valid."""
+        old = [r["seq"] for r in self.db.q("SELECT t.seq, occurred_at FROM event_text t JOIN event_log USING (seq) ORDER BY t.seq") if self.expired(r["occurred_at"])]
+        if old:
+            self.db.con.execute("DELETE FROM event_text WHERE seq BETWEEN ? AND ?", [old[0], old[-1]])
+            self.sys("Expired texts deleted", None, None, SUP, "run_controls", texts=len(old), first_entry=old[0], last_entry=old[-1])
+
+    def readable(self, events):
+        """Log entries for the screen: names for pseudonyms, and the typed texts where they still exist."""
+        texts = {(t["seq"], t["field"]): t["text"] for e in events for t in self.db.q("SELECT * FROM event_text WHERE seq = ?", e["seq"])}
+        for e in events:
+            d = json.loads(e["detail"])
+            for k, v in d.items():
+                if isinstance(v, dict) and "sha256" in v:
+                    v = texts.get((e["seq"], k), "Deleted after the retention period")
+                d[k] = self.named(v) if isinstance(v, str) else [self.named(x) for x in v] if isinstance(v, list) and all(isinstance(x, str) for x in v) else v
+            e["detail"] = jdump(d)
+        return events
 
     def merkle(self, day):
         level = [r["hash"] for r in self.db.q("SELECT hash FROM event_log WHERE CAST(occurred_at AS DATE) = ? ORDER BY seq", day)]
@@ -729,16 +756,16 @@ class Engine(Buying):
         for r in self.db.q("""SELECT requester_id, supplier_id, COUNT(*) AS n, SUM(total_eur) AS s, MAX(txn_id) AS txn FROM requisition
                               WHERE channel = 'ONE_OFF' AND supplier_id IS NOT NULL AND status NOT IN ('REJECTED', 'BUDGET_BLOCKED') AND total_eur < ?
                               AND CAST(created_at AS DATE) >= ? GROUP BY requester_id, supplier_id HAVING COUNT(*) > 1 AND SUM(total_eur) >= ?""", thr, since, thr):
-            self.alert("Possible order splitting", "HIGH", r["txn"], f"{self.person(r['requester_id'])['name']}: {r['n']} requisitions with {r['supplier_id']}, together EUR {r['s']:,.2f}, each below the sourcing threshold")
+            self.alert("Possible order splitting", "HIGH", r["txn"], f"{self.pseudonym(r['requester_id'])}: {r['n']} requisitions with {r['supplier_id']}, together EUR {r['s']:,.2f}, each below the sourcing threshold")
         for r in self.db.q("""SELECT q.requester_id, q.supplier_id, l.level, l.above_eur, COUNT(*) AS n, SUM(q.total_eur) AS s, MAX(q.txn_id) AS txn
                               FROM requisition q JOIN approval_level l ON l.ent_code = q.ent_code AND l.valid_from <= ? AND (l.valid_to IS NULL OR l.valid_to >= ?)
                               WHERE q.supplier_id IS NOT NULL AND q.status NOT IN ('REJECTED', 'BUDGET_BLOCKED') AND q.total_eur <= l.above_eur AND CAST(q.created_at AS DATE) >= ?
                               GROUP BY 1, 2, 3, 4 HAVING COUNT(*) > 1 AND SUM(q.total_eur) > l.above_eur ORDER BY 1, 2, 3""", today, today, since):
-            self.alert("Possible splitting below an approval level", "HIGH", r["txn"], f"{self.person(r['requester_id'])['name']}: {r['n']} requisitions with {r['supplier_id']}, together EUR {r['s']:,.2f}, each without approval level {r['level']} (above EUR {r['above_eur']:,.0f})")
+            self.alert("Possible splitting below an approval level", "HIGH", r["txn"], f"{self.pseudonym(r['requester_id'])}: {r['n']} requisitions with {r['supplier_id']}, together EUR {r['s']:,.2f}, each without approval level {r['level']} (above EUR {r['above_eur']:,.0f})")
         for r in self.db.q("""SELECT q.txn_id, q.total_eur, s.level, s.approver_id, s.acting_id FROM approval_step s JOIN requisition q USING (pr_id)
                               WHERE s.status = 'APPROVED' AND s.acting_id <> s.approver_id AND q.total_eur > (SELECT MIN(above_eur) FROM approval_level l
                               WHERE l.ent_code = q.ent_code AND l.level > 1 AND l.valid_from <= ? AND (l.valid_to IS NULL OR l.valid_to >= ?)) ORDER BY s.step_id""", today, today):
-            self.alert("Large approval by a substitute", "LOW", r["txn_id"], f"{self.person(r['acting_id'])['name']} approved EUR {r['total_eur']:,.2f} for {self.person(r['approver_id'])['name']}")
+            self.alert("Large approval by a substitute", "LOW", r["txn_id"], f"{self.pseudonym(r['acting_id'])} approved EUR {r['total_eur']:,.2f} for {self.pseudonym(r['approver_id'])}")
         for k in self.db.q("SELECT * FROM contract WHERE status = 'ACTIVE'"):
             notice = k["end_date"] - timedelta(days=k["notice_days"])
             if today <= notice <= today + timedelta(days=60):
@@ -747,6 +774,7 @@ class Engine(Buying):
             self.alert("Payment term above maximum", "MEDIUM", None, f"{s['name']}: {s['payment_terms_days']} days")
         self.apply_index()
         self.compare_with_engine()
+        self.delete_expired_texts()
         self.log(actor, role, "Automatic controls run", proc=SUP, node="run_controls", open_findings=self.db.val("SELECT COUNT(*) FROM control_alert WHERE status = 'OPEN'"))
 
     def step_verify_chain(self, v):

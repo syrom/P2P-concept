@@ -87,7 +87,17 @@ Further rates in the demo data: Germany 19 % and 7 % ([Finanzamt Nürnberg](http
 | AI inputs | 1 year, to be confirmed | Delete text, keep the decision |
 | Asset invoices in the USA | Until the limitation period after disposal | Delete |
 
-**Deletion and an unchangeable log.** The log holds only personnel numbers and keys. Names sit in a separate table. After the retention period, that link is deleted. The chain remains valid, but the person can no longer be read from it. Data protection must confirm this approach. In the prototype, log details still contain some names and reasons in clear text.
+**Deletion and an unchangeable log.** The log never contains names, personnel numbers or typed texts:
+
+| What | In the log | Elsewhere | After the retention period |
+| --- | --- | --- | --- |
+| Person | Pseudonym from HRTB, for example `HR-7F3K2Q` | Table `person` connects it with the name | HRTB and this system delete the connection. The entry then points to nobody |
+| Comment, reason, note, conclusion | A fingerprint, mixed with a random value | Table `event_text` | The daily supervision run deletes the text and the random value, and logs how many |
+| Amounts, documents, steps | In clear text | | Stay with the log |
+
+The chain stays valid after a deletion, because it only covers the fingerprints. The check also notices when somebody changes a typed text or deletes it too early. The period is a rule in the table `policy`, with ten years as the start value.
+
+**Limits.** As long as the connection exists, pseudonymised data are still personal data ([EDPB guidelines 01/2025](https://www.edpb.europa.eu/system/files/2025-01/edpb_guidelines_202501_pseudonymisation_en.pdf), [CNIL](https://www.cnil.fr/fr/identifier-les-donnees-personnelles)). The rules on access, information and deletion therefore still apply. Requisitions, approvals and findings themselves keep names and texts and need their own deletion run, which does not exist yet. The prototype does not delete the connection between pseudonym and name.
 
 ## Data protection
 

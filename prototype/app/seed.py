@@ -64,6 +64,11 @@ PEOPLE = [
     ("priya", "Priya Nair", "SG01", "SG-OPS", "philippe", "Country manager Singapore", ["APPROVER"]),
     ("wei", "Wei Tan", "SG01", "SG-OPS", "priya", "Office manager", []),
 ]
+# Pseudonyms from HRTB for the event log: random, stable, never used again for another person.
+LOG_IDS = {"philippe": "HR-CD5B7D", "isabelle": "HR-MRVQPG", "hugo": "HR-AZ4TKF", "camille": "HR-4J9XQJ", "luc": "HR-68TVYS", "sofia": "HR-YVAT65",
+           "marc": "HR-5266Z2", "claire": "HR-2WZXYY", "nadia": "HR-TM9EDJ", "karl": "HR-MDZXYY", "anna": "HR-YCVQW8", "jonas": "HR-VA2DHN",
+           "lena": "HR-T8W5HT", "javier": "HR-2ZGK5F", "lucia": "HR-7GXM3K", "olivier": "HR-32RW7H", "emilie": "HR-D263D2", "karen": "HR-Z2KPMZ",
+           "david": "HR-5MK83X", "mia": "HR-YRWTB2", "ryan": "HR-49ZJ6A", "priya": "HR-8ABR6P", "wei": "HR-ZDERKA"}
 ACCOUNTANT_ENTS = {"claire": ["FR01", "DE01", "ES01", "SG01"], "ryan": ["CA01", "US01"]}
 DEPTS = [("FR-OPS", "Operations France", "FR01", "hugo"), ("FR-FIN", "Finance", "FR01", "philippe"), ("FR-PUR", "Purchasing", "FR01", "philippe"), ("FR-AUD", "Internal audit", "FR01", "philippe"),
          ("DE-OPS", "Production Germany", "DE01", "anna"), ("ES-OPS", "Operations Spain", "ES01", "javier"), ("CA-MKT", "Marketing Canada", "CA01", "olivier"),
@@ -137,7 +142,8 @@ POLICIES = [("RFQ_THRESHOLD_EUR", 50000, "Sourcing event needed from this net am
             ("TERMS_MAX_DAYS", 60, "Longest payment term before an alert is raised"), ("SPLIT_WINDOW_DAYS", 30, "Window for the order-splitting control in days"),
             ("VARIABLE_MAX_PCT", 50, "Contracts by use: largest accepted difference from the expected amount that may be agreed, in percent"),
             ("INDEX_MAX_PCT", 10, "Contracts with an index: largest yearly increase an approval may cover, in percent"),
-            ("SUBSTITUTE_MAX_DAYS", 60, "Longest period for which a substitute can be named, in days")]
+            ("SUBSTITUTE_MAX_DAYS", 60, "Longest period for which a substitute can be named, in days"),
+            ("TEXT_RETENTION_YEARS", 10, "Texts typed by people are deleted this many full years after the year of the log entry")]
 # Real published values, see the pages at INSEE. code, name, page, (quarter, value, published on)
 PUBLISHED = {"2025-Q1": date(2025, 6, 24), "2025-Q2": date(2025, 9, 23), "2025-Q3": date(2025, 12, 16), "2025-Q4": date(2026, 3, 24), "2026-Q1": date(2026, 6, 24), "2026-Q2": date(2026, 9, 23)}
 INDEXES = [("ILAT", "Indice des loyers des activités tertiaires", "https://www.insee.fr/fr/statistiques/serie/001617112", ["137.29", "137.15", "137.07", "137.21", "137.42", "138.01"]),
@@ -166,7 +172,7 @@ def load(db):
         for n, above in LEVELS:
             db.ins("approval_level", ent_code=e, level=n, above_eur=D(above), valid_from=D0, valid_to=None)
     for pid, name, ent, dept, mgr, title, roles in PEOPLE:
-        db.ins("person", person_id=pid, name=name, ent_code=ent, dptmt_code=dept, manager_id=mgr, job_title=title, active=True)
+        db.ins("person", person_id=pid, name=name, ent_code=ent, dptmt_code=dept, manager_id=mgr, job_title=title, active=True, log_id=LOG_IDS[pid])
         db.ins("role_assignment", person_id=pid, role="REQUESTER", ent_code=ent)
         for r in roles:
             scope = {"ACCOUNTANT": ACCOUNTANT_ENTS.get(pid), "APPROVER": [ent]}.get(r) or all_ents

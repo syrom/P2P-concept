@@ -34,7 +34,7 @@ function App() {
   const Page = key === "txn" ? Trace : (NAV.find(([k]) => k === key) || NAV[0])[2];
   const open = (work?.mine.length || 0) + (work?.findings.length || 0) + (work?.asked.length || 0);
   const groups = Object.keys(ROLE).map((r) => [r, meta.people.filter((p) => main(p) === r)]);
-  const name = (id) => meta.people.find((p) => p.person_id === id)?.name || meta.suppliers.find((s) => s.supplier_id === id)?.name || { SYSTEM: "P2P system", SUPPLIER: "Supplier" }[id] || id;
+  const name = (id) => meta.people.find((p) => p.person_id === id || p.log_id === id)?.name || meta.suppliers.find((s) => s.supplier_id === id)?.name || { SYSTEM: "P2P system", SUPPLIER: "Supplier" }[id] || id;
   return html`<${Ctx.Provider} value=${{ meta, me, persona, setPersona, version, refresh, act, busy, name, work, setToast }}>
     <a class="skip" href="#main" onClick=${(e) => { e.preventDefault(); page.current.focus(); }}>Skip to content</a>
     <div class="shell">

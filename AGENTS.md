@@ -9,6 +9,7 @@
 - `db/core.sql` must run on PostgreSQL and DuckDB. PostgreSQL-only parts belong in `db/postgres_hardening.sql`.
 - Business rules live in Python (`prototype/app/buying.py`, `contracts.py`, `engine.py`), not in process files or web pages.
 - Money is `Decimal`, never float. Every action writes an event with process and step.
+- The event log holds no names, personnel numbers or typed texts. Use `self.pseudonym(person_id)` in details, messages of `Denied` and findings. A new detail that people type goes into `TYPED` (`buying.py`).
 - COMP is an invented company. People, accounts and tax IDs are invented too. Do not add data of real companies or people.
 - Legal statements need an official source with a link and are confirmed by tax or legal.
 - Automatic steps are methods `step_<node>`. They run in both modes, built-in and Flowable, and must not call the engine themselves; what follows from them goes through `self.flow`.

@@ -16,7 +16,7 @@ DB = Path(__file__).resolve().parents[2] / "db"
 
 SEED = """
 INSERT INTO ent VALUES ('FR01','A',true,'FR',NULL,'EU_VAT','EUR',false,'FR01','FR1'), ('DE01','B',false,'DE',NULL,'EU_VAT','EUR',false,'DE01','DE1');
-INSERT INTO person VALUES ('P1','Requester','FR01','D1',NULL,'x',true), ('P2','Manager','FR01','D1',NULL,'x',true);
+INSERT INTO person VALUES ('P1','Requester','FR01','D1',NULL,'x',true,'HR-AAAAA2'), ('P2','Manager','FR01','D1',NULL,'x',true,'HR-AAAAA3');
 INSERT INTO dptmt VALUES ('D1','Dept','FR01','P2');
 INSERT INTO supplier VALUES ('S1','Sup','FR',NULL,NULL,NULL,'EUR',30,'EMAIL',false,true);
 INSERT INTO group_acct VALUES ('60','Exp','EXPENSE'), ('40','Pay','PAYABLE');
@@ -143,13 +143,14 @@ def test_prototype_data_satisfies_the_target_schema(demo):
 KEYS = dict(txn="txn_id", requisition="pr_id", requisition_line="pr_id", approval_step="step_id", rfq="rfq_id", rfq_bid="rfq_id", purchase_order="po_id", po_line="po_id",
             receipt="receipt_id", receipt_line="receipt_id", contract="contract_id", contract_schedule="contract_id", invoice="invoice_id", invoice_line="invoice_id",
             invoice_tax="invoice_id", invoice_exception="exception_id", posting_line="invoice_id", asset_candidate="asset_id", deferral="invoice_id",
-            advance_settlement="final_invoice_id", budget="budget_id", commitment="commitment_id", outbound_message="message_id", event_log="seq",
+            advance_settlement="final_invoice_id", budget="budget_id", commitment="commitment_id", outbound_message="message_id", event_log="seq", event_text="seq",
             ledger_anchor="anchor_date", control_alert="alert_id", ai_suggestion="suggestion_id")
 
 
 def expected(src, who):
     """The rule of docs/05 written a second time, in Python and without SQL: {table: visible keys}."""
-    T = {t: src.q(f"SELECT * FROM {t}") for t in [*KEYS, "role_assignment", "dptmt", "project", "delegation"]}
+    T = {t: src.q(f"SELECT * FROM {t}") for t in [*KEYS, "role_assignment", "dptmt", "project", "delegation", "person"]}
+    alias = next((p["log_id"] for p in T["person"] if p["person_id"] == who), None)
     has = lambda *roles: {r["ent_code"] for r in T["role_assignment"] if r["person_id"] == who and r["role"] in roles}  # noqa: E731
     wide, boss = has("PURCHASER", "ACCOUNTANT", "SUPERVISOR"), bool(has("SUPERVISOR"))
     own = {r["pr_id"] for r in T["requisition"] if r["requester_id"] == who}
@@ -171,13 +172,13 @@ def expected(src, who):
     see["rfq"] = {r["rfq_id"] for r in T["rfq"] if r["pr_id"] in see["requisition"]}
     see["rfq_bid"] = {r["rfq_id"] for r in T["rfq"] if pr[r["pr_id"]]["ent_code"] in wide}
     see["outbound_message"] = {r["message_id"] for r in T["outbound_message"] if ent[r["txn_id"]] in wide}
-    see["event_log"] = {r["seq"] for r in T["event_log"] if r["actor_id"] == who or r["txn_id"] in own_txn or ent.get(r["txn_id"]) in wide or boss and not r["txn_id"]}
+    see["event_log"] = {r["seq"] for r in T["event_log"] if r["actor_id"] == alias or r["txn_id"] in own_txn or ent.get(r["txn_id"]) in wide or boss and not r["txn_id"]}
     see["ledger_anchor"] = {r["anchor_date"] for r in T["ledger_anchor"] if boss}
     see["control_alert"] = {r["alert_id"] for r in T["control_alert"] if boss}
     see["ai_suggestion"] = {r["suggestion_id"] for r in T["ai_suggestion"] if boss or r["person_id"] == who}
     see["receipt"] = {r["receipt_id"] for r in T["receipt"] if r["po_id"] in see["purchase_order"]}
     for child, parent, key in [("requisition_line", "requisition", "pr_id"), ("approval_step", "requisition", "pr_id"), ("po_line", "purchase_order", "po_id"), ("receipt_line", "receipt", "receipt_id"),
-                               ("contract_schedule", "contract", "contract_id"), ("commitment", "budget", "budget_id"), ("advance_settlement", "invoice", "final_invoice_id"),
+                               ("contract_schedule", "contract", "contract_id"), ("event_text", "event_log", "seq"), ("commitment", "budget", "budget_id"), ("advance_settlement", "invoice", "final_invoice_id"),
                                *((t, "invoice", "invoice_id") for t in ("invoice_line", "invoice_tax", "invoice_exception", "posting_line", "asset_candidate", "deferral"))]:
         see[child] = {r[KEYS[child]] for r in T[child] if r[key] in see[parent]}
     return see
@@ -233,7 +234,7 @@ def test_approver_from_another_ent_sees_only_the_requisition(demo):
 
 def test_no_person_no_rows_and_other_roles_see_all(demo):
     pg, src = demo
-    pg.execute("INSERT INTO person SELECT 'gone', 'Gone', ent_code, dptmt_code, manager_id, job_title, false FROM person WHERE person_id = 'sofia'")
+    pg.execute("INSERT INTO person SELECT 'gone', 'Gone', ent_code, dptmt_code, manager_id, job_title, false, 'HR-GGGGGG' FROM person WHERE person_id = 'sofia'")
     pg.execute("INSERT INTO role_assignment SELECT 'gone', role, ent_code FROM role_assignment WHERE person_id = 'sofia'")
     for who in ("", "nobody", "gone"):
         with As(pg, who) as me:
@@ -332,3 +333,29 @@ def test_cancelled_step_gives_no_access(demo):
         pg.execute("UPDATE approval_step SET status = 'CANCELLED' WHERE pr_id = %s", (r["pr_id"],))
         with As(pg, r["acting_id"]) as me:
             assert r["pr_id"] not in me.keys("requisition")
+
+
+def test_typed_texts_stay_unchanged_and_leave_after_their_period(demo):
+    pg, src = demo
+    assert pg.execute("SELECT * FROM verify_event_text()").fetchall() == []
+    seq = src.val("SELECT MIN(seq) FROM event_text")
+    with As(pg, "", "p2p_worker") as me:
+        assert me.changed("UPDATE event_text SET text = 'x'") is None and me.changed("DELETE FROM event_text WHERE seq = %s", seq) is None
+    with pg.transaction(force_rollback=True):  # somebody with full rights changes one text and removes another
+        pg.execute("ALTER TABLE event_text DISABLE TRIGGER USER")
+        pg.execute("UPDATE event_text SET text = 'x' WHERE seq = %s", (seq,))
+        gone = pg.execute("DELETE FROM event_text WHERE seq = (SELECT max(seq) FROM event_text) RETURNING seq").fetchone()[0]
+        assert {(r[0], r[2]) for r in pg.execute("SELECT * FROM verify_event_text()")} == {(seq, "content"), (gone, "missing")}
+    with pg.transaction(force_rollback=True):
+        pg.execute("UPDATE policy SET num_value = -1 WHERE policy_key = 'TEXT_RETENTION_YEARS'")  # as if the period was over
+        with As(pg, "", "p2p_worker") as me:
+            assert me.changed("DELETE FROM event_text WHERE seq = %s", seq) == 1
+            assert pg.execute("SELECT * FROM verify_event_text()").fetchall() == [] == pg.execute("SELECT * FROM verify_event_log()").fetchall()
+
+
+def test_a_person_adds_texts_only_to_own_entries(demo):
+    pg, src = demo
+    add = "INSERT INTO event_text VALUES (%s, 'extra', 's', 't')"
+    mine, other = (src.val(f"SELECT MIN(seq) FROM event_log WHERE actor_id {op} (SELECT log_id FROM person WHERE person_id = 'marc') AND txn_id IN (SELECT txn_id FROM event_log WHERE actor_id = (SELECT log_id FROM person WHERE person_id = 'marc'))") for op in ("=", "<>"))
+    with As(pg, "marc") as me:
+        assert me.changed(add, mine) == 1 and me.changed(add, other) is None

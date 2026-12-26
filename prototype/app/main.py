@@ -72,7 +72,8 @@ def unit(actor=None, txn=None, action="this step"):
 
 @app.exception_handler(Denied)
 def on_denied(_: Request, x: Denied):
-    return JSONResponse(dict(detail=str(x), blocked=True), 403)
+    with db.lock:
+        return JSONResponse(dict(detail=engine.named(str(x)), blocked=True), 403)
 
 
 @app.exception_handler(Invalid)
@@ -102,7 +103,7 @@ class Decision(BaseModel):
 @app.get("/api/meta")
 def meta():
     with unit() as e:
-        people = db.q("SELECT person_id, name, ent_code, dptmt_code, job_title AS title, manager_id FROM person ORDER BY ent_code, name")
+        people = db.q("SELECT person_id, name, ent_code, dptmt_code, job_title AS title, manager_id, log_id FROM person ORDER BY ent_code, name")
         roles = {}
         for r in db.q("SELECT person_id, role, ent_code FROM role_assignment"):
             roles.setdefault(r["person_id"], {}).setdefault(r["role"], []).append(r["ent_code"])
@@ -160,7 +161,7 @@ def work(x_persona: str = Header()):
         return out(dict(now=e.now, mine=[t for t in rows if t["open"] and x_persona in t["open"]["people"]],
                         suppliers=[t for t in rows if t["open"] and t["open"]["role"] == "SUPPLIER"],
                         own=[t for t in rows if t["requester_id"] == x_persona],
-                        findings=db.q("SELECT * FROM control_alert WHERE status = 'OPEN' ORDER BY alert_id DESC") if boss else [],
+                        findings=[a | dict(detail=e.named(a["detail"])) for a in db.q("SELECT * FROM control_alert WHERE status = 'OPEN' ORDER BY alert_id DESC")] if boss else [],
                         asked=[d for d in e.substitutions() if d["status"] == "PROPOSED" and d["delegate_id"] == x_persona],
                         price_changes=db.val("SELECT COUNT(*) FROM catalogue_change WHERE status = 'PROPOSED'") if buyer else 0))
 
@@ -204,7 +205,7 @@ def one_txn(txn: str):
             i["assets"] = db.q("SELECT * FROM asset_candidate WHERE invoice_id = ?", n)
             i["deferrals"] = db.q("SELECT * FROM deferral WHERE invoice_id = ? ORDER BY period", n)
         t["messages"] = db.q("SELECT * FROM outbound_message WHERE txn_id = ? ORDER BY message_id", txn)
-        t["events"] = db.q("SELECT seq, occurred_at, actor_id, actor_role, action, doc_id, process_id, node_id, detail, hash FROM event_log WHERE txn_id = ? ORDER BY seq", txn)
+        t["events"] = e.readable(db.q("SELECT seq, occurred_at, actor_id, actor_role, action, doc_id, process_id, node_id, detail, hash FROM event_log WHERE txn_id = ? ORDER BY seq", txn))
         return out(t)
 
 
@@ -398,7 +399,7 @@ def controls():
     with unit() as e:
         both = db.q("""SELECT p.name, a.ent_code, STRING_AGG(a.role, ', ' ORDER BY a.role) AS roles FROM role_assignment a JOIN person p USING (person_id)
                        WHERE a.role IN ('PURCHASER', 'ACCOUNTANT', 'SUPERVISOR') GROUP BY 1, 2 HAVING COUNT(DISTINCT a.role) > 1""")
-        return out(dict(chain=e.verify_chain(), tampered=bool(db.state("tamper")), alerts=db.q("SELECT * FROM control_alert ORDER BY status, alert_id DESC"),
+        return out(dict(chain=e.verify_chain(), tampered=bool(db.state("tamper")), alerts=[a | dict(detail=e.named(a["detail"])) for a in db.q("SELECT * FROM control_alert ORDER BY status, alert_id DESC")],
                         anchors=db.q("SELECT * FROM ledger_anchor ORDER BY anchor_date DESC"), role_conflicts=both, ai=db.q("SELECT * FROM ai_suggestion ORDER BY suggestion_id DESC"),
                         events=db.q("SELECT seq, occurred_at, actor_id, actor_role, action, txn_id, doc_id, hash FROM event_log ORDER BY seq DESC LIMIT 60"), policies=db.q("SELECT * FROM policy ORDER BY policy_key"),
                         levels=db.q("SELECT level, above_eur, STRING_AGG(ent_code, ', ' ORDER BY ent_code) AS ents FROM approval_level WHERE valid_to IS NULL OR valid_to >= ? GROUP BY 1, 2 ORDER BY 1, 2", e.now.date())))

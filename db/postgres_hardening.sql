@@ -38,6 +38,19 @@ CREATE FUNCTION verify_event_log() RETURNS TABLE (broken_seq BIGINT, reason TEXT
   ORDER BY seq LIMIT 1
 $$;
 
+-- Typed texts are kept beside the log. Returns every text that was changed, or deleted before its period was over.
+CREATE FUNCTION text_expired(p_at TIMESTAMP) RETURNS BOOLEAN LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  SELECT extract(year FROM p_at) + (SELECT num_value FROM policy WHERE policy_key = 'TEXT_RETENTION_YEARS') < extract(year FROM now() AT TIME ZONE 'UTC')
+$$;
+CREATE FUNCTION verify_event_text() RETURNS TABLE (broken_seq BIGINT, field TEXT, reason TEXT) LANGUAGE sql STABLE AS $$
+  SELECT e.seq, d.key, CASE WHEN t.seq IS NULL THEN 'missing' ELSE 'content' END
+  FROM event_log e CROSS JOIN LATERAL jsonb_each(e.detail::jsonb) d LEFT JOIN event_text t ON t.seq = e.seq AND t.field = d.key
+  WHERE jsonb_typeof(d.value) = 'object' AND d.value ? 'sha256'
+    AND CASE WHEN t.seq IS NULL THEN text_expired(e.occurred_at) IS NOT TRUE
+             ELSE encode(sha256(convert_to(t.salt || t.text, 'UTF8')), 'hex') <> d.value ->> 'sha256' END
+  ORDER BY 1, 2
+$$;
+
 -- 2. Append-only tables -----------------------------------------------------
 CREATE FUNCTION forbid_change() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
@@ -52,6 +65,17 @@ BEGIN
     EXECUTE format('CREATE TRIGGER no_truncate BEFORE TRUNCATE ON %I FOR EACH STATEMENT EXECUTE FUNCTION forbid_change()', t);
   END LOOP;
 END $$;
+
+-- A typed text never changes. It can only be deleted, and only after its period.
+CREATE FUNCTION keep_text() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF TG_OP = 'DELETE' THEN
+    IF (SELECT text_expired(occurred_at) FROM event_log WHERE seq = OLD.seq) THEN RETURN OLD; END IF;
+  END IF;
+  RAISE EXCEPTION 'typed texts are kept unchanged until their period is over' USING ERRCODE = 'insufficient_privilege';
+END $$;
+CREATE TRIGGER keep_text BEFORE UPDATE OR DELETE ON event_text FOR EACH ROW EXECUTE FUNCTION keep_text();
+CREATE TRIGGER no_truncate BEFORE TRUNCATE ON event_text FOR EACH STATEMENT EXECUTE FUNCTION forbid_change();
 
 -- A posted or refused invoice is frozen; corrections are new documents.
 CREATE FUNCTION freeze_closed_invoice() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -122,14 +146,15 @@ GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA public TO p2p_worker;
 GRANT INSERT, UPDATE ON txn, requisition, requisition_line, approval_step, rfq, rfq_bid, purchase_order, po_line, contract, contract_schedule,
                         invoice, invoice_line, invoice_exception, asset_candidate, outbound_message, control_alert, ai_suggestion,
                         delegation, catalogue, catalogue_item, catalogue_change TO p2p_app;
-GRANT INSERT ON commitment, receipt, receipt_line, invoice_tax, advance_settlement, posting_line, deferral, process_command, index_value TO p2p_app;
+GRANT INSERT ON commitment, receipt, receipt_line, invoice_tax, advance_settlement, posting_line, deferral, process_command, index_value, event_text TO p2p_app;
+GRANT DELETE ON event_text TO p2p_worker;             -- the trigger allows it only after the period
 REVOKE UPDATE ON event_log, ledger_anchor, commitment, posting_line, receipt, receipt_line,
-                 invoice_tax, advance_settlement, deferral, index_value FROM p2p_worker;
+                 invoice_tax, advance_settlement, deferral, index_value, event_text FROM p2p_worker;
 REVOKE INSERT ON event_log FROM p2p_worker;           -- only through append_event()
 REVOKE SELECT ON process_command, process_step FROM p2p_app;
-REVOKE EXECUTE ON FUNCTION append_event(TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT), verify_event_log() FROM PUBLIC;
+REVOKE EXECUTE ON FUNCTION append_event(TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT), verify_event_log(), verify_event_text() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION append_event(TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT) TO p2p_app, p2p_worker;
-GRANT EXECUTE ON FUNCTION verify_event_log() TO p2p_worker, p2p_audit;  -- needs all rows
+GRANT EXECUTE ON FUNCTION verify_event_log(), verify_event_text() TO p2p_worker, p2p_audit;  -- needs all rows
 
 -- 6. Row-level security --------------------------------------------------------
 -- The API sets only the person:  SET LOCAL p2p.person = '...'  from the signed-in user's token.
@@ -137,6 +162,10 @@ GRANT EXECUTE ON FUNCTION verify_event_log() TO p2p_worker, p2p_audit;  -- needs
 -- The functions run with the rights of the owner, so that one policy can look into a table protected by another.
 CREATE FUNCTION p2p_me() RETURNS TEXT LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
   SELECT person_id FROM person WHERE person_id = current_setting('p2p.person', true) AND active
+$$;
+-- The event log knows people only under their pseudonym from HRTB.
+CREATE FUNCTION p2p_my_log_id() RETURNS TEXT LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  SELECT log_id FROM person WHERE person_id = p2p_me()
 $$;
 CREATE FUNCTION p2p_ents(VARIADIC p_roles TEXT[]) RETURNS SETOF TEXT LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
   SELECT DISTINCT ent_code FROM role_assignment WHERE person_id = p2p_me() AND role = ANY (p_roles)
@@ -164,8 +193,8 @@ CREATE FUNCTION p2p_budgets() RETURNS SETOF TEXT LANGUAGE sql STABLE SECURITY DE
   SELECT budget_id FROM budget b WHERE dimension = 'DPTMT' AND EXISTS (SELECT 1 FROM dptmt d WHERE d.dptmt_code = b.code AND d.manager_id = p2p_me())
                                     OR dimension = 'PROJ' AND EXISTS (SELECT 1 FROM project p WHERE p.proj_code = b.code AND p.owner_id = p2p_me())
 $$;
-REVOKE EXECUTE ON FUNCTION p2p_me(), p2p_ents(TEXT[]), p2p_own(), p2p_to_approve(), p2p_receives(), p2p_txns(BOOLEAN), p2p_contracts(), p2p_budgets() FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION p2p_me(), p2p_ents(TEXT[]), p2p_own(), p2p_to_approve(), p2p_receives(), p2p_txns(BOOLEAN), p2p_contracts(), p2p_budgets() TO p2p_app;
+REVOKE EXECUTE ON FUNCTION p2p_me(), p2p_my_log_id(), p2p_ents(TEXT[]), p2p_own(), p2p_to_approve(), p2p_receives(), p2p_txns(BOOLEAN), p2p_contracts(), p2p_budgets() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION p2p_me(), p2p_my_log_id(), p2p_ents(TEXT[]), p2p_own(), p2p_to_approve(), p2p_receives(), p2p_txns(BOOLEAN), p2p_contracts(), p2p_budgets() TO p2p_app;
 
 -- One line per table: who sees a row, who adds one, who changes one. {ALL} are the ENTs of purchasers, accountants and
 -- supervision, {ACT} the same without supervision, which therefore reads documents and never writes them.
@@ -200,7 +229,8 @@ BEGIN
     ('commitment', 'EXISTS (SELECT 1 FROM budget x WHERE x.budget_id = {T}.budget_id)',
                    'EXISTS (SELECT 1 FROM budget x WHERE x.budget_id = {T}.budget_id AND x.ent_code IN {ACT})', NULL),
     ('outbound_message', '{TXN} IN {ALL})', '{TXN} IN {ACT})', NULL),
-    ('event_log', 'actor_id = {ME} OR txn_id IN (SELECT p2p_txns(false)) OR {SUP} AND txn_id IS NULL OR {TXN} IN {ALL})', NULL, NULL),
+    ('event_log', 'actor_id = {LOG} OR txn_id IN (SELECT p2p_txns(false)) OR {SUP} AND txn_id IS NULL OR {TXN} IN {ALL})', NULL, NULL),
+    ('event_text', 'EXISTS (SELECT 1 FROM event_log x WHERE x.seq = {T}.seq)', 'EXISTS (SELECT 1 FROM event_log x WHERE x.seq = {T}.seq AND x.actor_id = {LOG})', NULL),
     ('ledger_anchor', '{SUP}', NULL, NULL),
     -- A blocked attempt raises a finding which its author cannot see.
     ('control_alert', '{SUP}', 'status = ''OPEN'' AND {ME} IS NOT NULL', '{SUP}'),
@@ -224,7 +254,7 @@ BEGIN
       '{BOSS}>EXISTS (SELECT 1 FROM person x WHERE x.person_id = {T}.delegator_id AND x.manager_id = {ME})',
       '{SUP}>EXISTS (SELECT p2p_ents(''SUPERVISOR''))', '{BUY}>EXISTS (SELECT p2p_ents(''PURCHASER''))',
       '{ALL}>(SELECT p2p_ents(''PURCHASER'', ''ACCOUNTANT'', ''SUPERVISOR''))', '{ACT}>(SELECT p2p_ents(''PURCHASER'', ''ACCOUNTANT''))',
-      '{REQ}>(SELECT p2p_ents(''REQUESTER''))', '{OWN}>(SELECT p2p_own())', '{APPR}>(SELECT p2p_to_approve())', '{GET}>(SELECT p2p_receives())', '{ME}>(SELECT p2p_me())', '{T}>' || p.t] LOOP
+      '{REQ}>(SELECT p2p_ents(''REQUESTER''))', '{OWN}>(SELECT p2p_own())', '{APPR}>(SELECT p2p_to_approve())', '{GET}>(SELECT p2p_receives())', '{ME}>(SELECT p2p_me())', '{LOG}>(SELECT p2p_my_log_id())', '{T}>' || p.t] LOOP
       k := split_part(r, '>', 1);
       v := substr(r, length(k) + 2);
       p.sees := replace(p.sees, k, v);

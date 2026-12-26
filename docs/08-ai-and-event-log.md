@@ -79,6 +79,9 @@ flowchart LR
 | An administrator recalculates the whole chain | The chain fits again, but not the timestamped seal |
 | Someone deletes the last entries of today | Not provable before the daily seal. Answer: also seal every hour and copy the log live to audit storage |
 | Two users write at the same time | A database lock keeps the order, a known weak point of simple hash chains ([Faiz Ahmed](https://faizahmed.in/append-only-audit-log-postgres-hash-chain/)) |
+| Somebody changes or removes a comment stored beside the log | Its fingerprint is in the log. The daily check names the entry |
 | Wrong data was entered correctly | The log proves who entered it, not that it is true. This is what the invoice check is for |
+
+**No names in the log.** People appear only under a pseudonym from HRTB. Comments and reasons are stored beside the log, which keeps only their fingerprint. After ten years they can be deleted and the chain stays valid ([details](07-compliance.md#retention)). The screens show names and texts to those who may see them.
 
 **Try it:** in the prototype, sign in as Nadia Fournier and open **Audit and controls**. Change an entry secretly and run the check. The system names the entry.

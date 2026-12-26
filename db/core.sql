@@ -40,7 +40,8 @@ CREATE TABLE person (
   dptmt_code VARCHAR NOT NULL, -- Home department
   manager_id VARCHAR REFERENCES person(person_id), -- Direct manager
   job_title VARCHAR NOT NULL, -- Job title
-  active BOOLEAN NOT NULL -- False after leaving
+  active BOOLEAN NOT NULL, -- False after leaving
+  log_id VARCHAR NOT NULL UNIQUE -- Pseudonym from HRTB for the event log: random, stable, never given to another person
 );
 -- @table role_assignment | P2P roles held by a person, per entity
 CREATE TABLE role_assignment (
@@ -525,16 +526,24 @@ CREATE TABLE outbound_message (
 CREATE TABLE event_log (
   seq BIGINT PRIMARY KEY, -- Position in the chain
   occurred_at TIMESTAMP NOT NULL, -- Time
-  actor_id VARCHAR NOT NULL, -- Person, SYSTEM or SUPPLIER
+  actor_id VARCHAR NOT NULL, -- Pseudonym of the person (person.log_id), SYSTEM or the supplier ID
   actor_role VARCHAR NOT NULL, -- Role used
   action VARCHAR NOT NULL, -- What happened
   txn_id VARCHAR, -- Transaction
   doc_id VARCHAR, -- Document
   process_id VARCHAR, -- BPMN process
   node_id VARCHAR, -- BPMN step
-  detail VARCHAR NOT NULL, -- JSON details
+  detail VARCHAR NOT NULL, -- JSON details with pseudonyms. For a typed text only its salted fingerprint
   prev_hash VARCHAR NOT NULL, -- Hash of the previous entry
   hash VARCHAR NOT NULL UNIQUE -- SHA-256 over this entry and prev_hash
+);
+-- @table event_text | Texts typed by people, kept beside the log so that they can be deleted without breaking the chain
+CREATE TABLE event_text (
+  seq BIGINT NOT NULL, -- Log entry
+  field VARCHAR NOT NULL, -- Name of the detail, for example comment or reason
+  salt VARCHAR NOT NULL, -- Random value. Without it nobody can guess a deleted text from its fingerprint
+  text VARCHAR NOT NULL, -- What the person wrote
+  PRIMARY KEY (seq, field)
 );
 -- @table ledger_anchor | Daily proof that the event log existed in this form
 CREATE TABLE ledger_anchor (
