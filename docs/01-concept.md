@@ -30,7 +30,7 @@ Every purchase is one numbered transaction. Requisition, approvals, order, recei
 | Contracts | Framework with maximum and catalogue, rent, insurance, leasing, energy and telephone by use, index clauses, notice dates |
 | Goods and services | Direct expense, assets with class and useful life, services |
 | Payment types | Standard invoice, recurring invoice, direct debit, card, one-off advance, prepaid annual service, credit note |
-| Tax | EU VAT, reverse charge, import VAT, GST and QST, US sales and use tax, other VAT; one or more treatments per invoice line. HST and further countries are added as rule data |
+| Tax | EU VAT, reverse charge, import VAT, GST and QST, US sales and use tax, other VAT; one or more treatments per invoice line. The place of supply decides, so goods for Toronto carry HST and goods for Montréal GST and QST |
 | Coding | DPTMT_CODE always, PROJ_CODE optional or mandatory per ENT, GROUP_ACCTS with one or more LOCAL_ACCTS |
 | Approval | DPTMT_CODE along the HRTB hierarchy, PROJ_CODE with approvers chosen per requisition, also from other ENTs |
 | Supervision | Automatic controls, findings, tamper check, full history per purchase |

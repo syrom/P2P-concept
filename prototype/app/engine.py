@@ -53,7 +53,8 @@ class Engine(Paper, Buying):
 
         def add(cat_code, description, qty, price, po_line_no=None, net=None):
             net = money(qty * price) if net is None else net
-            rules = tax.rules_for(self.db, ent, s, self.row("category", "category_code", cat_code), self.now.date())
+            cat = self.row("category", "category_code", cat_code)
+            rules = tax.rules_for(self.db, ent, self.place(ent, cat, pr), s, cat, self.now.date())
             shown = [x for x in tax.compute(rules, net, s) if x["treatment"] not in tax.SELF_ASSESSED]
             rate, amount = sum((x["rate"] for x in shown), D0), sum((x["tax_amount"] for x in shown), D0)
             if tax_rate is not None:
@@ -155,7 +156,7 @@ class Engine(Paper, Buying):
                     supplier_id=s["supplier_id"], po_id=po and po["po_id"], contract_id=k and k["contract_id"], contract_seq=inst and inst["seq"],
                     corrects_invoice_id=self.db.val("SELECT invoice_id FROM invoice WHERE supplier_id = ? AND supplier_invoice_no = ? AND status = 'POSTED'",
                                                     s["supplier_id"], d["corrects"]),
-                    issue_date=d["issue_date"], due_date=due, currency=d["currency"], net_amount=sign * d["net"], tax_charged=sign * d["tax"],
+                    issue_date=d["issue_date"], tax_point=d["tax_point"] or (d["period"][1] if d["period"] else d["issue_date"]), due_date=due, currency=d["currency"], net_amount=sign * d["net"], tax_charged=sign * d["tax"],
                     gross_amount=gross, advance_deducted=-sum((l["net"] for l in d["lines"] if self.deducts(d, l, po)), D0), payable_amount=gross, iban=next((x for x in d["ibans"] if plain(x) == plain(s["iban"])), next(iter(d["ibans"]), None)),
                     payment_type=ptype, intake_channel=channel, status="RECEIVED", posted_by=None, received_at=self.now, source_format=d["format"],
                     source_profile=d["profile"] or METHOD[self.db.val("SELECT method FROM invoice_reading WHERE source_sha256 = ? AND status = 'CONFIRMED'", hashlib.sha256(raw).hexdigest())], source_file=raw, source_sha256=hashlib.sha256(raw).hexdigest())
@@ -191,14 +192,31 @@ class Engine(Paper, Buying):
             fallback = k["category_code"] if k else next(iter(polines.values()))["category_code"] if polines else "OFFICE"
             cat = (pl or {}).get("category_code") or fallback
             advance = doc_type == "ADVANCE" or self.deducts(d, l, po)
-            ga = "409100" if advance else pl["group_acct"] if pl else self.row("category", "category_code", cat)["group_acct"]
+            ga = self.account("ADVANCE", i["ent_code"])[0] if advance else pl["group_acct"] if pl else self.row("category", "category_code", cat)["group_acct"]
             self.db.ins("invoice_line", invoice_id=inv, line_no=n, po_line_no=l["po_line_no"], description=l["description"], category_code=cat, qty=l["qty"],
                         unit_price=sign * l["unit_price"], net_amount=sign * l["net"], tax_charged_rate=l["rate"], group_acct=ga,
                         local_acct=pl["local_acct"] if pl and not advance else self.default_local(i["ent_code"], ga))
 
-    def set_tax(self, i, line, rules):
-        for t in tax.compute(rules, line["net_amount"], self.row("supplier", "supplier_id", i["supplier_id"])):
-            self.db.ins("invoice_tax", invoice_id=i["invoice_id"], line_no=line["line_no"], **t)
+    def place(self, ent, category, pr):
+        """Where the supply takes place for tax: at the delivery address, or at the seat of the entity."""
+        site = self.db.one("SELECT country, region FROM site WHERE site_id = ?", pr["site_id"]) if pr and category["place_of_supply"] == "SITE" else None
+        return site or dict(country=ent["country"], region=ent["state_province"])
+
+    def set_tax(self, i, lines, rules):
+        """Stores the tax per line and component. Returns the expected tax when the invoice shows another amount."""
+        s = self.row("supplier", "supplier_id", i["supplier_id"])
+        rows = [dict(t, line_no=l["line_no"]) for l in lines for t in tax.compute(rules[l["line_no"]], l["net_amount"], s)]
+        expected = tax.difference(lines, rows, i["tax_charged"], self.policy("TAX_TOL"))
+        self.db.con.execute("DELETE FROM invoice_tax WHERE invoice_id = ?", [i["invoice_id"]])
+        for t in tax.settle(lines, rows, i["tax_charged"], expected is None):
+            self.db.ins("invoice_tax", invoice_id=i["invoice_id"], **t)
+        return expected
+
+    def line_rules(self, i, lines):
+        pr = self.db.one("SELECT * FROM requisition WHERE txn_id = ?", i["txn_id"])
+        ent, s = self.row("ent", "ent_code", i["ent_code"]), self.row("supplier", "supplier_id", i["supplier_id"])
+        cats = {l["line_no"]: self.row("category", "category_code", l["category_code"]) for l in lines}
+        return {n: tax.rules_for(self.db, ent, self.place(ent, c, pr), s, c, i["tax_point"]) for n, c in cats.items()}
 
     def taxes(self, inv, line_no=None):
         extra = " AND line_no = ?" if line_no else ""
@@ -218,19 +236,15 @@ class Engine(Paper, Buying):
         """Tax per line from the rules, compared with the tax charged."""
         inv = v["invoiceId"]
         i = self.row("invoice", "invoice_id", inv)
-        txn, lines, no_rule = i["txn_id"], self.invoice_lines(inv), []
-        ent, s = self.row("ent", "ent_code", i["ent_code"]), self.row("supplier", "supplier_id", i["supplier_id"])
-        for l in lines:
-            rules = tax.rules_for(self.db, ent, s, self.row("category", "category_code", l["category_code"]), i["issue_date"])
-            self.set_tax(i, l, rules)
-            if not rules:
-                no_rule.append(l["line_no"])
-        taxes = self.taxes(inv)
-        self.sys("Tax determined per line", txn, inv, INV, "determine_tax", codes=sorted({t["tax_code"] for t in taxes}), lines_without_rule=no_rule)
+        txn, lines, s = i["txn_id"], self.invoice_lines(inv), self.row("supplier", "supplier_id", i["supplier_id"])
+        rules = self.line_rules(i, lines)
+        no_rule = [n for n, found in rules.items() if not found]
+        expected = None if no_rule else self.set_tax(i, lines, rules)
+        self.sys("Tax determined per line", txn, inv, INV, "determine_tax", codes=sorted({r["tax_code"] for found in rules.values() for r in found}), tax_point=i["tax_point"], lines_without_rule=no_rule)
         if no_rule:
-            self.add_exceptions(inv, [("TAX_REVIEW", f"No tax rule for a purchase from {s['country']} by {ent['ent_code']}. Choose the tax code.", "ACCOUNTANT")])
-        elif abs(tax.charged(taxes) - i["tax_charged"]) > Decimal("0.05"):
-            self.add_exceptions(inv, [("TAX_MISMATCH", f"The supplier charged {i['tax_charged']:.2f} tax, the rules expect {tax.charged(taxes):.2f}.", "ACCOUNTANT")])
+            self.add_exceptions(inv, [("TAX_REVIEW", f"No tax rule for a purchase from {s['country']} by {i['ent_code']}. Choose the tax code.", "ACCOUNTANT")])
+        elif expected is not None:
+            self.add_exceptions(inv, [("TAX_MISMATCH", f"The supplier charged {i['tax_charged']:.2f} tax, the rules expect {expected:.2f}.", "ACCOUNTANT")])
 
     @staticmethod
     def pay_kind(i):
@@ -261,13 +275,13 @@ class Engine(Paper, Buying):
         self.add_exceptions(inv, found)
         open_ = self.open_exceptions(inv)
         self.sys("Matched with contract" if i["contract_id"] else "Matched with order and receipt", txn, inv, INV, "match", exceptions=[x["kind"] for x in open_])
-        auto = not open_ and not self.typed_by(inv) and self.eur(abs(i["gross_amount"]), i["currency"]) <= self.policy("AUTO_POST_EUR")
+        auto = not open_ and not self.typed_by(inv) and self.eur(abs(i["gross_amount"]), i["currency"], i["issue_date"]) <= self.policy("AUTO_POST_EUR")
         self.db.upd("invoice", dict(invoice_id=inv), status="EXCEPTION" if open_ else "RELEASED" if auto else "READY", posted_by="SYSTEM" if auto else None)
         return dict(exceptions=bool(open_), exceptionOwner=open_[0]["owner_role"] if open_ else None, autoPost=auto, paymentType=self.pay_kind(i))
 
     def match_line(self, i, l):
         if not l["po_line_no"]:
-            return [] if l["group_acct"] == "409100" or (l["net_amount"] < 0 and i["doc_type"] != "CREDIT_NOTE") else [("AMOUNT", f"Line {l['line_no']} is not part of the order.", "PURCHASER")]
+            return [] if self.is_prepaid(l["group_acct"]) or (l["net_amount"] < 0 and i["doc_type"] != "CREDIT_NOTE") else [("AMOUNT", f"Line {l['line_no']} is not part of the order.", "PURCHASER")]
         pl = self.db.one("SELECT * FROM po_line WHERE po_id = ? AND line_no = ?", i["po_id"], l["po_line_no"])
         if not pl:
             return [("AMOUNT", f"Order line {l['po_line_no']} does not exist.", "PURCHASER")]
@@ -275,7 +289,7 @@ class Engine(Paper, Buying):
             back = pl["qty_invoiced"] - pl["qty_received"]
             return [("QUANTITY", f"{pl['description']}: credited {l['qty']:.0f}, returned {back:.0f}.", "PURCHASER")] if l["qty"] != back else []
         out, diff = [], l["unit_price"] - pl["unit_price"]
-        if diff * 100 > pl["unit_price"] * self.policy("PRICE_TOL_PCT") or self.eur(diff * l["qty"], i["currency"]) > self.policy("PRICE_TOL_EUR"):
+        if diff * 100 > pl["unit_price"] * self.policy("PRICE_TOL_PCT") or self.eur(diff * l["qty"], i["currency"], i["issue_date"]) > self.policy("PRICE_TOL_EUR"):
             out.append(("PRICE", f"{pl['description']}: invoiced {l['unit_price']:.2f}, ordered {pl['unit_price']:.2f} per unit.", "PURCHASER"))
         if pl["qty_invoiced"] + l["qty"] > pl["qty_received"]:
             out.append(("QUANTITY", f"{pl['description']}: invoiced {pl['qty_invoiced'] + l['qty']:.0f}, received {pl['qty_received']:.0f}.", "PURCHASER"))
@@ -307,12 +321,12 @@ class Engine(Paper, Buying):
             raise Invalid("The contract would exceed its approved maximum. Request a higher maximum first, or refuse the invoice")
         if accept and "TAX_REVIEW" in {e["kind"] for e in mine}:
             rule = self.db.one("SELECT * FROM tax_rule WHERE rule_id = ?", rule_id)
-            if not rule or rule["country"] != self.row("ent", "ent_code", i["ent_code"])["country"]:
+            if not rule or rule["place_country"] != self.row("ent", "ent_code", i["ent_code"])["country"]:
                 raise Invalid("Choose a tax code of the buying entity")
-            for l in self.invoice_lines(inv):
-                if not self.taxes(inv, l["line_no"]):
-                    self.set_tax(i, l, [rule])
-            if abs(tax.charged(self.taxes(inv)) - i["tax_charged"]) > Decimal("0.05"):
+            if not rule["valid_from"] <= i["tax_point"] <= (rule["valid_to"] or i["tax_point"]):
+                raise Invalid(f"This tax code does not apply on {i['tax_point']}")
+            lines = self.invoice_lines(inv)
+            if self.set_tax(i, lines, {n: found or [rule] for n, found in self.line_rules(i, lines).items()}) is not None:
                 raise Invalid("This tax code does not fit the tax charged on the invoice")
         for e in mine:
             self.db.upd("invoice_exception", dict(exception_id=e["exception_id"]), status="ACCEPTED" if accept else "REFUSED", resolved_by=actor, resolution=reason.strip())
@@ -355,12 +369,8 @@ class Engine(Paper, Buying):
         self.log(actor, "ACCOUNTANT", "Local account changed", i["txn_id"], inv, INV, "review", line=line_no, old=l["local_acct"], new=local_acct)
 
     # ---- posting -------------------------------------------------------------
-    def tax_local(self, ent, ga, t):
-        """Local tax account: by component (GST, QST), for Germany by rate and mechanism, else the default."""
-        if ent == "DE01" and ga == "445660":
-            return "1577" if t["treatment"] == "REVERSE_CHARGE" else "1571" if t["rate"] == 7 else "1576"
-        named = self.db.val("SELECT local_acct FROM local_acct WHERE ent_code = ? AND group_acct = ? AND name LIKE ?", ent, ga, t["component"] + " %")
-        return named or self.default_local(ent, ga)
+    def is_prepaid(self, ga):
+        return self.db.val("SELECT acct_type FROM group_acct WHERE group_acct = ?", ga) == "PREPAID"
 
     def post(self, actor, inv):
         """The accountant releases the invoice."""
@@ -391,27 +401,28 @@ class Engine(Paper, Buying):
             cat = self.row("category", "category_code", l["category_code"])
             ga, la = l["group_acct"], l["local_acct"]
             asset = self.db.val("SELECT acct_type FROM group_acct WHERE group_acct = ?", ga) == "ASSET"
-            cost = l["net_amount"] + sum((t["tax_amount"] - t["recoverable_amount"] for t in taxes), D0)
-            if ga != "409100":
+            # Tax shown by the supplier and self-assessed tax are cost unless deducted
+            cost = l["net_amount"] + sum((t["charged_amount"] - t["recoverable_amount"] + (t["tax_amount"] if t["treatment"] in tax.SELF_ASSESSED else D0) for t in taxes), D0)
+            if not self.is_prepaid(ga):
                 cost_total += cost
                 if asset and i["doc_type"] != "CREDIT_NOTE":
                     assets.append((l, cat, cost))
                 expense += not asset
                 if cat["treatment"] == "PREPAID":
                     self.defer(i, cost, ga)
-                    ga, la = "486000", self.default_local(ent, "486000")
+                    ga, la = self.account("PREPAID", ent)
             add(ga, la, cost, True, l["description"])
             for t in taxes:
-                rec = "445620" if asset else "445660"
-                add(rec, self.tax_local(ent, rec, t), t["recoverable_amount"], False, f"{t['tax_code']} recoverable")
+                case = dict(line_kind="ASSET" if asset else "EXPENSE", tax_code=t["tax_code"], treatment=t["treatment"])
+                add(*self.account("TAX_RECOVERABLE", ent, **case), t["recoverable_amount"], False, f"{t['tax_code']} recoverable")
                 if t["treatment"] in tax.SELF_ASSESSED:
-                    own = "447100" if t["treatment"] == "USE_TAX" else "445200"
-                    add(own, self.default_local(ent, own), -t["tax_amount"], False, f"{t['tax_code']} due, self-assessed")
+                    add(*self.account("TAX_DUE", ent, **case), -t["tax_amount"], False, f"{t['tax_code']} due, self-assessed")
         diff = i["gross_amount"] - sum(book.values())
+        if abs(diff) > einvoice.CENT:  # an error in this program or in the rules, never a matter of rounding
+            raise Invalid(f"The posting of {inv} differs by {diff:.2f} from the invoice. Only one cent may be booked as rounding")
         if diff:
-            add("658000", self.default_local(ent, "658000"), diff, True, "Rounding")
-        pay = "467000" if i["payment_type"] == "CARD" else "404000" if assets and not expense else "401000"
-        add(pay, self.default_local(ent, pay), -i["gross_amount"], False, i["supplier_invoice_no"])
+            add(*self.account("ROUNDING", ent), diff, True, "Rounding")
+        add(*self.account("PAYABLE", ent, line_kind="ASSET" if assets and not expense else "EXPENSE", payment_type=i["payment_type"]), -i["gross_amount"], False, i["supplier_invoice_no"])
         for n, ((ga, la, coded, text), amount) in enumerate(((k, v) for k, v in book.items() if v), 1):
             self.db.ins("posting_line", invoice_id=inv, seq=n, side="D" if amount > 0 else "C", local_acct=la, group_acct=ga, amount=abs(amount), text=text,
                         dptmt_code=pr["dptmt_code"] if pr and coded else None, proj_code=pr["proj_code"] if pr and coded else None)
@@ -440,9 +451,10 @@ class Engine(Paper, Buying):
     step_pay_standard = step_pay_direct_debit = step_pay_card = step_pay_advance = step_pay_credit = book
 
     def defer(self, i, cost, expense_acct):
+        """Spreads a prepaid expense over the months it covers: of the instalment, else as stated on the invoice, else twelve."""
         n = self.db.one("SELECT service_from, service_to FROM contract_schedule WHERE contract_id = ? AND seq = ?", i["contract_id"], i["contract_seq"])
-        a = n["service_from"] if n else i["issue_date"]
-        months = (n["service_to"].year - a.year) * 12 + n["service_to"].month - a.month + 1 if n else 12
+        a, z = (n["service_from"], n["service_to"]) if n else self.document(i)["period"] or (i["issue_date"], None)
+        months = (z.year - a.year) * 12 + z.month - a.month + 1 if z else 12
         part, rest = money(cost / months), cost
         for m in range(months):
             y, mm = divmod(a.month - 1 + m, 12)
@@ -469,8 +481,8 @@ class Engine(Paper, Buying):
                 # The expected amount is released, whatever was invoiced. A correction releases nothing.
                 planned = inst["net_amount"] if inst else D0
                 done = not self.db.one("SELECT 1 FROM contract_schedule WHERE contract_id = ? AND status = 'PLANNED' AND EXTRACT(YEAR FROM due_date) = ?", doc, year)
-            self.move(budget, "ENCUMBRANCE", "INVOICE", doc, -(open_ if done else min(open_, self.eur(planned, i["currency"]))))
-        self.move(budget, "ACTUAL", "INVOICE", i["invoice_id"], self.eur(cost, i["currency"]))
+            self.move(budget, "ENCUMBRANCE", "INVOICE", doc, -(open_ if done else min(open_, self.eur(planned, i["currency"], i["issue_date"]))))
+        self.move(budget, "ACTUAL", "INVOICE", i["invoice_id"], self.eur(cost, i["currency"], i["issue_date"]))
 
     def step_send_psft(self, v):
         """Payload in the shape of the PSFT voucher staging tables."""

@@ -17,17 +17,18 @@ DB = Path(__file__).resolve().parents[2] / "db"
 SEED = """
 INSERT INTO ent VALUES ('FR01','A',true,'FR',NULL,'EU_VAT','EUR',false,'FR01','FR1'), ('DE01','B',false,'DE',NULL,'EU_VAT','EUR',false,'DE01','DE1');
 INSERT INTO person VALUES ('P1','Requester','FR01','D1',NULL,'x',true,'HR-AAAAA2'), ('P2','Manager','FR01','D1',NULL,'x',true,'HR-AAAAA3');
+INSERT INTO site VALUES ('A1','FR01','Site','x','FR',NULL,true,true), ('A2','DE01','Site','x','DE',NULL,true,true);
 INSERT INTO dptmt VALUES ('D1','Dept','FR01','P2');
 INSERT INTO supplier VALUES ('S1','Sup','FR',NULL,NULL,NULL,'EUR',30,'EMAIL',false,true);
 INSERT INTO group_acct VALUES ('60','Exp','EXPENSE'), ('40','Pay','PAYABLE');
 INSERT INTO txn VALUES ('T1','t','FR01',NULL,now()), ('T2','t','DE01',NULL,now());
-INSERT INTO requisition (pr_id,txn_id,ent_code,requester_id,title,justification,channel,coding_basis,dptmt_code,currency,total_net,total_eur,payment_type,advance_pct,status,created_at)
-  VALUES ('R1','T1','FR01','P1','t','j','ONE_OFF','DPTMT','D1','EUR',10,10,'STANDARD',0,'PENDING_APPROVAL',now()),
-         ('R2','T2','DE01','P1','t','j','ONE_OFF','DPTMT','D1','EUR',10,10,'STANDARD',0,'PENDING_APPROVAL',now());
+INSERT INTO requisition (pr_id,txn_id,site_id,ent_code,requester_id,title,justification,channel,coding_basis,dptmt_code,currency,total_net,total_eur,payment_type,advance_pct,status,created_at)
+  VALUES ('R1','T1','A1','FR01','P1','t','j','ONE_OFF','DPTMT','D1','EUR',10,10,'STANDARD',0,'PENDING_APPROVAL',now()),
+         ('R2','T2','A2','DE01','P1','t','j','ONE_OFF','DPTMT','D1','EUR',10,10,'STANDARD',0,'PENDING_APPROVAL',now());
 """
-INVOICE = """INSERT INTO invoice (invoice_id,txn_id,doc_type,supplier_invoice_no,ent_code,supplier_id,issue_date,due_date,currency,net_amount,tax_charged,
+INVOICE = """INSERT INTO invoice (invoice_id,txn_id,doc_type,supplier_invoice_no,ent_code,supplier_id,issue_date,tax_point,due_date,currency,net_amount,tax_charged,
   gross_amount,advance_deducted,payable_amount,payment_type,intake_channel,status,received_at,source_format,source_profile,source_file,source_sha256)
-  VALUES (%s,'T1','INVOICE',%s,'FR01','S1',current_date,current_date,'EUR',10,0,10,0,10,'STANDARD','PEPPOL',%s,now(),'UBL','EN 16931','','')"""
+  VALUES (%s,'T1','INVOICE',%s,'FR01','S1',current_date,current_date,current_date,'EUR',10,0,10,0,10,'STANDARD','PEPPOL',%s,now(),'UBL','EN 16931','','')"""
 
 
 @pytest.fixture(scope="module")
@@ -70,7 +71,7 @@ def test_requester_cannot_approve_or_order(con):
     with pytest.raises(psycopg.errors.RaiseException, match="SoD"):
         con.execute("INSERT INTO approval_step (step_id,pr_id,round,seq,approver_id,acting_id,basis,status,decided_at,comment) VALUES ('A1','R1',1,1,'P2','P1','DPTMT_HIERARCHY','APPROVED',now(),NULL)")
     with pytest.raises(psycopg.errors.RaiseException, match="SoD"):
-        con.execute("INSERT INTO purchase_order VALUES ('PO1','T1','R1','FR01','S1','P1','EUR',10,'STANDARD',30,0,'SENT',now())")
+        con.execute("INSERT INTO purchase_order VALUES ('PO1','T1','R1','FR01','S1','A1','P1','EUR',10,'STANDARD',30,0,'SENT',now())")
     con.execute("INSERT INTO approval_step (step_id,pr_id,round,seq,approver_id,acting_id,basis,status,decided_at,comment) VALUES ('A2','R1',1,1,'P2','P2','DPTMT_HIERARCHY','APPROVED',now(),NULL)")
 
 
@@ -281,8 +282,8 @@ def test_substitute_never_approves_twice(demo):
 def test_writing_follows_the_same_borders(demo):
     pg, src = demo
     pr = src.one("SELECT * FROM requisition WHERE requester_id = 'camille' ORDER BY pr_id LIMIT 1")
-    new = """INSERT INTO requisition (pr_id,txn_id,ent_code,requester_id,title,justification,channel,coding_basis,dptmt_code,currency,total_net,total_eur,payment_type,advance_pct,status,created_at)
-             SELECT 'PR-X',txn_id,%s,%s,title,justification,channel,coding_basis,dptmt_code,currency,total_net,total_eur,payment_type,advance_pct,status,created_at FROM requisition WHERE pr_id = %s"""
+    new = """INSERT INTO requisition (pr_id,txn_id,site_id,ent_code,requester_id,title,justification,channel,coding_basis,dptmt_code,currency,total_net,total_eur,payment_type,advance_pct,status,created_at)
+             SELECT 'PR-X',txn_id,site_id,%s,%s,title,justification,channel,coding_basis,dptmt_code,currency,total_net,total_eur,payment_type,advance_pct,status,created_at FROM requisition WHERE pr_id = %s"""
     with As(pg, "camille") as me:
         assert me.changed(new, "FR01", "camille", pr["pr_id"]) == 1
         assert me.changed(new, "DE01", "camille", pr["pr_id"]) is None  # an ENT without a role
@@ -333,8 +334,8 @@ def test_pages_of_invoices_without_data(demo):
 def test_who_typed_an_amount_does_not_release(demo):
     pg, src = demo
     r = src.one("SELECT r.*, i.txn_id AS t FROM invoice_reading r JOIN invoice i USING (invoice_id) WHERE r.status = 'CONFIRMED' LIMIT 1")
-    copy = """INSERT INTO invoice (invoice_id,txn_id,doc_type,supplier_invoice_no,ent_code,supplier_id,issue_date,due_date,currency,net_amount,tax_charged,gross_amount,advance_deducted,payable_amount,payment_type,intake_channel,
-              status,received_at,source_format,source_profile,source_file,source_sha256) SELECT 'INV-X',txn_id,doc_type,'NEW-1',ent_code,supplier_id,issue_date,due_date,currency,net_amount,tax_charged,gross_amount,advance_deducted,
+    copy = """INSERT INTO invoice (invoice_id,txn_id,doc_type,supplier_invoice_no,ent_code,supplier_id,issue_date,tax_point,due_date,currency,net_amount,tax_charged,gross_amount,advance_deducted,payable_amount,payment_type,intake_channel,
+              status,received_at,source_format,source_profile,source_file,source_sha256) SELECT 'INV-X',txn_id,doc_type,'NEW-1',ent_code,supplier_id,issue_date,tax_point,due_date,currency,net_amount,tax_charged,gross_amount,advance_deducted,
               payable_amount,payment_type,intake_channel,'READY',received_at,source_format,source_profile,source_file,'typed' FROM invoice WHERE invoice_id = %s"""
     with pg.transaction(force_rollback=True):
         pg.execute(copy, (r["invoice_id"],))
@@ -350,7 +351,7 @@ def test_every_table_is_covered(demo):
     """A new table must be placed on purpose: with row rules, or in this list of data everybody may read."""
     pg, _ = demo
     free = {r[0] for r in pg.execute("SELECT relname FROM pg_class WHERE relkind = 'r' AND relnamespace = 'public'::regnamespace AND NOT relrowsecurity")}
-    assert free == {"ent", "group_acct", "local_acct", "person", "role_assignment", "dptmt", "project", "project_approver", "approval_level", "fx_rate", "supplier", "category", "tax_rule", "policy", "price_index"}
+    assert free == {"ent", "group_acct", "local_acct", "person", "role_assignment", "dptmt", "project", "project_approver", "approval_level", "fx_rate", "supplier", "category", "tax_rule", "policy", "price_index", "site", "posting_rule"}
 
 
 def test_only_accountants_add_index_values_and_nobody_changes_them(demo):

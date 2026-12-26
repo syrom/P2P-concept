@@ -38,10 +38,29 @@ Answered on 26 December 2026.
 | 12 | Securities registered in the USA? | None assumed |
 | 13 | Accountant changes the supplier, bank account, currency or an amount read from a page? | Another accountant releases the invoice. Built |
 | 14 | Net plus tax differs from the stated total? | One cent is allowed and booked as rounding. A larger difference goes back to the supplier. Built |
+| 15 | Which key do tax rules have? | The place: country and region of supply, country and region of the supplier, goods or service. The most specific rule wins. A delivery address is mandatory. Built |
+| 16 | How often is the log sealed? | Every hour, with a qualified timestamp every hour ([issue 34](https://github.com/syrom/P2P-concept/issues/34)) |
+| 17 | Which process gaps are closed? | All recommended ones and split coding per line, see [issue 35](https://github.com/syrom/P2P-concept/issues/35). Central goods receipt is not built: the requester or a named substitute confirms |
+| 18 | Licence of the repository? | All rights reserved ([issue 39](https://github.com/syrom/P2P-concept/issues/39)) |
 
-## Paused: how to resume
+## Second wave: corrections after the review
 
-COMP paused the work on 26 December 2026. Everything built so far is merged. These issues are open, in the recommended order:
+A second review (`FABLE_REVIEW.md`) found errors and gaps. They are corrected in eight packages, one pull request each:
+
+| Package | Subject | Issue | State |
+| --- | --- | --- | --- |
+| A | Posting and tax | [32](https://github.com/syrom/P2P-concept/issues/32) | Done |
+| B | PSFT and KYRIBA | [33](https://github.com/syrom/P2P-concept/issues/33) | Open |
+| C | Event log | [34](https://github.com/syrom/P2P-concept/issues/34) | Open |
+| D | Process gaps | [35](https://github.com/syrom/P2P-concept/issues/35) | Open, decided |
+| E | Data model | [36](https://github.com/syrom/P2P-concept/issues/36) | Open |
+| F | Documents | [37](https://github.com/syrom/P2P-concept/issues/37) | Open |
+| G | Prototype safety | [38](https://github.com/syrom/P2P-concept/issues/38) | Open |
+| H | Tests, CI and repository | [39](https://github.com/syrom/P2P-concept/issues/39) | Open |
+
+## Waiting for COMP or a third party
+
+These issues are open, in the recommended order:
 
 | Issue | Subject | Needed from COMP |
 | --- | --- | --- |
@@ -57,8 +76,6 @@ COMP paused the work on 26 December 2026. Everything built so far is merged. The
 | [30](https://github.com/syrom/P2P-concept/issues/30) | Smaller functional gaps | Nothing, can start at any time |
 | [19](https://github.com/syrom/P2P-concept/issues/19) | Load and security tests | The target platform must exist first |
 
-To resume, pick an issue, create a branch from `main` and follow `AGENTS.md`.
-
 ## Known limits of the prototype
 
 - No real sign-in. Everyone can read everything. The reading rights exist and are tested in the target database, PostgreSQL.
@@ -71,7 +88,9 @@ To resume, pick an issue, create a branch from `main` and follow `AGENTS.md`.
 - The French texts have not been reviewed by a native speaker. Master data has no French names yet ([issue 27](https://github.com/syrom/P2P-concept/issues/27)).
 - Typed texts of the log are deleted after ten full years, an assumption. Documents, findings and the history of Flowable need deletion runs of their own ([issue 26](https://github.com/syrom/P2P-concept/issues/26)).
 - Budget is only committed for years that already have a budget.
-- Tax rules cover the demo cases, not all countries and exceptions. HST and Canadian provinces other than Québec are missing.
+- Tax rules cover the demo cases, not all countries and exceptions. In Canada only Québec, Ontario and Nova Scotia have rules. Elsewhere an accountant decides.
+- Delivery outside the country of the entity leads to foreign tax. The prototype has no refund procedure for it. An accountant has to refuse the invoice or clear it by hand.
+- A page without embedded data has one tax amount and one rate. It is split between GST and QST by rule, so an error in only one of them is not noticed.
 - One framework contract ends on 31 January 2027. After that date, S04 and S10 only start again after the demo data is reset.
 - A return after full receipt is recorded, but has no process of its own yet.
 - With Flowable, demo data is reset only by emptying both databases.

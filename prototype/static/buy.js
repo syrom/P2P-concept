@@ -11,14 +11,14 @@ export function Buy() {
   const [text, setText] = useState(""), [ai, setAi] = useState(), [check, setCheck] = useState({});
   const reg = useData("contracts");
   const up = (x) => set((o) => ({ ...o, ...x }));
-  useEffect(() => { up({ dptmt_code: me.dptmt_code, ent_code: me.ent_code, proj_code: "", approvers: [], supplier_id: "", mode: "free", basis: "DPTMT", lines: [blank()] }); setAi(); }, [persona]);
+  useEffect(() => { up({ site_id: "", dptmt_code: me.dptmt_code, ent_code: me.ent_code, proj_code: "", approvers: [], supplier_id: "", mode: "free", basis: "DPTMT", lines: [blank()] }); setAi(); }, [persona]);
   const ent = meta.ents.find((e) => e.ent_code === (d.ent_code || me.ent_code));
   const ents = buyer ? me.roles.PURCHASER : [me.ent_code];
   const cats = (reg.data?.catalogues || []).filter((c) => c.ent_code === ent.ent_code);
   const contract = d.mode === "contract", shop = d.mode === "catalogue";
   const project = meta.projects.find((p) => p.proj_code === d.proj_code);
   const need = useMemo(() => {
-    const n = { title: d.title, justification: d.justification, ent_code: ent.ent_code, dptmt_code: d.dptmt_code, proj_code: d.proj_code || null, coding_basis: d.basis, approvers: d.basis === "PROJ" ? d.approvers : null, supplier_id: shop ? null : d.supplier_id || null, payment_type: d.payment_type, advance_pct: contract || shop ? 0 : d.advance_pct || 0, suggestion_id: ai?.suggestion_id };
+    const n = { title: d.title, justification: d.justification, ent_code: ent.ent_code, site_id: d.site_id || null, dptmt_code: d.dptmt_code, proj_code: d.proj_code || null, coding_basis: d.basis, approvers: d.basis === "PROJ" ? d.approvers : null, supplier_id: shop ? null : d.supplier_id || null, payment_type: d.payment_type, advance_pct: contract || shop ? 0 : d.advance_pct || 0, suggestion_id: ai?.suggestion_id };
     if (contract) return { ...n, lines: [], plan: d.plan, price: d.price, mandate_ref: d.mandate_ref, ifrs16_scope: !!d.ifrs16_scope, notice_days: d.notice_days };
     const lines = d.lines.filter((l) => l.item_id || l.description || l.unit_price !== "").map((l) => l.item_id ? { item_id: l.item_id, qty: l.qty } : { ...l, unit_price: l.unit_price === "" ? null : l.unit_price });
     return { ...n, lines };
@@ -73,7 +73,8 @@ export function Buy() {
       ${!shop && html`<${Field} label="Supplier" hint=${contract ? null : "Leave empty above the sourcing threshold. The purchaser then runs a sourcing event."}><select value=${d.supplier_id} onChange=${(e) => up({ supplier_id: e.target.value })}><option value="">No supplier yet</option>${meta.suppliers.map((s) => html`<option value=${s.supplier_id} selected=${s.supplier_id === d.supplier_id}>${s.name} (${s.country}, ${s.currency})</option>`)}</select></${Field}>`}
     </${Panel}>
     <${Panel} title="Coding and approval"><div class="grid2">
-      ${buyer && html`<${Field} label="Entity"><select value=${ent.ent_code} onChange=${(e) => up({ ent_code: e.target.value, dptmt_code: meta.dptmts.find((x) => x.ent_code === e.target.value)?.dptmt_code })}>${ents.map((e) => html`<option selected=${e === ent.ent_code} value=${e}>${e}, ${meta.ents.find((x) => x.ent_code === e).name}</option>`)}</select></${Field}>`}
+      ${buyer && html`<${Field} label="Entity"><select value=${ent.ent_code} onChange=${(e) => up({ ent_code: e.target.value, site_id: "", dptmt_code: meta.dptmts.find((x) => x.ent_code === e.target.value)?.dptmt_code })}>${ents.map((e) => html`<option selected=${e === ent.ent_code} value=${e}>${e}, ${meta.ents.find((x) => x.ent_code === e).name}</option>`)}</select></${Field}>`}
+      <${Field} label="Delivery address" hint="It decides on the tax of goods."><select value=${d.site_id || ""} onChange=${(e) => up({ site_id: e.target.value })}>${meta.sites.filter((s) => s.ent_code === ent.ent_code).map((s) => html`<option value=${s.is_default ? "" : s.site_id} selected=${s.is_default ? !d.site_id : s.site_id === d.site_id}>${s.name}</option>`)}</select></${Field}>
       <${Field} label="DPTMT_CODE"><select value=${d.dptmt_code} onChange=${(e) => up({ dptmt_code: e.target.value })}>${meta.dptmts.filter((x) => x.ent_code === ent.ent_code).map((x) => html`<option value=${x.dptmt_code} selected=${x.dptmt_code === d.dptmt_code}>${x.dptmt_code}, ${x.name}</option>`)}</select></${Field}>
       <${Field} label=${ent.proj_code_mandatory ? `PROJ_CODE, mandatory in ${ent.ent_code}` : "PROJ_CODE"}><select required=${ent.proj_code_mandatory} value=${d.proj_code} onChange=${(e) => { const pr = meta.projects.find((x) => x.proj_code === e.target.value); up({ proj_code: e.target.value, basis: pr ? d.basis : "DPTMT", approvers: pr ? pr.approvers.map((a) => a.person_id) : [] }); }}><option value="">None</option>${meta.projects.filter((x) => x.active).map((x) => html`<option value=${x.proj_code}>${x.proj_code}, ${x.name}</option>`)}</select></${Field}>
       ${!shop && html`<${Field} label="Payment type"><select value=${d.payment_type} onChange=${(e) => up({ payment_type: e.target.value })}>${PAY.filter(([k]) => contract ? k !== "CARD" : k !== "RECURRING").map(([k, t]) => html`<option value=${k} selected=${k === d.payment_type}>${t}</option>`)}</select></${Field}>`}

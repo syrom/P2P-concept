@@ -1296,5 +1296,15 @@
 "The file is damaged": "Le fichier est endommagé",
 "Day and month may be swapped": "Le jour et le mois sont peut-être inversés",
 "No tax found on the page": "Aucune taxe trouvée sur la page",
-"{} arrived. It waits for the accountants of the entity it belongs to": "{} est arrivée. Elle attend les comptables de l'entité concernée"
+"{} arrived. It waits for the accountants of the entity it belongs to": "{} est arrivée. Elle attend les comptables de l'entité concernée",
+"Delivery address": "Adresse de livraison",
+"It decides on the tax of goods": "Elle détermine la taxe applicable aux biens",
+"Tax rates of": "Taux de taxe en vigueur au",
+"Tax by rule": "Taxe selon la règle",
+"On the invoice": "Sur la facture",
+"Deducted": "Déduite",
+"The posting of {} differs by {} from the invoice. Only one cent may be booked as rounding": "L'écriture de {} diffère de {} de la facture. Seul un centime peut être comptabilisé comme arrondi",
+"No posting rule for {} in {}": "Aucune règle de comptabilisation pour {} dans {}",
+"Choose a delivery address of {}": "Choisissez une adresse de livraison de {}",
+"This tax code does not apply on {}": "Ce code de taxe ne s'applique pas au {}"
 }

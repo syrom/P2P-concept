@@ -115,12 +115,12 @@ def meta():
         for r in db.q("SELECT * FROM project_approver"):
             approvers.setdefault(r["proj_code"], []).append(dict(person_id=r["person_id"], responsibility=r["responsibility"]))
         return out(dict(
-            now=e.now, people=people, ents=db.q("SELECT * FROM ent ORDER BY ent_code"), dptmts=db.q("SELECT * FROM dptmt ORDER BY dptmt_code"),
+            now=e.now, people=people, ents=db.q("SELECT * FROM ent ORDER BY ent_code"), sites=db.q("SELECT * FROM site WHERE active ORDER BY site_id"), dptmts=db.q("SELECT * FROM dptmt ORDER BY dptmt_code"),
             projects=[dict(p, approvers=approvers.get(p["proj_code"], [])) for p in db.q("SELECT * FROM project ORDER BY proj_code")],
             suppliers=db.q("SELECT supplier_id, name, country, currency, payment_terms_days FROM supplier ORDER BY name"),
             categories=db.q("SELECT category_code, name, supply_type, treatment, group_acct FROM category ORDER BY name"),
             group_accts=db.q("SELECT * FROM group_acct ORDER BY group_acct"), local_accts=db.q("SELECT * FROM local_acct ORDER BY ent_code, local_acct"),
-            tax_rules=db.q("SELECT rule_id, country, tax_code, treatment, rate, legal_ref FROM tax_rule ORDER BY country, tax_code"),
+            tax_rules=db.q("SELECT rule_id, place_country, place_region, tax_code, treatment, rate, legal_ref, valid_from, valid_to FROM tax_rule ORDER BY place_country, tax_code, rule_id"),
             policies=db.q("SELECT * FROM policy ORDER BY policy_key"), fx=db.q("SELECT currency, eur_per_unit FROM fx_rate"),
             delegations=e.substitutions(), ai_model=os.getenv("AI_MODEL") if os.getenv("AI_BASE_URL") else None))
 

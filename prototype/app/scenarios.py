@@ -232,7 +232,7 @@ def advance(e: Engine, txn):
         if params.get("rule_id") or "TAX_REVIEW" in kinds:
             code = params.get("rule_id")
             ent = e.db.val("SELECT ent_code FROM txn WHERE txn_id = ?", txn)
-            params["rule_id"] = e.db.val("""SELECT rule_id FROM tax_rule JOIN ent USING (country) WHERE ent_code = ? AND (tax_code = ? OR (CAST(? AS VARCHAR) IS NULL AND treatment = 'REVERSE_CHARGE')) ORDER BY rule_id LIMIT 1""", ent, code, code)
+            params["rule_id"] = e.db.val("""SELECT rule_id FROM tax_rule JOIN ent ON country = place_country WHERE ent_code = ? AND (tax_code = ? OR (CAST(? AS VARCHAR) IS NULL AND treatment = 'REVERSE_CHARGE')) ORDER BY rule_id LIMIT 1""", ent, code, code)
     ent = e.db.val("SELECT ent_code FROM txn WHERE txn_id = ?", txn)
     if action == "return":
         actor = e.db.val("SELECT requester_id FROM requisition WHERE txn_id = ?", txn)

@@ -257,7 +257,7 @@ class Contracts:
         self.db.ins("contract", **dict(k, contract_id=cid, contract_type="AMENDMENT", title=title, owner_id=actor, ceiling_amount=top, base_amount=base, amends_contract_id=contract_id, status="DRAFT"))
         year = self.budget_of_year(first["budget_id"], self.now.year) if first["budget_id"] else None
         reason = f"{p['reason'].strip()} (maximum {k['ceiling_amount']:,.2f} to {top:,.2f} {k['currency']}, contract {contract_id})"
-        h = dict({c: first[c] for c in ("ent_code", "channel", "coding_basis", "dptmt_code", "proj_code", "supplier_id", "currency", "payment_type", "advance_pct")},
+        h = dict({c: first[c] for c in ("ent_code", "channel", "coding_basis", "site_id", "dptmt_code", "proj_code", "supplier_id", "currency", "payment_type", "advance_pct")},
                  requester_id=actor, title=title, justification=reason, contract_id=cid, total_net=more, total_eur=self.eur(top, k["currency"]), budget_id=year, budget_result=None)
         line = self.db.one("SELECT * FROM requisition_line WHERE pr_id = ? ORDER BY line_no LIMIT 1", first["pr_id"])
         line = dict({c: v for c, v in line.items() if c != "pr_id"}, description=title, qty=Decimal(1), unit_price=more, net_amount=more)
