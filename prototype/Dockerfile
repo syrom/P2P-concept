@@ -1,0 +1,14 @@
+FROM python:3.14-slim
+WORKDIR /srv
+COPY prototype/requirements.txt prototype/
+RUN pip install --no-cache-dir -r prototype/requirements.txt
+COPY db db
+COPY processes processes
+COPY docs/diagrams docs/diagrams
+COPY prototype prototype
+RUN useradd --system --no-create-home p2p && mkdir -p /data && chown p2p /data
+USER p2p
+WORKDIR /srv/prototype
+EXPOSE 8000
+HEALTHCHECK --interval=30s --start-period=40s CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]

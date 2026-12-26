@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1164 410" role="img" aria-label="Receive goods or confirm service" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="13">
+<defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#4A545C"/></marker></defs>
+<rect width="1164" height="410" fill="#FFFFFF"/>
+<text x="14" y="28" font-size="16" font-weight="600" fill="#1D252B">Receive goods or confirm service</text>
+<rect x="14" y="48" width="1136" height="116" fill="#7A6A55" fill-opacity="0.05" stroke="#C9D0D5"/>
+<rect x="14" y="48" width="118" height="116" fill="#7A6A55"/>
+<text x="73.0" y="111.0" text-anchor="middle" fill="#fff" font-weight="600">Supplier</text>
+<rect x="14" y="164" width="1136" height="116" fill="#2F6B8F" fill-opacity="0.05" stroke="#C9D0D5"/>
+<rect x="14" y="164" width="118" height="116" fill="#2F6B8F"/>
+<text x="73.0" y="227.0" text-anchor="middle" fill="#fff" font-weight="600">Requester</text>
+<rect x="14" y="280" width="1136" height="116" fill="#55616B" fill-opacity="0.05" stroke="#C9D0D5"/>
+<rect x="14" y="280" width="118" height="116" fill="#55616B"/>
+<text x="73.0" y="343.0" text-anchor="middle" fill="#fff" font-weight="600">P2P system</text>
+<path data-flow="start_sent--deliver" d="M244 106 L329 106" fill="none" stroke="#4A545C" stroke-width="1.4" marker-end="url(#arr)"/>
+<path data-flow="deliver--confirm" d="M459 106 L562 106 L562 191" fill="none" stroke="#4A545C" stroke-width="1.4" marker-end="url(#arr)"/>
+<path data-flow="confirm--update_order" d="M627 222 L730 222 L730 307" fill="none" stroke="#4A545C" stroke-width="1.4" marker-end="url(#arr)"/>
+<path data-flow="update_order--gw_complete" d="M795 338 L876 338" fill="none" stroke="#4A545C" stroke-width="1.4" marker-end="url(#arr)"/>
+<path data-flow="gw_complete--deliver" d="M898 360 L898 375 L394 375 L394 137" fill="none" stroke="#4A545C" stroke-width="1.4" marker-end="url(#arr)"/>
+<path data-flow="gw_complete--end_received" d="M920 338 L1048 338" fill="none" stroke="#4A545C" stroke-width="1.4" marker-end="url(#arr)"/>
+<g data-node="start_sent" class="n n-start">
+<circle class="shape" cx="226.0" cy="106.0" r="18" fill="#fff" stroke="#7A6A55" stroke-width="2"/>
+</g>
+<g data-node="deliver" class="n n-receive">
+<rect class="shape" x="329.0" y="75.0" width="130" height="62" rx="6" fill="#fff" stroke="#7A6A55" stroke-width="1.6"/>
+<text x="394.0" y="88.0" text-anchor="middle" font-size="10" fill="#7A6A55">External</text>
+<text x="394.0" y="109.5" text-anchor="middle" fill="#1D252B">Deliver goods or</text>
+<text x="394.0" y="124.5" text-anchor="middle" fill="#1D252B">service</text>
+</g>
+<g data-node="confirm" class="n n-user">
+<rect class="shape" x="497.0" y="191.0" width="130" height="62" rx="6" fill="#fff" stroke="#2F6B8F" stroke-width="1.6"/>
+<text x="562.0" y="204.0" text-anchor="middle" font-size="10" fill="#2F6B8F">Person</text>
+<text x="562.0" y="225.5" text-anchor="middle" fill="#1D252B">Confirm quantity</text>
+<text x="562.0" y="240.5" text-anchor="middle" fill="#1D252B">or service</text>
+</g>
+<g data-node="update_order" class="n n-service">
+<rect class="shape" x="665.0" y="307.0" width="130" height="62" rx="6" fill="#fff" stroke="#55616B" stroke-width="1.6"/>
+<text x="730.0" y="320.0" text-anchor="middle" font-size="10" fill="#55616B">Automatic</text>
+<text x="730.0" y="341.5" text-anchor="middle" fill="#1D252B">Update order and</text>
+<text x="730.0" y="356.5" text-anchor="middle" fill="#1D252B">accrual</text>
+</g>
+<g data-node="gw_complete" class="n n-gw">
+<path class="shape" d="M898.0 316.0L920.0 338.0L898.0 360.0L876.0 338.0z" fill="#fff" stroke="#55616B" stroke-width="2"/>
+<path d="M891.0 331.0L905.0 345.0M905.0 331.0L891.0 345.0" stroke="#55616B" stroke-width="2.4"/>
+</g>
+<g data-node="end_received" class="n n-end">
+<circle class="shape" cx="1066.0" cy="338.0" r="18" fill="#fff" stroke="#55616B" stroke-width="4"/>
+</g>
+<text x="226" y="139" text-anchor="middle" font-size="12" fill="#1D252B" stroke="#fff" stroke-width="3" paint-order="stroke">Order sent</text>
+<text x="898" y="309" text-anchor="middle" font-size="12" fill="#1D252B" stroke="#fff" stroke-width="3" paint-order="stroke">Complete?</text>
+<text x="1066" y="371" text-anchor="middle" font-size="12" fill="#1D252B" stroke="#fff" stroke-width="3" paint-order="stroke">Fully received</text>
+<text x="904" y="383" text-anchor="start" font-size="12" fill="#1D252B" stroke="#fff" stroke-width="3" paint-order="stroke">Partly</text>
+<text x="925" y="332" text-anchor="start" font-size="12" fill="#1D252B" stroke="#fff" stroke-width="3" paint-order="stroke">Yes</text>
+</svg>

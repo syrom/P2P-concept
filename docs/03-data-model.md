@@ -1,0 +1,1020 @@
+# Data model
+
+Generated from [`db/core.sql`](../db/core.sql) by `tools/build_docs.py`. Change the SQL, not this file.
+
+The model has 45 tables in 7 domains. The same SQL runs on PostgreSQL (target) and DuckDB (prototype). An automated test loads all prototype data into PostgreSQL with every foreign key and check active.
+
+## The whole in one picture
+
+One purchase is one transaction (`txn`). All its documents, postings and log entries carry this number, so audit can follow it from the first request to the PSFT voucher.
+
+```mermaid
+erDiagram
+  ENT ||--o{ TXN : "buys"
+  PERSON ||--o{ REQUISITION : "requests"
+  TXN ||--o{ REQUISITION : "starts with"
+  BUDGET ||--o{ COMMITMENT : "charged by"
+  REQUISITION ||--o{ APPROVAL_STEP : "needs"
+  REQUISITION ||--o{ RFQ : "may need"
+  CONTRACT ||--o{ CATALOGUE : "opens"
+  CONTRACT ||--o{ CONTRACT_SCHEDULE : "plans"
+  CONTRACT ||--o{ REQUISITION : "covers"
+  REQUISITION ||--o{ PURCHASE_ORDER : "becomes"
+  PURCHASE_ORDER ||--o{ RECEIPT : "confirmed by"
+  PURCHASE_ORDER ||--o{ INVOICE : "billed by"
+  CONTRACT ||--o{ INVOICE : "billed by"
+  INVOICE ||--o{ INVOICE_TAX : "taxed per line"
+  INVOICE ||--o{ POSTING_LINE : "posted as"
+  INVOICE ||--o{ ASSET_CANDIDATE : "may create"
+  INVOICE ||--o{ OUTBOUND_MESSAGE : "handed over by"
+  TXN ||--o{ EVENT_LOG : "recorded in"
+  GROUP_ACCT ||--o{ LOCAL_ACCT : "has 1..n"
+  LOCAL_ACCT ||--o{ POSTING_LINE : "used in"
+```
+
+## Design rules
+
+- **Append-only facts.** Event log, budget movements, receipts, taxes and postings are only added, never changed. PostgreSQL triggers block changes, even for the application.
+- **Closed documents stay closed.** A posted or refused invoice is frozen. Corrections are new documents that point to the old one.
+- **Two accounts on every line.** `group_acct` and `local_acct` are stored together. One group account has one or more local accounts per ENT.
+- **Tax per line and component.** `invoice_tax` holds one row per invoice line and tax type, so one invoice can mix rates and mechanisms.
+- **Dated rules.** Tax rules, approval limits and substitutes have validity dates. Old documents keep the rule that applied then.
+- **Masters stay where they are.** PSFT owns suppliers and accounts, HRTB owns people and hierarchy. This system keeps read-only copies.
+- **Access by ENT.** Row-level security filters requisitions, orders, invoices, contracts and budgets by the ENTs in the user's token. Supervision reads all.
+
+## Organisation and reference data
+
+Reference data is linked from every other domain, so the diagram shows only the links inside this domain.
+
+```mermaid
+erDiagram
+  direction LR
+  ENT ||--o{ LOCAL_ACCT : ""
+  GROUP_ACCT ||--o{ LOCAL_ACCT : ""
+  ENT ||--o{ PERSON : ""
+  PERSON ||--o{ PERSON : ""
+  ENT ||--o{ ROLE_ASSIGNMENT : ""
+  PERSON ||--o{ ROLE_ASSIGNMENT : ""
+  ENT ||--o{ DPTMT : ""
+  PERSON ||--o{ DPTMT : ""
+  PERSON ||--o{ PROJECT : ""
+  PERSON ||--o{ PROJECT_APPROVER : ""
+  PROJECT ||--o{ PROJECT_APPROVER : ""
+  PERSON ||--o{ APPROVAL_LIMIT : ""
+  PERSON ||--o{ DELEGATION : ""
+  GROUP_ACCT ||--o{ CATEGORY : ""
+  ENT {
+    string ent_code PK
+  }
+  GROUP_ACCT {
+    string group_acct PK
+  }
+  LOCAL_ACCT {
+    string ent_code PK, FK
+    string local_acct PK
+    string group_acct FK
+  }
+  PERSON {
+    string person_id PK
+    string ent_code FK
+    string manager_id FK
+  }
+  ROLE_ASSIGNMENT {
+    string person_id PK, FK
+    string role PK
+    string ent_code PK, FK
+  }
+  DPTMT {
+    string dptmt_code PK
+    string ent_code FK
+    string manager_id FK
+  }
+  PROJECT {
+    string proj_code PK
+    string owner_id FK
+  }
+  PROJECT_APPROVER {
+    string proj_code PK, FK
+    string person_id PK, FK
+  }
+  APPROVAL_LIMIT {
+    string person_id PK, FK
+    date valid_from PK
+  }
+  DELEGATION {
+    string delegator_id PK, FK
+    string delegate_id FK
+    date valid_from PK
+  }
+  FX_RATE {
+    string currency PK
+    date rate_date PK
+  }
+  SUPPLIER {
+    string supplier_id PK
+  }
+  CATEGORY {
+    string category_code PK
+    string group_acct FK
+  }
+  TAX_RULE {
+    string rule_id PK
+  }
+  POLICY {
+    string policy_key PK
+  }
+```
+
+### `ent`
+
+Legal entity (ENT) running its own books in PSFT.
+
+| Column | Type | Key | Meaning |
+| --- | --- | --- | --- |
+| `ent_code` | VARCHAR | PK | Entity code |
+| `name` | VARCHAR |  | Legal name |
+| `is_mother` | BOOLEAN |  | True for MOTHER |
+| `country` | VARCHAR |  | ISO 3166 country |
+| `state_province` | VARCHAR, optional |  | State or province, needed for US and Canadian tax |
+| `tax_regime` | VARCHAR |  | Tax family |
+| `currency` | VARCHAR |  | Functional currency |
+| `proj_code_mandatory` | BOOLEAN |  | PROJ_CODE required on every requisition of this ENT |
+| `psft_business_unit` | VARCHAR |  | PSFT business unit |
+
+### `group_acct`
+
+GROUP_ACCTS, the group IFRS chart of accounts.
+
+| Column | Type | Key | Meaning |
+| --- | --- | --- | --- |
+| `group_acct` | VARCHAR | PK | Group account number |
+| `name` | VARCHAR |  | Account name |
+| `acct_type` | VARCHAR |  | Use in P2P postings |
+
+### `local_acct`
+
+LOCAL_ACCTS, local GAAP accounts; one group account has 1..n local accounts per ENT.
+
+| Column | Type | Key | Meaning |
+| --- | --- | --- | --- |
+| `ent_code` | VARCHAR | PK, FK to `ent` | Entity |
+| `local_acct` | VARCHAR | PK | Local account number |
+| `name` | VARCHAR |  | Local account name |
+| `group_acct` | VARCHAR | FK to `group_acct` | Parent group account |
+| `is_default` | BOOLEAN |  | Proposed when the group account is chosen |
+
+### `person`
+
+Employee, replicated from HRTB.
+
+| Column | Type | Key | Meaning |
+| --- | --- | --- | --- |
+| `person_id` | VARCHAR | PK | HRTB employee ID |
+| `name` | VARCHAR |  | Display name |
+| `ent_code` | VARCHAR | FK to `ent` | Employing entity |
+| `dptmt_code` | VARCHAR |  | Home department |
+| `manager_id` | VARCHAR, optional | FK to `person` | Direct manager |
+| `job_title` | VARCHAR |  | Job title |
+| `active` | BOOLEAN |  | False after leaving |
+
+### `role_assignment`
+
+P2P roles held by a person, per entity.
+
+| Column | Type | Key | Meaning |
+| --- | --- | --- | --- |
+| `person_id` | VARCHAR | PK, FK to `person` | Person |
+| `role` | VARCHAR | PK | Role |
+| `ent_code` | VARCHAR | PK, FK to `ent` | Entity in which the role may be used |
+
+### `dptmt`
+
+Department (DPTMT_CODE), replicated from HRTB.
+
+| Column | Type | Key | Meaning |
+| --- | --- | --- | --- |
+| `dptmt_code` | VARCHAR | PK | Department code |
+| `name` | VARCHAR |  | Name |
+| `ent_code` | VARCHAR | FK to `ent` | Entity |
+| `manager_id` | VARCHAR | FK to `person` | Responsible manager |
+
+### `project`
+
+Project (PROJ_CODE), may span several ENTs.
+
+| Column | Type | Key | Meaning |
+| --- | --- | --- | --- |
+| `proj_code` | VARCHAR | PK | Project code |
+| `name` | VARCHAR |  | Name |
+| `owner_id` | VARCHAR | FK to `person` | Accountable owner, always in the approval route |
+| `active` | BOOLEAN |  | Open for new requisitions |
+
+### `project_approver`
+
+People who may be chosen as approvers for a project at run time.
+
+| Column | Type | Key | Meaning |
+| --- | --- | --- | --- |
+| `proj_code` | VARCHAR | PK, FK to `project` | Project |
+| `person_id` | VARCHAR | PK, FK to `person` | Candidate approver, any ENT |
+| `responsibility` | VARCHAR |  | Area covered, for example technical or finance |
+
+### `approval_limit`
+
+Maximum amount a person may approve.
+
+| Column | Type | Key | Meaning |
+| --- | --- | --- | --- |
+| `person_id` | VARCHAR | PK, FK to `person` | Approver |
+| `limit_eur` | DECIMAL(18,2) |  | Limit in EUR |
+| `valid_from` | DATE | PK | Start of validity |
+| `valid_to` | DATE, optional |  | End of validity |
+
+### `delegation`
+
+Time-boxed substitute for an approver.
+
+| Column | Type | Key | Meaning |
+| --- | --- | --- | --- |
+| `delegator_id` | VARCHAR | PK, FK to `person` | Absent approver |
+| `delegate_id` | VARCHAR | FK to `person` | Substitute |
+| `valid_from` | DATE | PK | First day |
+| `valid_to` | DATE |  | Last day |
+
+### `fx_rate`
+
+Reference exchange rates used for limits and budgets.
+
+| Column | Type | Key | Meaning |
+| --- | --- | --- | --- |
+| `currency` | VARCHAR | PK | Currency |
+| `rate_date` | DATE | PK | Rate date |
+| `eur_per_unit` | DECIMAL(18,8) |  | EUR for one unit of currency |
+
+### `supplier`
+
+Read-only copy of the PSFT supplier master.
+
+| Column | Type | Key | Meaning |
+| --- | --- | --- | --- |
+| `supplier_id` | VARCHAR | PK | PSFT supplier ID |
+| `name` | VARCHAR |  | Legal name |
+| `country` | VARCHAR |  | Country |
+| `state_province` | VARCHAR, optional |  | State or province |
+| `tax_id` | VARCHAR, optional |  | VAT ID, GST number or EIN |
+| `iban` | VARCHAR, optional |  | Bank account on the PSFT master, read only |
+| `currency` | VARCHAR |  | Order currency |
+| `payment_terms_days` | INTEGER |  | Agreed payment term |
+| `order_channel` | VARCHAR |  | How orders are sent |
+| `charges_us_tax` | BOOLEAN |  | Supplier collects US sales tax in the ship-to state |
+| `active` | BOOLEAN |  | Usable for new orders |
+
+### `category`
+
+Purchase category with its default accounting and tax treatment.
+
+| Column | Type | Key | Meaning |
+| --- | --- | --- | --- |
+| `category_code` | VARCHAR | PK | Category |
+| `name` | VARCHAR |  | Name |
+| `supply_type` | VARCHAR |  | Goods or services |
+| `treatment` | VARCHAR |  | Direct P&L, capitalised or deferred |
+| `group_acct` | VARCHAR | FK to `group_acct` | Default group account |
+| `tax_category` | VARCHAR |  | Key into tax_rule |
+| `asset_class` | VARCHAR, optional |  | PSFT asset profile when capitalised |
+| `useful_life_months` | INTEGER, optional |  | Depreciation period proposed to PSFT |
+| `keywords` | VARCHAR, optional |  | Search terms for guided buying |
+
+### `tax_rule`
+
+Dated tax determination table; one row per tax component.
+
+| Column | Type | Key | Meaning |
+| --- | --- | --- | --- |
+| `rule_id` | VARCHAR | PK | Rule |
+| `country` | VARCHAR |  | Country of the buying ENT |
+| `state_province` | VARCHAR, optional |  | State or province if relevant |
+| `origin` | VARCHAR |  | Where the supplier is established |
+| `supply_type` | VARCHAR |  | GOODS, SERVICES or ANY |
+| `tax_category` | VARCHAR |  | Category key |
+| `component` | VARCHAR |  | VAT, GST, QST or SALES |
+| `tax_code` | VARCHAR |  | PSFT tax code |
+| `treatment` | VARCHAR |  | Tax mechanism |
+| `rate` | DECIMAL(9,5) |  | Rate in percent |
+| `recoverable_pct` | DECIMAL(9,5) |  | Share recoverable |
+| `legal_ref` | VARCHAR |  | Legal basis shown to the accountant |
+| `valid_from` | DATE |  | Start of validity |
+| `valid_to` | DATE, optional |  | End of validity |
+
+### `policy`
+
+Company rules that change without a software release.
+
+| Column | Type | Key | Meaning |
+| --- | --- | --- | --- |
+| `policy_key` | VARCHAR | PK | Rule name |
+| `num_value` | DECIMAL(18,4) |  | Value |
+| `description` | VARCHAR |  | Meaning and unit |
+
+## Budget and commitments
+
+```mermaid
+erDiagram
+  BUDGET ||--o{ COMMITMENT : ""
+  BUDGET {
+    string budget_id PK
+    string ent_code FK
+  }
+  COMMITMENT {
+    string commitment_id PK
+    string budget_id FK
+  }
+```
+
+### `budget`
+
+Annual budget per department or project.
+
+| Column | Type | Key | Meaning |
+| --- | --- | --- | --- |
+| `budget_id` | VARCHAR | PK | Budget |
+| `ent_code` | VARCHAR | FK to `ent` | Entity holding the budget |
+| `dimension` | VARCHAR |  | Budget dimension |
+| `code` | VARCHAR |  | DPTMT_CODE or PROJ_CODE |
+| `fiscal_year` | INTEGER |  | Year |
+| `amount_eur` | DECIMAL(18,2) |  | Approved budget |
+| `overrun_policy` | VARCHAR |  | Extra approval or hard stop |
+
+### `commitment`
+
+Append-only budget movements; the balance per kind is the sum of its rows.
+
+| Column | Type | Key | Meaning |
+| --- | --- | --- | --- |
+| `commitment_id` | VARCHAR | PK | Movement |
+| `budget_id` | VARCHAR | FK to `budget` | Budget charged |
+| `kind` | VARCHAR |  | Requested, ordered or invoiced |
+| `doc_type` | VARCHAR |  | Source document type |
+| `doc_id` | VARCHAR |  | Source document |
+| `amount_eur` | DECIMAL(18,2) |  | Signed amount |
+| `created_at` | TIMESTAMP |  | Time of movement |
+
+## Contracts and catalogues
+
+```mermaid
+erDiagram
+  CONTRACT ||--o{ CONTRACT_SCHEDULE : ""
+  CONTRACT ||--o{ CATALOGUE : ""
+  CATALOGUE ||--o{ CATALOGUE_ITEM : ""
+  CATALOGUE_ITEM ||--o{ CATALOGUE_CHANGE : ""
+  CONTRACT {
+    string contract_id PK
+    string ent_code FK
+    string supplier_id FK
+    string owner_id FK
+    string category_code FK
+    string dptmt_code FK
+  }
+  CONTRACT_SCHEDULE {
+    string contract_id PK, FK
+    int seq PK
+  }
+  CATALOGUE {
+    string catalogue_id PK
+    string contract_id FK
+  }
+  CATALOGUE_ITEM {
+    string item_id PK
+    string catalogue_id FK
+    string category_code FK
+  }
+  CATALOGUE_CHANGE {
+    string change_id PK
+    string item_id FK
+    string decided_by FK
+  }
+```
+
+### `contract`
+
+Framework or long-term contract.
+
+| Column | Type | Key | Meaning |
+| --- | --- | --- | --- |
+| `contract_id` | VARCHAR | PK | Contract |
+| `contract_type` | VARCHAR |  | Framework or long-term |
+| `title` | VARCHAR |  | Title |
+| `ent_code` | VARCHAR | FK to `ent` | Contracting entity |
+| `supplier_id` | VARCHAR | FK to `supplier` | Supplier |
+| `owner_id` | VARCHAR | FK to `person` | Business owner |
+| `category_code` | VARCHAR, optional | FK to `category` | Category for scheduled instalments |
+| `dptmt_code` | VARCHAR, optional | FK to `dptmt` | Department charged |
+| `currency` | VARCHAR |  | Currency |
+| `ceiling_amount` | DECIMAL(18,2) |  | Maximum contract value |
+| `start_date` | DATE |  | Start |
+| `end_date` | DATE |  | End |
+| `notice_days` | INTEGER |  | Notice period for termination |
+| `payment_type` | VARCHAR |  | Payment type for instalments |
+| `mandate_ref` | VARCHAR, optional |  | Direct debit mandate |
+| `ifrs16_scope` | BOOLEAN |  | Lease to be assessed under IFRS 16 by PSFT lease accounting |
+| `status` | VARCHAR |  | DRAFT, ACTIVE or ENDED |
+
+### `contract_schedule`
+
+Expected instalments of a long-term contract.
+
+| Column | Type | Key | Meaning |
+| --- | --- | --- | --- |
+| `contract_id` | VARCHAR | PK, FK to `contract` | Contract |
+| `seq` | INTEGER | PK | Instalment number |
+| `due_date` | DATE |  | Expected invoice date |
+| `service_from` | DATE |  | Service period start |
+| `service_to` | DATE |  | Service period end |
+| `net_amount` | DECIMAL(18,2) |  | Expected net amount |
+| `status` | VARCHAR |  | PLANNED, INVOICED or POSTED |
+| `invoice_id` | VARCHAR, optional |  | Matched invoice |
+
+### `catalogue`
+
+Product catalogue made available by a framework contract.
+
+| Column | Type | Key | Meaning |
+| --- | --- | --- | --- |
+| `catalogue_id` | VARCHAR | PK | Catalogue |
+| `contract_id` | VARCHAR | FK to `contract` | Framework contract |
+| `name` | VARCHAR |  | Name |
+| `source` | VARCHAR |  | Maintenance channel |
+| `last_sync` | TIMESTAMP |  | Last update |
+
+### `catalogue_item`
+
+Orderable item.
+
+| Column | Type | Key | Meaning |
+| --- | --- | --- | --- |
+| `item_id` | VARCHAR | PK | Item |
+| `catalogue_id` | VARCHAR | FK to `catalogue` | Catalogue |
+| `sku` | VARCHAR |  | Supplier article number |
+| `name` | VARCHAR |  | Name |
+| `category_code` | VARCHAR | FK to `category` | Category |
+| `unit` | VARCHAR |  | Unit |
+| `price` | DECIMAL(18,2) |  | Contract price, net |
+| `currency` | VARCHAR |  | Currency |
+| `lead_days` | INTEGER |  | Delivery time |
+| `active` | BOOLEAN |  | Visible to requesters |
+
+### `catalogue_change`
+
+Price or range change received from a supplier, released by a purchaser.
+
+| Column | Type | Key | Meaning |
+| --- | --- | --- | --- |
+| `change_id` | VARCHAR | PK | Change |
+| `item_id` | VARCHAR | FK to `catalogue_item` | Item |
+| `old_price` | DECIMAL(18,2) |  | Current price |
+| `new_price` | DECIMAL(18,2) |  | Proposed price |
+| `source` | VARCHAR |  | API or manual |
+| `status` | VARCHAR |  | PROPOSED, ACCEPTED or REJECTED |
+| `decided_by` | VARCHAR, optional | FK to `person` | Purchaser |
+| `created_at` | TIMESTAMP |  | Received |
+
+## Requisition, approval and sourcing
+
+```mermaid
+erDiagram
+  TXN ||--o{ REQUISITION : ""
+  REQUISITION ||--o{ REQUISITION_LINE : ""
+  REQUISITION ||--o{ APPROVAL_STEP : ""
+  REQUISITION ||--o{ RFQ : ""
+  RFQ ||--o{ RFQ_BID : ""
+  TXN {
+    string txn_id PK
+    string ent_code FK
+  }
+  REQUISITION {
+    string pr_id PK
+    string txn_id FK
+    string ent_code FK
+    string requester_id FK
+    string dptmt_code FK
+    string proj_code FK
+    string supplier_id FK
+    string contract_id FK
+    string budget_id FK
+  }
+  REQUISITION_LINE {
+    string pr_id PK, FK
+    int line_no PK
+    string category_code FK
+    string item_id FK
+    string group_acct FK
+  }
+  APPROVAL_STEP {
+    string step_id PK
+    string pr_id FK
+    string approver_id FK
+    string acting_id FK
+  }
+  RFQ {
+    string rfq_id PK
+    string pr_id FK
+    string buyer_id FK
+    string awarded_supplier_id FK
+  }
+  RFQ_BID {
+    string rfq_id PK, FK
+    string supplier_id PK, FK
+  }
+```
+
+### `txn`
+
+One purchase from need to posting; groups all its documents.
+
+| Column | Type | Key | Meaning |
+| --- | --- | --- | --- |
+| `txn_id` | VARCHAR | PK | Transaction |
+| `title` | VARCHAR |  | Title |
+| `ent_code` | VARCHAR | FK to `ent` | Entity |
+| `scenario` | VARCHAR, optional |  | Test scenario code, empty for real purchases |
+| `created_at` | TIMESTAMP |  | Start |
+
+### `requisition`
+
+Purchase requisition.
+
+| Column | Type | Key | Meaning |
+| --- | --- | --- | --- |
+| `pr_id` | VARCHAR | PK | Requisition |
+| `txn_id` | VARCHAR | FK to `txn` | Transaction |
+| `ent_code` | VARCHAR | FK to `ent` | Buying entity |
+| `requester_id` | VARCHAR | FK to `person` | Requester |
+| `title` | VARCHAR |  | What is needed |
+| `justification` | VARCHAR |  | Business reason |
+| `channel` | VARCHAR |  | Buying channel |
+| `coding_basis` | VARCHAR |  | Drives the approval route |
+| `dptmt_code` | VARCHAR | FK to `dptmt` | Department charged |
+| `proj_code` | VARCHAR, optional | FK to `project` | Project charged |
+| `supplier_id` | VARCHAR, optional | FK to `supplier` | Proposed supplier |
+| `contract_id` | VARCHAR, optional | FK to `contract` | Framework or long-term contract |
+| `currency` | VARCHAR |  | Currency |
+| `total_net` | DECIMAL(18,2) |  | Net total |
+| `total_eur` | DECIMAL(18,2) |  | Net total in EUR |
+| `payment_type` | VARCHAR |  | Payment type |
+| `advance_pct` | DECIMAL(9,4) |  | Advance payment in percent |
+| `budget_id` | VARCHAR, optional | FK to `budget` | Budget checked |
+| `budget_result` | VARCHAR, optional |  | OK, OVER or NO_BUDGET |
+| `status` | VARCHAR |  | DRAFT, PENDING_APPROVAL, SOURCING, APPROVED, ORDERED, REJECTED, BUDGET_BLOCKED |
+| `created_at` | TIMESTAMP |  | Created |
+
+### `requisition_line`
+
+Requisition line with accounting coding.
+
+| Column | Type | Key | Meaning |
+| --- | --- | --- | --- |
+| `pr_id` | VARCHAR | PK, FK to `requisition` | Requisition |
+| `line_no` | INTEGER | PK | Line |
+| `description` | VARCHAR |  | Description |
+| `category_code` | VARCHAR | FK to `category` | Category |
+| `item_id` | VARCHAR, optional | FK to `catalogue_item` | Catalogue item |
+| `qty` | DECIMAL(18,3) |  | Quantity |
+| `unit` | VARCHAR |  | Unit |
+| `unit_price` | DECIMAL(18,2) |  | Net unit price |
+| `net_amount` | DECIMAL(18,2) |  | Net amount |
+| `group_acct` | VARCHAR | FK to `group_acct` | Group account |
+| `local_acct` | VARCHAR |  | Local account |
+
+### `approval_step`
+
+One decision required in an approval route.
+
+| Column | Type | Key | Meaning |
+| --- | --- | --- | --- |
+| `step_id` | VARCHAR | PK | Step |
+| `pr_id` | VARCHAR | FK to `requisition` | Requisition |
+| `round` | INTEGER |  | Increases when a changed amount needs new approval |
+| `seq` | INTEGER |  | Order in the route |
+| `approver_id` | VARCHAR | FK to `person` | Approver by rule |
+| `acting_id` | VARCHAR | FK to `person` | Approver or active substitute |
+| `basis` | VARCHAR |  | Why this person |
+| `status` | VARCHAR |  | State |
+| `decided_at` | TIMESTAMP, optional |  | Decision time |
+| `comment` | VARCHAR, optional |  | Comment |
+
+### `rfq`
+
+Sourcing event.
+
+| Column | Type | Key | Meaning |
+| --- | --- | --- | --- |
+| `rfq_id` | VARCHAR | PK | Sourcing event |
+| `pr_id` | VARCHAR | FK to `requisition` | Requisition |
+| `buyer_id` | VARCHAR | FK to `person` | Purchaser |
+| `due_date` | DATE |  | Deadline |
+| `status` | VARCHAR |  | OPEN, BIDS_IN or AWARDED |
+| `awarded_supplier_id` | VARCHAR, optional | FK to `supplier` | Winner |
+| `award_reason` | VARCHAR, optional |  | Justification kept for audit |
+
+### `rfq_bid`
+
+Supplier invited to a sourcing event and its offer.
+
+| Column | Type | Key | Meaning |
+| --- | --- | --- | --- |
+| `rfq_id` | VARCHAR | PK, FK to `rfq` | Sourcing event |
+| `supplier_id` | VARCHAR | PK, FK to `supplier` | Bidder |
+| `net_amount` | DECIMAL(18,2), optional |  | Offer, empty until received |
+| `delivery_days` | INTEGER, optional |  | Delivery time |
+| `quality_score` | INTEGER, optional |  | 0 to 100, scored by the purchaser |
+
+## Order and receipt
+
+```mermaid
+erDiagram
+  PURCHASE_ORDER ||--o{ PO_LINE : ""
+  PURCHASE_ORDER ||--o{ RECEIPT : ""
+  RECEIPT ||--o{ RECEIPT_LINE : ""
+  PURCHASE_ORDER {
+    string po_id PK
+    string txn_id FK
+    string pr_id FK
+    string ent_code FK
+    string supplier_id FK
+    string buyer_id FK
+  }
+  PO_LINE {
+    string po_id PK, FK
+    int line_no PK
+    string category_code FK
+    string group_acct FK
+  }
+  RECEIPT {
+    string receipt_id PK
+    string po_id FK
+    string received_by FK
+  }
+  RECEIPT_LINE {
+    string receipt_id PK, FK
+    int line_no PK
+  }
+```
+
+### `purchase_order`
+
+Purchase order.
+
+| Column | Type | Key | Meaning |
+| --- | --- | --- | --- |
+| `po_id` | VARCHAR | PK | Order |
+| `txn_id` | VARCHAR | FK to `txn` | Transaction |
+| `pr_id` | VARCHAR | FK to `requisition` | Requisition |
+| `ent_code` | VARCHAR | FK to `ent` | Entity |
+| `supplier_id` | VARCHAR | FK to `supplier` | Supplier |
+| `buyer_id` | VARCHAR, optional | FK to `person` | Purchaser, empty when created automatically |
+| `currency` | VARCHAR |  | Currency |
+| `total_net` | DECIMAL(18,2) |  | Net total |
+| `payment_type` | VARCHAR |  | Payment type |
+| `payment_terms_days` | INTEGER |  | Payment term |
+| `advance_pct` | DECIMAL(9,4) |  | Agreed advance |
+| `status` | VARCHAR |  | SENT, PARTLY_RECEIVED, RECEIVED or CLOSED |
+| `sent_at` | TIMESTAMP |  | Sent to supplier |
+
+### `po_line`
+
+Order line with quantities used for matching.
+
+| Column | Type | Key | Meaning |
+| --- | --- | --- | --- |
+| `po_id` | VARCHAR | PK, FK to `purchase_order` | Order |
+| `line_no` | INTEGER | PK | Line |
+| `description` | VARCHAR |  | Description |
+| `category_code` | VARCHAR | FK to `category` | Category |
+| `qty` | DECIMAL(18,3) |  | Ordered |
+| `unit` | VARCHAR |  | Unit |
+| `unit_price` | DECIMAL(18,2) |  | Net unit price |
+| `net_amount` | DECIMAL(18,2) |  | Net amount |
+| `group_acct` | VARCHAR | FK to `group_acct` | Group account |
+| `local_acct` | VARCHAR |  | Local account |
+| `qty_received` | DECIMAL(18,3) |  | Received so far |
+| `qty_invoiced` | DECIMAL(18,3) |  | Invoiced so far |
+
+### `receipt`
+
+Goods receipt or service confirmation.
+
+| Column | Type | Key | Meaning |
+| --- | --- | --- | --- |
+| `receipt_id` | VARCHAR | PK | Receipt |
+| `po_id` | VARCHAR | FK to `purchase_order` | Order |
+| `received_by` | VARCHAR | FK to `person` | Person confirming |
+| `received_at` | TIMESTAMP |  | Date of delivery or service |
+| `note` | VARCHAR, optional |  | Remark |
+
+### `receipt_line`
+
+Quantity received, negative for returns.
+
+| Column | Type | Key | Meaning |
+| --- | --- | --- | --- |
+| `receipt_id` | VARCHAR | PK, FK to `receipt` | Receipt |
+| `line_no` | INTEGER | PK | Order line |
+| `qty` | DECIMAL(18,3) |  | Quantity |
+
+## Invoice and posting
+
+```mermaid
+erDiagram
+  direction LR
+  INVOICE ||--o{ INVOICE : ""
+  INVOICE ||--o{ INVOICE_LINE : ""
+  INVOICE ||--o{ INVOICE_TAX : ""
+  INVOICE ||--o{ INVOICE_EXCEPTION : ""
+  INVOICE ||--o{ ADVANCE_SETTLEMENT : ""
+  INVOICE ||--o{ POSTING_LINE : ""
+  INVOICE ||--o{ ASSET_CANDIDATE : ""
+  INVOICE ||--o{ DEFERRAL : ""
+  INVOICE {
+    string invoice_id PK
+    string txn_id FK
+    string ent_code FK
+    string supplier_id FK
+    string po_id FK
+    string contract_id FK
+    string corrects_invoice_id FK
+  }
+  INVOICE_LINE {
+    string invoice_id PK, FK
+    int line_no PK
+    string category_code FK
+    string group_acct FK
+  }
+  INVOICE_TAX {
+    string invoice_id PK, FK
+    int line_no PK
+    string component PK
+  }
+  INVOICE_EXCEPTION {
+    string exception_id PK
+    string invoice_id FK
+    string resolved_by FK
+  }
+  ADVANCE_SETTLEMENT {
+    string advance_invoice_id PK, FK
+    string final_invoice_id PK, FK
+  }
+  POSTING_LINE {
+    string invoice_id PK, FK
+    int seq PK
+    string group_acct FK
+  }
+  ASSET_CANDIDATE {
+    string asset_id PK
+    string invoice_id FK
+    string ent_code FK
+  }
+  DEFERRAL {
+    string invoice_id PK, FK
+    string period PK
+    string group_acct FK
+  }
+  OUTBOUND_MESSAGE {
+    string message_id PK
+    string txn_id FK
+  }
+```
+
+### `invoice`
+
+Supplier invoice, advance invoice, credit note or card charge.
+
+| Column | Type | Key | Meaning |
+| --- | --- | --- | --- |
+| `invoice_id` | VARCHAR | PK | Internal number |
+| `txn_id` | VARCHAR | FK to `txn` | Transaction |
+| `doc_type` | VARCHAR |  | Document type |
+| `supplier_invoice_no` | VARCHAR |  | Supplier's number |
+| `ent_code` | VARCHAR | FK to `ent` | Entity |
+| `supplier_id` | VARCHAR | FK to `supplier` | Supplier |
+| `po_id` | VARCHAR, optional | FK to `purchase_order` | Order |
+| `contract_id` | VARCHAR, optional | FK to `contract` | Long-term contract |
+| `contract_seq` | INTEGER, optional |  | Instalment |
+| `corrects_invoice_id` | VARCHAR, optional | FK to `invoice` | Invoice corrected by a credit note |
+| `issue_date` | DATE |  | Invoice date |
+| `due_date` | DATE |  | Calculated due date |
+| `currency` | VARCHAR |  | Currency |
+| `net_amount` | DECIMAL(18,2) |  | Net, negative for credit notes |
+| `tax_charged` | DECIMAL(18,2) |  | Tax shown by the supplier |
+| `gross_amount` | DECIMAL(18,2) |  | Gross |
+| `advance_deducted` | DECIMAL(18,2) |  | Net advance deducted on a final invoice |
+| `payable_amount` | DECIMAL(18,2) |  | Open amount passed to PSFT |
+| `iban` | VARCHAR, optional |  | Bank account printed on the invoice |
+| `payment_type` | VARCHAR |  | Payment type |
+| `intake_channel` | VARCHAR |  | APPROVED_PLATFORM, PEPPOL, EMAIL or CARD_FEED |
+| `status` | VARCHAR |  | EXCEPTION, READY, POSTED, REFUSED |
+| `posted_by` | VARCHAR, optional |  | Accountant or SYSTEM for automatic posting |
+| `received_at` | TIMESTAMP |  | Arrival |
+| `source_xml` | VARCHAR, optional |  | Original structured invoice |
+| `source_sha256` | VARCHAR, optional |  | Fingerprint of the original |
+
+### `invoice_line`
+
+Invoice line, coded and matched on its own.
+
+| Column | Type | Key | Meaning |
+| --- | --- | --- | --- |
+| `invoice_id` | VARCHAR | PK, FK to `invoice` | Invoice |
+| `line_no` | INTEGER | PK | Line |
+| `po_line_no` | INTEGER, optional |  | Order line |
+| `description` | VARCHAR |  | Description |
+| `category_code` | VARCHAR | FK to `category` | Category |
+| `qty` | DECIMAL(18,3) |  | Quantity |
+| `unit_price` | DECIMAL(18,2) |  | Net unit price |
+| `net_amount` | DECIMAL(18,2) |  | Net amount |
+| `tax_charged_rate` | DECIMAL(9,5) |  | Rate shown by the supplier |
+| `group_acct` | VARCHAR | FK to `group_acct` | Group account |
+| `local_acct` | VARCHAR |  | Local account |
+
+### `invoice_tax`
+
+Tax determined per line and component.
+
+| Column | Type | Key | Meaning |
+| --- | --- | --- | --- |
+| `invoice_id` | VARCHAR | PK, FK to `invoice` | Invoice |
+| `line_no` | INTEGER | PK | Line |
+| `component` | VARCHAR | PK | VAT, GST, QST or SALES |
+| `tax_code` | VARCHAR |  | Tax code |
+| `treatment` | VARCHAR |  | Mechanism, including USE_TAX |
+| `rate` | DECIMAL(9,5) |  | Rate |
+| `base_amount` | DECIMAL(18,2) |  | Base |
+| `tax_amount` | DECIMAL(18,2) |  | Tax |
+| `recoverable_amount` | DECIMAL(18,2) |  | Recoverable part |
+| `legal_ref` | VARCHAR |  | Legal basis |
+
+### `invoice_exception`
+
+Reason why an invoice cannot be posted yet.
+
+| Column | Type | Key | Meaning |
+| --- | --- | --- | --- |
+| `exception_id` | VARCHAR | PK | Exception |
+| `invoice_id` | VARCHAR | FK to `invoice` | Invoice |
+| `kind` | VARCHAR |  | Type |
+| `detail` | VARCHAR |  | Explanation |
+| `owner_role` | VARCHAR |  | Role that must act |
+| `status` | VARCHAR |  | OPEN, ACCEPTED or REFUSED |
+| `resolved_by` | VARCHAR, optional | FK to `person` | Person |
+| `resolution` | VARCHAR, optional |  | Reason given |
+
+### `advance_settlement`
+
+Advance consumed by a final invoice.
+
+| Column | Type | Key | Meaning |
+| --- | --- | --- | --- |
+| `advance_invoice_id` | VARCHAR | PK, FK to `invoice` | Advance invoice |
+| `final_invoice_id` | VARCHAR | PK, FK to `invoice` | Final invoice |
+| `net_amount` | DECIMAL(18,2) |  | Net amount deducted |
+
+### `posting_line`
+
+Proposed journal line sent to PSFT, in local and group accounts.
+
+| Column | Type | Key | Meaning |
+| --- | --- | --- | --- |
+| `invoice_id` | VARCHAR | PK, FK to `invoice` | Invoice |
+| `seq` | INTEGER | PK | Line |
+| `side` | VARCHAR |  | Debit or credit |
+| `local_acct` | VARCHAR |  | Local account |
+| `group_acct` | VARCHAR | FK to `group_acct` | Group account |
+| `dptmt_code` | VARCHAR, optional |  | Department |
+| `proj_code` | VARCHAR, optional |  | Project |
+| `amount` | DECIMAL(18,2) |  | Amount in document currency |
+| `text` | VARCHAR |  | Posting text |
+
+### `asset_candidate`
+
+Capitalised line handed to the PSFT asset register.
+
+| Column | Type | Key | Meaning |
+| --- | --- | --- | --- |
+| `asset_id` | VARCHAR | PK | Candidate |
+| `invoice_id` | VARCHAR | FK to `invoice` | Invoice |
+| `line_no` | INTEGER |  | Line |
+| `ent_code` | VARCHAR | FK to `ent` | Entity |
+| `asset_class` | VARCHAR |  | Asset profile |
+| `description` | VARCHAR |  | Description |
+| `cost` | DECIMAL(18,2) |  | Acquisition cost |
+| `currency` | VARCHAR |  | Currency |
+| `in_service_date` | DATE |  | Start of depreciation |
+| `useful_life_months` | INTEGER |  | Depreciation period |
+
+### `deferral`
+
+Monthly release of a prepaid expense.
+
+| Column | Type | Key | Meaning |
+| --- | --- | --- | --- |
+| `invoice_id` | VARCHAR | PK, FK to `invoice` | Invoice |
+| `period` | VARCHAR | PK | Month, YYYY-MM |
+| `amount` | DECIMAL(18,2) |  | Amount released |
+| `group_acct` | VARCHAR | FK to `group_acct` | Expense account |
+
+### `outbound_message`
+
+Transactional outbox to other systems.
+
+| Column | Type | Key | Meaning |
+| --- | --- | --- | --- |
+| `message_id` | VARCHAR | PK | Message and idempotency key |
+| `txn_id` | VARCHAR | FK to `txn` | Transaction |
+| `target` | VARCHAR |  | Receiving system |
+| `message_type` | VARCHAR |  | Message type |
+| `ref_id` | VARCHAR |  | Source document |
+| `payload` | VARCHAR |  | JSON payload |
+| `status` | VARCHAR |  | QUEUED, SENT, CONFIRMED or FAILED |
+| `created_at` | TIMESTAMP |  | Created |
+
+## Audit, control and AI
+
+```mermaid
+erDiagram
+  EVENT_LOG {
+    int seq PK
+  }
+  LEDGER_ANCHOR {
+    date anchor_date PK
+  }
+  CONTROL_ALERT {
+    string alert_id PK
+    string reviewed_by FK
+  }
+  AI_SUGGESTION {
+    string suggestion_id PK
+    string person_id FK
+  }
+```
+
+### `event_log`
+
+Append-only, hash-chained record of every action.
+
+| Column | Type | Key | Meaning |
+| --- | --- | --- | --- |
+| `seq` | BIGINT | PK | Position in the chain |
+| `occurred_at` | TIMESTAMP |  | Time |
+| `actor_id` | VARCHAR |  | Person, SYSTEM or SUPPLIER |
+| `actor_role` | VARCHAR |  | Role used |
+| `action` | VARCHAR |  | What happened |
+| `txn_id` | VARCHAR, optional |  | Transaction |
+| `doc_id` | VARCHAR, optional |  | Document |
+| `process_id` | VARCHAR, optional |  | BPMN process |
+| `node_id` | VARCHAR, optional |  | BPMN step |
+| `detail` | VARCHAR |  | JSON details |
+| `prev_hash` | VARCHAR |  | Hash of the previous entry |
+| `hash` | VARCHAR |  | SHA-256 over this entry and prev_hash |
+
+### `ledger_anchor`
+
+Daily proof that the event log existed in this form.
+
+| Column | Type | Key | Meaning |
+| --- | --- | --- | --- |
+| `anchor_date` | DATE | PK | Day |
+| `last_seq` | BIGINT |  | Last entry covered |
+| `root_hash` | VARCHAR |  | Merkle root of the day |
+| `timestamp_token` | VARCHAR, optional |  | RFC 3161 token from a qualified provider |
+| `provider` | VARCHAR, optional |  | Trust service provider |
+
+### `control_alert`
+
+Finding of an automatic control, reviewed by supervision.
+
+| Column | Type | Key | Meaning |
+| --- | --- | --- | --- |
+| `alert_id` | VARCHAR | PK | Alert |
+| `rule` | VARCHAR |  | Control |
+| `severity` | VARCHAR |  | Severity |
+| `txn_id` | VARCHAR, optional |  | Transaction |
+| `detail` | VARCHAR |  | Finding |
+| `status` | VARCHAR |  | OPEN or REVIEWED |
+| `reviewed_by` | VARCHAR, optional | FK to `person` | Reviewer |
+| `conclusion` | VARCHAR, optional |  | Review result |
+| `created_at` | TIMESTAMP |  | Raised |
+
+### `ai_suggestion`
+
+Every AI proposal with the human decision on it.
+
+| Column | Type | Key | Meaning |
+| --- | --- | --- | --- |
+| `suggestion_id` | VARCHAR | PK | Suggestion |
+| `kind` | VARCHAR |  | Use case |
+| `model` | VARCHAR |  | Model and version |
+| `input_text` | VARCHAR |  | Input |
+| `output_json` | VARCHAR |  | Proposal with reasons |
+| `confidence` | DECIMAL(5,4) |  | 0 to 1 |
+| `person_id` | VARCHAR, optional | FK to `person` | User |
+| `outcome` | VARCHAR |  | PROPOSED, ACCEPTED, CHANGED or DISCARDED |
+| `created_at` | TIMESTAMP |  | Created |

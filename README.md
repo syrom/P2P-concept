@@ -1,3 +1,53 @@
 # P2P-concept
-Self-build P2P concept to replace SaaS-solution
-Established thru Perplexity Computer
+
+Self-build P2P concept to replace SaaS-solution. Established thru Perplexity Computer.
+
+A self-hosted purchase-to-pay system for about 15,000 employees and 35 entities, next to PSFT and KYRIBA. This repository holds the concept, the specification and a working prototype.
+
+![Technical setup](docs/diagrams/architecture.svg)
+
+**Start with the [concept](docs/01-concept.md).** It explains the decisions and links to all other documents.
+
+## Start the prototype
+
+With Docker:
+
+```
+docker compose up --build
+```
+
+Or with Python (tested on 3.14):
+
+```
+cd prototype
+pip install -r requirements.txt
+python -m uvicorn app.main:app --port 8000
+```
+
+Then open http://localhost:8000. Choose a person at the top right. **Processes and tests** lists the 25 test cases. The guide is in [Test cases](docs/09-test-cases.md).
+
+The prototype has no sign-in. Run it on your own computer or in a protected network only, and use no real data.
+
+| Setting | Effect |
+| --- | --- |
+| `P2P_DB` | File for the data. Without it, everything is in memory and gone after a restart |
+| `AI_BASE_URL`, `AI_MODEL`, `AI_API_KEY` | Connects a language model with an OpenAI-compatible interface. Without them, simple rules create the draft |
+
+## Contents
+
+| Folder | Content |
+| --- | --- |
+| `docs/` | Concept and specification |
+| `db/` | Data model for PostgreSQL and DuckDB, additional controls for PostgreSQL |
+| `processes/` | Processes (BPMN) and buying rule (DMN), with their generator |
+| `prototype/` | Python service, web pages, tests |
+| `tests/` | Tests on real PostgreSQL and Flowable |
+| `tools/` | Generators for documents and the architecture diagram |
+
+## Tests
+
+```
+cd prototype && pip install -r requirements-dev.txt && python -m pytest tests
+```
+
+The PostgreSQL and Flowable tests are described in [Test cases](docs/09-test-cases.md#automated-tests).

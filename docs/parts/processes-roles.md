@@ -1,0 +1,39 @@
+## Roles and their actions
+
+| Action | Requester | Approver | Purchaser | AP accountant | Supervision |
+| --- | --- | --- | --- | --- | --- |
+| Create a requisition | Yes | Yes, as an employee | Yes, as an employee | Yes, as an employee | Yes, as an employee |
+| Approve or reject | No | If named in the route, never own requests | No | No | No |
+| Run a sourcing event, award | No | No | Yes, never own requests | No | No |
+| Place an order | No | No | Yes, never own requests | No | No |
+| Create long-term contracts, release catalogue prices | No | No | Yes | No | No |
+| Confirm receipt, record a return | Own orders | No | No | No | No |
+| Decide on price and quantity differences | No | No | Yes | No | No |
+| Decide on tax, bank account, duplicate, missing order | No | No | No | Yes | No |
+| Change the local account, release to PSFT | No | No | No | Yes, never for purchases they requested or approved | No |
+| Run controls, review findings, verify the log | No | No | No | No | Yes |
+| Read | Own purchases | Purchases to approve | Assigned ENTs | Assigned ENTs | All ENTs |
+
+In the prototype every role can read everything, so that testers can follow a purchase. The PostgreSQL target restricts reading by ENT.
+
+## Controls
+
+| Control | Type | Where | Shown by |
+| --- | --- | --- | --- |
+| Requester cannot approve, order or decide on own purchase | Prevents | Application and database trigger | S18 |
+| Approver cannot release the invoice of the same purchase | Prevents | Application | Automated test |
+| Approval limit and hierarchy | Prevents | Approval route | S02, S03 |
+| Budget stop or extra approval | Prevents | Before approval | S14, S22 |
+| No order, no payment | Prevents | Invoice check | S25 |
+| No receipt, no payment | Prevents | Quantity match | S21 |
+| Price tolerance, assumed 2 % and EUR 50 per line | Prevents | Price match | S13 |
+| Duplicate invoice | Prevents | Application and unique database index | S17 |
+| Bank account differs from the PSFT master | Prevents | Invoice check | S16 |
+| Tax charged differs from the tax rule | Prevents | Tax check | Automated test |
+| Debits equal credits | Prevents | Database trigger at commit | All |
+| Possible order splitting below the sourcing threshold | Detects | Daily control | Automated test |
+| Contract notice date is near, payment term too long | Detects | Daily control | Demo data |
+| Blocked attempts | Detects | Logged and raised as a finding | S18 |
+| Event log altered | Detects | Daily check and on demand | Audit page |
+
+Tolerances, thresholds and limits are placeholders. They sit in the `policy` table and change without a software release.

@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:flowable="http://flowable.org/bpmn" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:omgdc="http://www.omg.org/spec/DD/20100524/DC" xmlns:omgdi="http://www.omg.org/spec/DD/20100524/DI" targetNamespace="https://comp.example/p2p">
+<collaboration id="collab_requisition_to_order"><participant id="pool_requisition_to_order" name="Requisition to order" processRef="requisition_to_order"/></collaboration>
+<process id="requisition_to_order" name="Requisition to order" isExecutable="true">
+<laneSet>
+<lane id="lane_requisition_to_order_0" name="Requester"><flowNodeRef>start_need</flowNodeRef><flowNodeRef>capture</flowNodeRef><flowNodeRef>end_blocked</flowNodeRef><flowNodeRef>release</flowNodeRef><flowNodeRef>end_rejected</flowNodeRef></lane>
+<lane id="lane_requisition_to_order_1" name="Approver"><flowNodeRef>approve</flowNodeRef><flowNodeRef>gw_approved</flowNodeRef><flowNodeRef>gw_award</flowNodeRef></lane>
+<lane id="lane_requisition_to_order_2" name="Purchaser"><flowNodeRef>gw_channel</flowNodeRef><flowNodeRef>sourcing</flowNodeRef><flowNodeRef>place_order</flowNodeRef></lane>
+<lane id="lane_requisition_to_order_3" name="P2P system"><flowNodeRef>check_budget</flowNodeRef><flowNodeRef>gw_budget</flowNodeRef><flowNodeRef>build_route</flowNodeRef><flowNodeRef>create_po</flowNodeRef><flowNodeRef>end_ordered</flowNodeRef></lane>
+</laneSet>
+<startEvent id="start_need" name="Need arises"/>
+<userTask id="capture" name="Capture need" flowable:candidateGroups="REQUESTER"/>
+<serviceTask id="check_budget" name="Check and reserve budget" flowable:type="external-worker" flowable:topic="requisition_to_order.check_budget"/>
+<exclusiveGateway id="gw_budget" name="Budget?"/>
+<endEvent id="end_blocked" name="Budget blocked"/>
+<serviceTask id="build_route" name="Build approval route" flowable:type="external-worker" flowable:topic="requisition_to_order.build_route"/>
+<userTask id="approve" name="Approve or reject" flowable:assignee="${approver}"><multiInstanceLoopCharacteristics isSequential="true" flowable:collection="approvers" flowable:elementVariable="approver"><completionCondition>${approved == false}</completionCondition></multiInstanceLoopCharacteristics></userTask>
+<exclusiveGateway id="gw_approved" name="Approved?"/>
+<serviceTask id="release" name="Release reservation" flowable:type="external-worker" flowable:topic="requisition_to_order.release"/>
+<endEvent id="end_rejected" name="Rejected"/>
+<exclusiveGateway id="gw_channel" name="Buying channel?"/>
+<callActivity id="sourcing" name="Run sourcing event" calledElement="sourcing_event" flowable:inheritVariables="true"><extensionElements><flowable:out source="awardAboveApproval" target="awardAboveApproval"/></extensionElements></callActivity>
+<exclusiveGateway id="gw_award" name="Above approved amount?"/>
+<userTask id="place_order" name="Check and place order" flowable:candidateGroups="PURCHASER"/>
+<serviceTask id="create_po" name="Create and send order" flowable:type="external-worker" flowable:topic="requisition_to_order.create_po"/>
+<endEvent id="end_ordered" name="Order sent"/>
+<sequenceFlow id="f_requisition_to_order_0" sourceRef="start_need" targetRef="capture"></sequenceFlow>
+<sequenceFlow id="f_requisition_to_order_1" sourceRef="capture" targetRef="check_budget"></sequenceFlow>
+<sequenceFlow id="f_requisition_to_order_2" sourceRef="check_budget" targetRef="gw_budget"></sequenceFlow>
+<sequenceFlow id="f_requisition_to_order_3" sourceRef="gw_budget" targetRef="end_blocked" name="Blocked"><conditionExpression xsi:type="tFormalExpression">${budgetResult == 'BLOCKED'}</conditionExpression></sequenceFlow>
+<sequenceFlow id="f_requisition_to_order_4" sourceRef="gw_budget" targetRef="build_route" name="Proceed"><conditionExpression xsi:type="tFormalExpression">${budgetResult != 'BLOCKED'}</conditionExpression></sequenceFlow>
+<sequenceFlow id="f_requisition_to_order_5" sourceRef="build_route" targetRef="approve"></sequenceFlow>
+<sequenceFlow id="f_requisition_to_order_6" sourceRef="approve" targetRef="gw_approved"></sequenceFlow>
+<sequenceFlow id="f_requisition_to_order_7" sourceRef="gw_approved" targetRef="release" name="No"><conditionExpression xsi:type="tFormalExpression">${approved == false}</conditionExpression></sequenceFlow>
+<sequenceFlow id="f_requisition_to_order_8" sourceRef="gw_approved" targetRef="gw_channel" name="Yes"><conditionExpression xsi:type="tFormalExpression">${approved == true}</conditionExpression></sequenceFlow>
+<sequenceFlow id="f_requisition_to_order_9" sourceRef="release" targetRef="end_rejected"></sequenceFlow>
+<sequenceFlow id="f_requisition_to_order_10" sourceRef="gw_channel" targetRef="sourcing" name="Sourcing"><conditionExpression xsi:type="tFormalExpression">${channel == 'SOURCING'}</conditionExpression></sequenceFlow>
+<sequenceFlow id="f_requisition_to_order_11" sourceRef="gw_channel" targetRef="create_po" name="Catalogue"><conditionExpression xsi:type="tFormalExpression">${channel == 'CATALOGUE'}</conditionExpression></sequenceFlow>
+<sequenceFlow id="f_requisition_to_order_12" sourceRef="gw_channel" targetRef="place_order" name="Direct"><conditionExpression xsi:type="tFormalExpression">${channel == 'BUYER'}</conditionExpression></sequenceFlow>
+<sequenceFlow id="f_requisition_to_order_13" sourceRef="sourcing" targetRef="gw_award"></sequenceFlow>
+<sequenceFlow id="f_requisition_to_order_14" sourceRef="gw_award" targetRef="build_route" name="Yes"><conditionExpression xsi:type="tFormalExpression">${awardAboveApproval == true}</conditionExpression></sequenceFlow>
+<sequenceFlow id="f_requisition_to_order_15" sourceRef="gw_award" targetRef="place_order" name="No"><conditionExpression xsi:type="tFormalExpression">${awardAboveApproval == false}</conditionExpression></sequenceFlow>
+<sequenceFlow id="f_requisition_to_order_16" sourceRef="place_order" targetRef="create_po"></sequenceFlow>
+<sequenceFlow id="f_requisition_to_order_17" sourceRef="create_po" targetRef="end_ordered"></sequenceFlow>
+</process>
+<bpmndi:BPMNDiagram id="dia_requisition_to_order"><bpmndi:BPMNPlane id="plane_requisition_to_order" bpmnElement="collab_requisition_to_order">
+<bpmndi:BPMNShape id="s_pool_requisition_to_order" bpmnElement="pool_requisition_to_order" isHorizontal="true"><omgdc:Bounds x="72" y="48" width="1582" height="464"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_lane_requisition_to_order_0" bpmnElement="lane_requisition_to_order_0" isHorizontal="true"><omgdc:Bounds x="102" y="48" width="1552" height="116"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_lane_requisition_to_order_1" bpmnElement="lane_requisition_to_order_1" isHorizontal="true"><omgdc:Bounds x="102" y="164" width="1552" height="116"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_lane_requisition_to_order_2" bpmnElement="lane_requisition_to_order_2" isHorizontal="true"><omgdc:Bounds x="102" y="280" width="1552" height="116"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_lane_requisition_to_order_3" bpmnElement="lane_requisition_to_order_3" isHorizontal="true"><omgdc:Bounds x="102" y="396" width="1552" height="116"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_start_need" bpmnElement="start_need"><omgdc:Bounds x="208.0" y="88.0" width="36" height="36"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_capture" bpmnElement="capture"><omgdc:Bounds x="329.0" y="75.0" width="130" height="62"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_check_budget" bpmnElement="check_budget"><omgdc:Bounds x="329.0" y="423.0" width="130" height="62"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_gw_budget" bpmnElement="gw_budget"><omgdc:Bounds x="540.0" y="432.0" width="44" height="44"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_end_blocked" bpmnElement="end_blocked"><omgdc:Bounds x="544.0" y="88.0" width="36" height="36"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_build_route" bpmnElement="build_route"><omgdc:Bounds x="665.0" y="423.0" width="130" height="62"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_approve" bpmnElement="approve"><omgdc:Bounds x="665.0" y="191.0" width="130" height="62"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_gw_approved" bpmnElement="gw_approved"><omgdc:Bounds x="876.0" y="200.0" width="44" height="44"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_release" bpmnElement="release"><omgdc:Bounds x="1001.0" y="75.0" width="130" height="62"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_end_rejected" bpmnElement="end_rejected"><omgdc:Bounds x="1216.0" y="88.0" width="36" height="36"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_gw_channel" bpmnElement="gw_channel"><omgdc:Bounds x="1044.0" y="316.0" width="44" height="44"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_sourcing" bpmnElement="sourcing"><omgdc:Bounds x="1169.0" y="307.0" width="130" height="62"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_gw_award" bpmnElement="gw_award"><omgdc:Bounds x="1212.0" y="200.0" width="44" height="44"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_place_order" bpmnElement="place_order"><omgdc:Bounds x="1337.0" y="307.0" width="130" height="62"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_create_po" bpmnElement="create_po"><omgdc:Bounds x="1337.0" y="423.0" width="130" height="62"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_end_ordered" bpmnElement="end_ordered"><omgdc:Bounds x="1552.0" y="436.0" width="36" height="36"/></bpmndi:BPMNShape>
+<bpmndi:BPMNEdge id="e_requisition_to_order_0" bpmnElement="f_requisition_to_order_0"><omgdi:waypoint x="244.0" y="106.0"/><omgdi:waypoint x="329.0" y="106.0"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="e_requisition_to_order_1" bpmnElement="f_requisition_to_order_1"><omgdi:waypoint x="394.0" y="137.0"/><omgdi:waypoint x="394.0" y="423.0"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="e_requisition_to_order_2" bpmnElement="f_requisition_to_order_2"><omgdi:waypoint x="459.0" y="454.0"/><omgdi:waypoint x="540.0" y="454.0"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="e_requisition_to_order_3" bpmnElement="f_requisition_to_order_3"><omgdi:waypoint x="562.0" y="432.0"/><omgdi:waypoint x="562.0" y="124.0"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="e_requisition_to_order_4" bpmnElement="f_requisition_to_order_4"><omgdi:waypoint x="584.0" y="454.0"/><omgdi:waypoint x="665.0" y="454.0"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="e_requisition_to_order_5" bpmnElement="f_requisition_to_order_5"><omgdi:waypoint x="730.0" y="423.0"/><omgdi:waypoint x="730.0" y="253.0"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="e_requisition_to_order_6" bpmnElement="f_requisition_to_order_6"><omgdi:waypoint x="795.0" y="222.0"/><omgdi:waypoint x="876.0" y="222.0"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="e_requisition_to_order_7" bpmnElement="f_requisition_to_order_7"><omgdi:waypoint x="898.0" y="200.0"/><omgdi:waypoint x="898.0" y="106.0"/><omgdi:waypoint x="1001.0" y="106.0"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="e_requisition_to_order_8" bpmnElement="f_requisition_to_order_8"><omgdi:waypoint x="898.0" y="244.0"/><omgdi:waypoint x="898.0" y="338.0"/><omgdi:waypoint x="1044.0" y="338.0"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="e_requisition_to_order_9" bpmnElement="f_requisition_to_order_9"><omgdi:waypoint x="1131.0" y="106.0"/><omgdi:waypoint x="1216.0" y="106.0"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="e_requisition_to_order_10" bpmnElement="f_requisition_to_order_10"><omgdi:waypoint x="1088.0" y="338.0"/><omgdi:waypoint x="1169.0" y="338.0"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="e_requisition_to_order_11" bpmnElement="f_requisition_to_order_11"><omgdi:waypoint x="1066.0" y="360.0"/><omgdi:waypoint x="1066.0" y="454.0"/><omgdi:waypoint x="1337.0" y="454.0"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="e_requisition_to_order_12" bpmnElement="f_requisition_to_order_12"><omgdi:waypoint x="1066.0" y="316.0"/><omgdi:waypoint x="1066.0" y="301.0"/><omgdi:waypoint x="1402.0" y="301.0"/><omgdi:waypoint x="1402.0" y="307.0"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="e_requisition_to_order_13" bpmnElement="f_requisition_to_order_13"><omgdi:waypoint x="1234.0" y="307.0"/><omgdi:waypoint x="1234.0" y="244.0"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="e_requisition_to_order_14" bpmnElement="f_requisition_to_order_14"><omgdi:waypoint x="1212.0" y="222.0"/><omgdi:waypoint x="1003.5" y="222.0"/><omgdi:waypoint x="1003.5" y="454.0"/><omgdi:waypoint x="795.0" y="454.0"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="e_requisition_to_order_15" bpmnElement="f_requisition_to_order_15"><omgdi:waypoint x="1256.0" y="222.0"/><omgdi:waypoint x="1402.0" y="222.0"/><omgdi:waypoint x="1402.0" y="307.0"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="e_requisition_to_order_16" bpmnElement="f_requisition_to_order_16"><omgdi:waypoint x="1402.0" y="369.0"/><omgdi:waypoint x="1402.0" y="423.0"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="e_requisition_to_order_17" bpmnElement="f_requisition_to_order_17"><omgdi:waypoint x="1467.0" y="454.0"/><omgdi:waypoint x="1552.0" y="454.0"/></bpmndi:BPMNEdge>
+</bpmndi:BPMNPlane></bpmndi:BPMNDiagram></definitions>

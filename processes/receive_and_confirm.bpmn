@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:flowable="http://flowable.org/bpmn" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:omgdc="http://www.omg.org/spec/DD/20100524/DC" xmlns:omgdi="http://www.omg.org/spec/DD/20100524/DI" targetNamespace="https://comp.example/p2p">
+<collaboration id="collab_receive_and_confirm"><participant id="pool_receive_and_confirm" name="Receive goods or confirm service" processRef="receive_and_confirm"/></collaboration>
+<process id="receive_and_confirm" name="Receive goods or confirm service" isExecutable="true">
+<laneSet>
+<lane id="lane_receive_and_confirm_0" name="Supplier"><flowNodeRef>start_sent</flowNodeRef><flowNodeRef>deliver</flowNodeRef></lane>
+<lane id="lane_receive_and_confirm_1" name="Requester"><flowNodeRef>confirm</flowNodeRef></lane>
+<lane id="lane_receive_and_confirm_2" name="P2P system"><flowNodeRef>update_order</flowNodeRef><flowNodeRef>gw_complete</flowNodeRef><flowNodeRef>end_received</flowNodeRef></lane>
+</laneSet>
+<startEvent id="start_sent" name="Order sent"/>
+<receiveTask id="deliver" name="Deliver goods or service"/>
+<userTask id="confirm" name="Confirm quantity or service" flowable:candidateGroups="REQUESTER"/>
+<serviceTask id="update_order" name="Update order and accrual" flowable:type="external-worker" flowable:topic="receive_and_confirm.update_order"/>
+<exclusiveGateway id="gw_complete" name="Complete?"/>
+<endEvent id="end_received" name="Fully received"/>
+<sequenceFlow id="f_receive_and_confirm_0" sourceRef="start_sent" targetRef="deliver"></sequenceFlow>
+<sequenceFlow id="f_receive_and_confirm_1" sourceRef="deliver" targetRef="confirm"></sequenceFlow>
+<sequenceFlow id="f_receive_and_confirm_2" sourceRef="confirm" targetRef="update_order"></sequenceFlow>
+<sequenceFlow id="f_receive_and_confirm_3" sourceRef="update_order" targetRef="gw_complete"></sequenceFlow>
+<sequenceFlow id="f_receive_and_confirm_4" sourceRef="gw_complete" targetRef="deliver" name="Partly"><conditionExpression xsi:type="tFormalExpression">${complete == false}</conditionExpression></sequenceFlow>
+<sequenceFlow id="f_receive_and_confirm_5" sourceRef="gw_complete" targetRef="end_received" name="Yes"><conditionExpression xsi:type="tFormalExpression">${complete == true}</conditionExpression></sequenceFlow>
+</process>
+<bpmndi:BPMNDiagram id="dia_receive_and_confirm"><bpmndi:BPMNPlane id="plane_receive_and_confirm" bpmnElement="collab_receive_and_confirm">
+<bpmndi:BPMNShape id="s_pool_receive_and_confirm" bpmnElement="pool_receive_and_confirm" isHorizontal="true"><omgdc:Bounds x="72" y="48" width="1078" height="348"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_lane_receive_and_confirm_0" bpmnElement="lane_receive_and_confirm_0" isHorizontal="true"><omgdc:Bounds x="102" y="48" width="1048" height="116"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_lane_receive_and_confirm_1" bpmnElement="lane_receive_and_confirm_1" isHorizontal="true"><omgdc:Bounds x="102" y="164" width="1048" height="116"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_lane_receive_and_confirm_2" bpmnElement="lane_receive_and_confirm_2" isHorizontal="true"><omgdc:Bounds x="102" y="280" width="1048" height="116"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_start_sent" bpmnElement="start_sent"><omgdc:Bounds x="208.0" y="88.0" width="36" height="36"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_deliver" bpmnElement="deliver"><omgdc:Bounds x="329.0" y="75.0" width="130" height="62"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_confirm" bpmnElement="confirm"><omgdc:Bounds x="497.0" y="191.0" width="130" height="62"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_update_order" bpmnElement="update_order"><omgdc:Bounds x="665.0" y="307.0" width="130" height="62"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_gw_complete" bpmnElement="gw_complete"><omgdc:Bounds x="876.0" y="316.0" width="44" height="44"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_end_received" bpmnElement="end_received"><omgdc:Bounds x="1048.0" y="320.0" width="36" height="36"/></bpmndi:BPMNShape>
+<bpmndi:BPMNEdge id="e_receive_and_confirm_0" bpmnElement="f_receive_and_confirm_0"><omgdi:waypoint x="244.0" y="106.0"/><omgdi:waypoint x="329.0" y="106.0"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="e_receive_and_confirm_1" bpmnElement="f_receive_and_confirm_1"><omgdi:waypoint x="459.0" y="106.0"/><omgdi:waypoint x="562.0" y="106.0"/><omgdi:waypoint x="562.0" y="191.0"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="e_receive_and_confirm_2" bpmnElement="f_receive_and_confirm_2"><omgdi:waypoint x="627.0" y="222.0"/><omgdi:waypoint x="730.0" y="222.0"/><omgdi:waypoint x="730.0" y="307.0"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="e_receive_and_confirm_3" bpmnElement="f_receive_and_confirm_3"><omgdi:waypoint x="795.0" y="338.0"/><omgdi:waypoint x="876.0" y="338.0"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="e_receive_and_confirm_4" bpmnElement="f_receive_and_confirm_4"><omgdi:waypoint x="898.0" y="360.0"/><omgdi:waypoint x="898.0" y="375.0"/><omgdi:waypoint x="394.0" y="375.0"/><omgdi:waypoint x="394.0" y="137.0"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="e_receive_and_confirm_5" bpmnElement="f_receive_and_confirm_5"><omgdi:waypoint x="920.0" y="338.0"/><omgdi:waypoint x="1048.0" y="338.0"/></bpmndi:BPMNEdge>
+</bpmndi:BPMNPlane></bpmndi:BPMNDiagram></definitions>

@@ -1,0 +1,199 @@
+# Processes and roles
+
+The diagrams, the executable BPMN files and the step tables come from one source: [`processes/build_processes.py`](../processes/build_processes.py) and `tools/build_docs.py`. Change those, not this file.
+
+## The whole in one picture
+
+```mermaid
+flowchart LR
+  N([Need]) --> R[Requisition to order]
+  R -- no contract, high value --> S[Sourcing event]
+  S --> R
+  R --> G[Receive or confirm]
+  G --> I[Invoice to voucher]
+  C[Long-term contract] -- each instalment --> I
+  I --> P[Post and hand over]
+  P --> F[(PSFT)]
+  P --> K[(KYRIBA)]
+  A[Supervision] -. watches every step .-> R
+  A -.-> I
+```
+
+The system starts with a need and ends when PSFT holds the voucher. Creating and executing payments belongs to PSFT and KYRIBA.
+
+## Three buying channels
+
+| Channel | When | Who orders |
+| --- | --- | --- |
+| Catalogue | A framework contract covers the item | The system, right after approval |
+| Direct | No contract, below the sourcing threshold | A purchaser |
+| Sourcing event | No contract, from the sourcing threshold (assumed EUR 50,000) | A purchaser, after at least three invitations |
+
+The rule is a decision table that the business can read and change: [`purchase_channel.dmn`](../processes/purchase_channel.dmn).
+
+## How approvers are found
+
+```mermaid
+flowchart TD
+  A{Approval basis?} -- DPTMT_CODE --> B[Department manager from HRTB]
+  B --> C{Limit high enough?}
+  C -- No --> D[Add the next manager up] --> C
+  C -- Yes --> O
+  A -- PROJ_CODE --> P[Project owner]
+  P --> Q[Add people chosen for this requisition, any ENT]
+  Q --> L{Anyone with a sufficient limit?}
+  L -- No --> M[Add the first manager with a sufficient limit] --> O
+  L -- Yes --> O{Over budget?}
+  O -- Yes --> K[Add the group controller] --> Z
+  O -- No --> Z[Remove the requester and duplicates, apply substitutes]
+```
+
+- **DPTMT_CODE:** the route follows the reporting line in HRTB until someone has a sufficient limit. Everybody on the way approves.
+- **PROJ_CODE:** the requester picks approvers for each requisition from the people allowed for that project. They may work in any ENT. The project owner is always included.
+- **Engine:** Flowable receives the finished list and creates one task per person. This is why the route can differ for every requisition without changing the process.
+- **Higher award:** if a sourcing event ends above the approved amount, a new round of approvals starts.
+
+## Requisition to order
+
+![Requisition to order](diagrams/process-requisition-to-order.svg)
+
+Executable file: [`requisition_to_order.bpmn`](../processes/requisition_to_order.bpmn)
+
+| Step | Who | Type | What happens | Control or rule |
+| --- | --- | --- | --- | --- |
+| Capture need | Requester | Person | Describes the need in words or picks catalogue items. Adds reason, DPTMT_CODE, PROJ_CODE, payment type. | Accounts, budget and approvers are shown before submission. PROJ_CODE is enforced where the ENT requires it. |
+| Check and reserve budget | P2P system | Automatic | Compares the net amount in EUR with the free budget and reserves it. | Over budget: extra approval or hard stop, set per budget. |
+| Build approval route | P2P system | Automatic | Builds the list of approvers from HRTB hierarchy or project. | Never contains the requester. Applies limits and substitutes. |
+| Approve or reject | Approver | Person | Approves or rejects, one person after the other. | Only the named person or the active substitute. A rejection needs a reason. |
+| Release reservation | P2P system | Automatic | Frees the reserved budget and informs the requester. | Runs on every rejection. |
+| Run sourcing event | Purchaser | Sub-process | Starts the sourcing event. | Required from the sourcing threshold when no contract covers the need. |
+| Check and place order | Purchaser | Person | Checks supplier, price and terms and places the order. | The requester cannot order for themselves. |
+| Create and send order | P2P system | Automatic | Creates the order, moves the budget from reserved to ordered, sends the order. | Catalogue orders skip the purchaser because price and supplier are already contracted. |
+
+## Sourcing event (RFQ)
+
+![Sourcing event (RFQ)](diagrams/process-sourcing-event.svg)
+
+Executable file: [`sourcing_event.bpmn`](../processes/sourcing_event.bpmn)
+
+| Step | Who | Type | What happens | Control or rule |
+| --- | --- | --- | --- | --- |
+| Select bidders and deadline | Purchaser | Person | Chooses at least three suppliers and a deadline. | The minimum number of bidders is checked. |
+| Send invitations | P2P system | Automatic | Sends the same request to every bidder. | Invitations are logged. |
+| Submit offers | Supplier | External | Sends price and delivery time. | In production, offers stay sealed until the deadline. |
+| Compare offers and award | Purchaser | Person | Compares offers by weighted score and awards. | An award needs a written reason, also when the best score wins. |
+| Record award and reason | P2P system | Automatic | Stores the winner and compares the award with the approved amount. | A higher amount goes back to the approvers. |
+
+## Receive goods or confirm service
+
+![Receive goods or confirm service](diagrams/process-receive-and-confirm.svg)
+
+Executable file: [`receive_and_confirm.bpmn`](../processes/receive_and_confirm.bpmn)
+
+| Step | Who | Type | What happens | Control or rule |
+| --- | --- | --- | --- | --- |
+| Deliver goods or service | Supplier | External | Delivers goods or performs the service, in one or several parts. |  |
+| Confirm quantity or service | Requester | Person | Confirms the quantity or the service performed. Can record a return. | Only the requester confirms, and never more than ordered. |
+| Update order and accrual | P2P system | Automatic | Updates open quantities. Received but not invoiced feeds the accrual list. | Basis for period-end accruals. |
+
+## Invoice to voucher
+
+![Invoice to voucher](diagrams/process-invoice-to-voucher.svg)
+
+Executable file: [`invoice_to_voucher.bpmn`](../processes/invoice_to_voucher.bpmn)
+
+| Step | Who | Type | What happens | Control or rule |
+| --- | --- | --- | --- | --- |
+| Read and keep original | P2P system | Automatic | Stores the original file and its fingerprint, reads the structured data. | The original is never changed. Unknown suppliers are rejected. |
+| Determine tax per line | P2P system | Automatic | Finds the tax treatment for each line from the dated rule table. | Several treatments on one invoice are normal. No rule means a person decides. |
+| Match order and receipt | P2P system | Automatic | Compares invoice with order, receipt or contract instalment. Checks duplicates and bank account. | Tolerances for price. No receipt, no payment. |
+| Resolve price or quantity | Purchaser | Person | Accepts or refuses a price or quantity difference. | Needs a reason. An accepted difference creates a finding for supervision. |
+| Resolve tax, bank or duplicate | AP accountant | Person | Decides on tax, bank account, duplicate or missing order. | Duplicates, changed bank accounts and invoices without order can only be refused. |
+| Refuse invoice with reason | P2P system | Automatic | Refuses the invoice and informs the supplier. | French invoices return the status 'Refusée' through the approved platform. |
+| Review and release | AP accountant | Person | Checks the coding, changes the local account if needed, releases. | Not possible for the requester or an approver of the same purchase. |
+| Post and hand over | P2P system | Sub-process | Creates the balanced posting and hands it over. | Clean invoices up to the automatic limit arrive here without a person. |
+
+## Post and hand over by payment type
+
+![Post and hand over by payment type](diagrams/process-post-and-hand-over.svg)
+
+Executable file: [`post_and_hand_over.bpmn`](../processes/post_and_hand_over.bpmn)
+
+| Step | Who | Type | What happens | Control or rule |
+| --- | --- | --- | --- | --- |
+| Voucher for the pay cycle | P2P system | Automatic | Voucher for the normal PSFT pay cycle, also for recurring invoices. | Due date from the agreed term. |
+| Voucher marked as direct debit | P2P system | Automatic | Voucher marked as collected by the supplier, with mandate. | PSFT must not pay it again. |
+| Clear against card account | P2P system | Automatic | Posts against the card clearing account. | No supplier payment. PSFT clears the monthly card statement. |
+| Book advance, deduct later | P2P system | Automatic | Books the advance as a receivable from the supplier. | The final invoice deducts it. An advance is never an expense. |
+| Offset credit note | P2P system | Automatic | Creates a negative voucher linked to the original invoice. | PSFT nets it with the next payment. |
+| Load voucher and asset data | PSFT and KYRIBA | Automatic | Loads voucher, accounting lines, prepaid schedule and asset data. | Each message has a unique key, so a repeat has no effect. |
+| Send payment forecast | PSFT and KYRIBA | Automatic | Sends amount, currency and due date for the cash forecast. | Information only. No payment order. |
+
+## Long-term contract
+
+![Long-term contract](diagrams/process-long-term-contract.svg)
+
+Executable file: [`long_term_contract.bpmn`](../processes/long_term_contract.bpmn)
+
+| Step | Who | Type | What happens | Control or rule |
+| --- | --- | --- | --- | --- |
+| Record terms and instalments | Purchaser | Person | Records terms, notice period, instalments, mandate and lease flag. | Leases are marked for IFRS 16 review. |
+| Approve contract | Approver | Person | Approves the full contract value. | The limit is checked against the total, not one instalment. |
+| Create instalment plan | P2P system | Automatic | Creates the instalment plan and commits budget year by year. | Later years are charged to their own budget. |
+| Next instalment due | P2P system | Timer | Waits for the next due date. | A missing invoice becomes visible. |
+| Process invoice | P2P system | Sub-process | Processes the instalment invoice. | Compared with the plan. No separate order or receipt. |
+
+## Supervision and audit
+
+![Supervision and audit](diagrams/process-supervision.svg)
+
+Executable file: [`supervision.bpmn`](../processes/supervision.bpmn)
+
+| Step | Who | Type | What happens | Control or rule |
+| --- | --- | --- | --- | --- |
+| Run automatic controls | P2P system | Automatic | Runs rule checks: order splitting, notice dates, payment terms. | The rules are listed in the controls section below. |
+| Verify event log | P2P system | Automatic | Recalculates every fingerprint in the event log. | The first altered entry is named. |
+| Seal the day with a timestamp | P2P system | Automatic | Seals each closed day and requests a qualified timestamp. | Proves that the log existed in this form on that day. |
+| Review finding | Supervision | Person | Reviews a finding and writes a conclusion. | Supervision reads everything but cannot approve, order or post. |
+| Agree corrective action | Supervision | Person | Agrees the corrective action with the process owner. |  |
+| Record conclusion | P2P system | Automatic | Stores the conclusion in the event log. |  |
+
+## Roles and their actions
+
+| Action | Requester | Approver | Purchaser | AP accountant | Supervision |
+| --- | --- | --- | --- | --- | --- |
+| Create a requisition | Yes | Yes, as an employee | Yes, as an employee | Yes, as an employee | Yes, as an employee |
+| Approve or reject | No | If named in the route, never own requests | No | No | No |
+| Run a sourcing event, award | No | No | Yes, never own requests | No | No |
+| Place an order | No | No | Yes, never own requests | No | No |
+| Create long-term contracts, release catalogue prices | No | No | Yes | No | No |
+| Confirm receipt, record a return | Own orders | No | No | No | No |
+| Decide on price and quantity differences | No | No | Yes | No | No |
+| Decide on tax, bank account, duplicate, missing order | No | No | No | Yes | No |
+| Change the local account, release to PSFT | No | No | No | Yes, never for purchases they requested or approved | No |
+| Run controls, review findings, verify the log | No | No | No | No | Yes |
+| Read | Own purchases | Purchases to approve | Assigned ENTs | Assigned ENTs | All ENTs |
+
+In the prototype every role can read everything, so that testers can follow a purchase. The PostgreSQL target restricts reading by ENT.
+
+## Controls
+
+| Control | Type | Where | Shown by |
+| --- | --- | --- | --- |
+| Requester cannot approve, order or decide on own purchase | Prevents | Application and database trigger | S18 |
+| Approver cannot release the invoice of the same purchase | Prevents | Application | Automated test |
+| Approval limit and hierarchy | Prevents | Approval route | S02, S03 |
+| Budget stop or extra approval | Prevents | Before approval | S14, S22 |
+| No order, no payment | Prevents | Invoice check | S25 |
+| No receipt, no payment | Prevents | Quantity match | S21 |
+| Price tolerance, assumed 2 % and EUR 50 per line | Prevents | Price match | S13 |
+| Duplicate invoice | Prevents | Application and unique database index | S17 |
+| Bank account differs from the PSFT master | Prevents | Invoice check | S16 |
+| Tax charged differs from the tax rule | Prevents | Tax check | Automated test |
+| Debits equal credits | Prevents | Database trigger at commit | All |
+| Possible order splitting below the sourcing threshold | Detects | Daily control | Automated test |
+| Contract notice date is near, payment term too long | Detects | Daily control | Demo data |
+| Blocked attempts | Detects | Logged and raised as a finding | S18 |
+| Event log altered | Detects | Daily check and on demand | Audit page |
+
+Tolerances, thresholds and limits are placeholders. They sit in the `policy` table and change without a software release.

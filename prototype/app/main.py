@@ -1,0 +1,408 @@
+"""HTTP API and static files of the prototype. One request is one database transaction."""
+import json
+import os
+import re
+from contextlib import contextmanager
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
+
+from fastapi import FastAPI, Header, HTTPException, Request, Response
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+from . import ai, scenarios, seed
+from .buying import Denied, Invalid
+from .db import DB, ROOT
+from .engine import Engine
+
+STATIC = Path(__file__).parents[1] / "static"
+app = FastAPI(title="COMP P2P prototype", version="0.1")
+app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])  # no cookies, no real login: demo data only
+db = DB(os.getenv("P2P_DB", ":memory:"))
+engine = Engine(db)
+
+
+def tables():
+    return [r["t"] for r in db.q("SELECT table_name AS t FROM information_schema.tables WHERE table_schema = 'main'")]
+
+
+def first_load():
+    if db.state("now"):
+        return
+    seed.load(db)
+    scenarios.load_demo(engine)
+    db.con.execute("CREATE SCHEMA IF NOT EXISTS snap")
+    for t in tables():
+        db.con.execute(f'CREATE OR REPLACE TABLE snap."{t}" AS FROM main."{t}"')
+
+
+first_load()
+
+
+@contextmanager
+def unit(actor=None, txn=None, action="this step"):
+    """Locks the database, commits on success and rolls back on any error."""
+    with db.lock:
+        if actor and not db.one("SELECT 1 FROM person WHERE person_id = ?", actor):
+            raise HTTPException(401, "Unknown person")
+        db.con.execute("BEGIN")
+        try:
+            yield engine
+            db.con.execute("COMMIT")
+        except Exception as x:
+            db.con.execute("ROLLBACK")
+            if isinstance(x, Denied) and actor:
+                engine.denied(actor, txn, action, str(x))
+            raise
+
+
+@app.exception_handler(Denied)
+def on_denied(_: Request, x: Denied):
+    return JSONResponse(dict(detail=str(x), blocked=True), 403)
+
+
+@app.exception_handler(Invalid)
+def on_invalid(_: Request, x: Invalid):
+    return JSONResponse(dict(detail=str(x)), 422)
+
+
+def out(x):
+    return Response(json.dumps(x, ensure_ascii=False, default=lambda v: float(v) if isinstance(v, Decimal) else v.isoformat() if hasattr(v, "isoformat") else str(v)), media_type="application/json")
+
+
+class Do(BaseModel):
+    action: str = Field(max_length=40)
+    params: dict[str, Any] = {}
+
+
+class Text(BaseModel):
+    text: str = Field(min_length=3, max_length=2000)
+
+
+class Decision(BaseModel):
+    yes: bool
+    note: str = Field("", max_length=1000)
+
+
+# ---- master data and work lists ---------------------------------------------
+@app.get("/api/meta")
+def meta():
+    with unit() as e:
+        people = db.q("SELECT person_id, name, ent_code, dptmt_code, job_title AS title, manager_id FROM person ORDER BY ent_code, name")
+        roles, limits = {}, {r["person_id"]: r["limit_eur"] for r in db.q("SELECT person_id, limit_eur FROM approval_limit")}
+        for r in db.q("SELECT person_id, role, ent_code FROM role_assignment"):
+            roles.setdefault(r["person_id"], {}).setdefault(r["role"], []).append(r["ent_code"])
+        for p in people:
+            p.update(roles=roles.get(p["person_id"], {}), limit_eur=limits.get(p["person_id"]))
+        approvers = {}
+        for r in db.q("SELECT * FROM project_approver"):
+            approvers.setdefault(r["proj_code"], []).append(dict(person_id=r["person_id"], responsibility=r["responsibility"]))
+        return out(dict(
+            now=e.now, people=people, ents=db.q("SELECT * FROM ent ORDER BY ent_code"), dptmts=db.q("SELECT * FROM dptmt ORDER BY dptmt_code"),
+            projects=[dict(p, approvers=approvers.get(p["proj_code"], [])) for p in db.q("SELECT * FROM project ORDER BY proj_code")],
+            suppliers=db.q("SELECT supplier_id, name, country, currency, payment_terms_days FROM supplier ORDER BY name"),
+            categories=db.q("SELECT category_code, name, supply_type, treatment, group_acct FROM category ORDER BY name"),
+            group_accts=db.q("SELECT * FROM group_acct ORDER BY group_acct"), local_accts=db.q("SELECT * FROM local_acct ORDER BY ent_code, local_acct"),
+            tax_rules=db.q("SELECT rule_id, country, tax_code, treatment, rate, legal_ref FROM tax_rule ORDER BY country, tax_code"),
+            policies=db.q("SELECT * FROM policy ORDER BY policy_key"), fx=db.q("SELECT currency, eur_per_unit FROM fx_rate"),
+            delegations=db.q("SELECT * FROM delegation"), ai_model=os.getenv("AI_MODEL") if os.getenv("AI_BASE_URL") else None))
+
+
+def summary(e, t):
+    nxt = e.next_action(t["txn_id"])
+    t["status"] = e.status(t["txn_id"], nxt)
+    t["open"] = None
+    if nxt and not nxt.get("later"):
+        t["open"] = dict(nxt, people=e.people_for(nxt, t["ent_code"], t["txn_id"]))
+    elif nxt:
+        t["next_due"] = nxt["due"]
+    return t
+
+
+def txn_rows(e, where="", *params):
+    return [summary(e, t) for t in db.q(f"""SELECT t.txn_id, t.title, t.ent_code, t.scenario, t.created_at, r.requester_id, r.channel, r.dptmt_code, r.proj_code, r.payment_type, s.name AS supplier,
+        COALESCE(r.currency, i.currency) AS currency, COALESCE(r.total_net, i.net_amount) AS net
+        FROM txn t LEFT JOIN requisition r USING (txn_id) LEFT JOIN (SELECT txn_id, MIN(supplier_id) AS sid, MIN(currency) AS currency, MAX(net_amount) AS net_amount FROM invoice GROUP BY 1) i USING (txn_id)
+        LEFT JOIN supplier s ON s.supplier_id = COALESCE(r.supplier_id, i.sid) {where} ORDER BY t.txn_id DESC""", *params)]
+
+
+@app.get("/api/txns")
+def txns():
+    with unit() as e:
+        return out(txn_rows(e))
+
+
+@app.get("/api/work")
+def work(x_persona: str = Header()):
+    with unit(x_persona) as e:
+        rows = txn_rows(e)
+        boss = db.one("SELECT 1 FROM role_assignment WHERE person_id = ? AND role = 'SUPERVISOR'", x_persona)
+        buyer = db.one("SELECT 1 FROM role_assignment WHERE person_id = ? AND role = 'PURCHASER'", x_persona)
+        return out(dict(now=e.now, mine=[t for t in rows if t["open"] and x_persona in t["open"]["people"]],
+                        suppliers=[t for t in rows if t["open"] and t["open"]["role"] == "SUPPLIER"],
+                        own=[t for t in rows if t["requester_id"] == x_persona],
+                        findings=db.q("SELECT * FROM control_alert WHERE status = 'OPEN' ORDER BY alert_id DESC") if boss else [],
+                        price_changes=db.val("SELECT COUNT(*) FROM catalogue_change WHERE status = 'PROPOSED'") if buyer else 0))
+
+
+@app.get("/api/txns/{txn}")
+def one_txn(txn: str):
+    with unit() as e:
+        rows = txn_rows(e, "WHERE t.txn_id = ?", txn)
+        if not rows:
+            raise HTTPException(404, "Transaction not found")
+        t = rows[0]
+        s = scenarios.SCENARIOS.get(t["scenario"])
+        step = scenarios.next_step(e, txn)
+        t.update(scenario_name=s and s["name"], shows=s and s["shows"], can_advance=bool(step), requisition=db.one("SELECT * FROM requisition WHERE txn_id = ?", txn))
+        pr = t["requisition"]
+        pid = pr and pr["pr_id"]
+        t["lines"] = db.q("SELECT * FROM requisition_line WHERE pr_id = ? ORDER BY line_no", pid)
+        t["approvals"] = db.q("SELECT * FROM approval_step WHERE pr_id = ? ORDER BY round, seq", pid)
+        t["budget"] = e.budget_state(pr["budget_id"]) if pr and pr["budget_id"] else None
+        t["rfq"] = db.one("SELECT * FROM rfq WHERE pr_id = ?", pid)
+        if t["rfq"]:
+            t["rfq"]["bids"] = e.bid_scores(t["rfq"]["rfq_id"])
+        t["order"] = db.one("SELECT * FROM purchase_order WHERE txn_id = ?", txn)
+        if t["order"]:
+            t["order"]["lines"] = db.q("SELECT * FROM po_line WHERE po_id = ? ORDER BY line_no", t["order"]["po_id"])
+        t["contract"] = db.one("SELECT * FROM contract WHERE contract_id = ?", pr["contract_id"]) if pr else None
+        t["schedule"] = db.q("SELECT * FROM contract_schedule WHERE contract_id = ? ORDER BY seq", pr["contract_id"]) if pr else []
+        t["invoices"] = db.q("SELECT i.* EXCLUDE (source_xml), s.name AS supplier FROM invoice i JOIN supplier s USING (supplier_id) WHERE txn_id = ? ORDER BY invoice_id", txn)
+        for i in t["invoices"]:
+            n = i["invoice_id"]
+            i["lines"] = db.q("SELECT * FROM invoice_line WHERE invoice_id = ? ORDER BY line_no", n)
+            i["taxes"] = e.taxes(n)
+            i["exceptions"] = db.q("SELECT * FROM invoice_exception WHERE invoice_id = ? ORDER BY exception_id", n)
+            i["postings"] = db.q("SELECT p.*, l.name FROM posting_line p LEFT JOIN local_acct l ON l.local_acct = p.local_acct AND l.ent_code = ? WHERE invoice_id = ? ORDER BY seq", i["ent_code"], n)
+            i["assets"] = db.q("SELECT * FROM asset_candidate WHERE invoice_id = ?", n)
+            i["deferrals"] = db.q("SELECT * FROM deferral WHERE invoice_id = ? ORDER BY period", n)
+        t["messages"] = db.q("SELECT * FROM outbound_message WHERE txn_id = ? ORDER BY message_id", txn)
+        t["events"] = db.q("SELECT seq, occurred_at, actor_id, actor_role, action, doc_id, process_id, node_id, detail, hash FROM event_log WHERE txn_id = ? ORDER BY seq", txn)
+        return out(t)
+
+
+# ---- actions -------------------------------------------------------------------
+@app.post("/api/txns/{txn}/do")
+def do(txn: str, body: Do, x_persona: str = Header()):
+    supplier_side = body.action in ("invoice", "rfq_bids", "duplicate")
+    with unit(x_persona, txn, body.action) as e:
+        e.perform(txn, "SUPPLIER" if supplier_side else x_persona, body.action, body.params)
+    return one_txn(txn)
+
+
+@app.post("/api/txns/{txn}/advance")
+def advance(txn: str):
+    with db.lock:
+        # The scripted blocked attempt of S18 has to survive, so this runs its own rollback handling.
+        with unit() as e:
+            step = scenarios.advance(e, txn)
+        if not step:
+            raise Invalid("This transaction has no further step")
+    return out(step)
+
+
+def requisition(body):
+    d = dict(body)
+    plan = d.pop("plan", None)
+    d.pop("suggestion_id", None)
+    if plan:
+        try:
+            months, count, amount = int(plan["months"]), int(plan["count"]), Decimal(str(plan["amount"]))
+            start = date.fromisoformat(plan["start"])
+            ok = months in (1, 3, 6, 12) and 1 <= count <= 240 and amount > 0
+        except (KeyError, ValueError, ArithmeticError, TypeError):
+            ok = False
+        if not ok:
+            raise Invalid("Instalments need a start date, a rhythm, a number and an amount")
+        d["schedule"] = engine.schedule(start, months, count, amount)
+        d["lines"] = [dict(description=d.get("title") or "", category_code=plan.get("category_code"), qty=count, unit_price=amount)]
+    return d
+
+
+@app.post("/api/requisitions/preview")
+def preview(body: dict[str, Any], x_persona: str = Header()):
+    """Same rules as submitting, nothing is stored."""
+    with db.lock:
+        try:
+            p = engine.prepare(x_persona, requisition(body))
+        except (Denied, Invalid) as x:
+            return dict(problem=str(x))  # normal while typing, and a preview is not an attempt
+        p["steps"] = [dict(approver_id=a, acting_id=b, basis=c) for a, b, c in p["steps"]]
+        return out(p)
+
+
+@app.post("/api/requisitions")
+def submit(body: dict[str, Any], x_persona: str = Header()):
+    with unit(x_persona, None, "submit requisition") as e:
+        txn = e.submit(x_persona, requisition(body))
+        ai.outcome(e, x_persona, body.get("suggestion_id"), body)
+    return dict(txn_id=txn)
+
+
+@app.post("/api/ai/intake")
+def intake(body: Text, x_persona: str = Header()):
+    with unit(x_persona) as e:
+        return out(ai.intake(e, x_persona, body.text))
+
+
+# ---- registers -----------------------------------------------------------------
+@app.get("/api/budgets")
+def budgets():
+    with unit() as e:
+        return out([e.budget_state(b["budget_id"]) for b in db.q("SELECT budget_id FROM budget ORDER BY fiscal_year, ent_code, budget_id")])
+
+
+@app.get("/api/contracts")
+def contracts():
+    with unit() as e:
+        rows = db.q("SELECT k.*, s.name AS supplier, (SELECT MIN(txn_id) FROM requisition r WHERE r.contract_id = k.contract_id AND k.contract_type = 'LONG_TERM') AS txn_id FROM contract k JOIN supplier s USING (supplier_id) ORDER BY contract_id")
+        for k in rows:
+            k["used"] = db.val("SELECT COALESCE(SUM(net_amount), 0) FROM contract_schedule WHERE contract_id = ? AND status = 'POSTED'", k["contract_id"]) if k["contract_type"] == "LONG_TERM" else \
+                db.val("SELECT COALESCE(SUM(total_net), 0) FROM requisition WHERE contract_id = ? AND status NOT IN ('REJECTED', 'BUDGET_BLOCKED')", k["contract_id"])
+            n = e.planned(k["contract_id"])
+            k["next_due"] = n and n["due_date"]
+        cats = db.q("SELECT c.*, k.ent_code, k.currency, k.ceiling_amount, s.name AS supplier FROM catalogue c JOIN contract k USING (contract_id) JOIN supplier s USING (supplier_id) ORDER BY catalogue_id")
+        for c in cats:
+            c["items"] = db.q("SELECT * FROM catalogue_item WHERE catalogue_id = ? ORDER BY item_id", c["catalogue_id"])
+            c["changes"] = db.q("SELECT h.*, i.name FROM catalogue_change h JOIN catalogue_item i USING (item_id) WHERE i.catalogue_id = ? ORDER BY change_id DESC", c["catalogue_id"])
+        return out(dict(contracts=rows, catalogues=cats))
+
+
+@app.post("/api/catalogues/{cat}/sync")
+def sync(cat: str, x_persona: str = Header()):
+    with unit(x_persona, None, "update catalogue") as e:
+        return dict(changes=e.sync_catalogue(x_persona, cat))
+
+
+@app.post("/api/catalogues/{cat}/items")
+def save_item(cat: str, body: dict[str, Any], x_persona: str = Header()):
+    with unit(x_persona, None, "maintain catalogue") as e:
+        e.save_item(x_persona, cat, body)
+    return dict(ok=True)
+
+
+@app.post("/api/changes/{change}")
+def change(change: str, body: Decision, x_persona: str = Header()):
+    with unit(x_persona, None, "decide on a price change") as e:
+        e.decide_change(x_persona, change, body.yes)
+    return dict(ok=True)
+
+
+@app.get("/api/finance")
+def finance():
+    with unit() as e:
+        return out(dict(
+            invoices=db.q("SELECT i.* EXCLUDE (source_xml), s.name AS supplier FROM invoice i JOIN supplier s USING (supplier_id) ORDER BY invoice_id DESC"),
+            messages=db.q("SELECT * FROM outbound_message ORDER BY message_id DESC"), accruals=e.accruals(),
+            assets=db.q("SELECT a.*, i.txn_id FROM asset_candidate a JOIN invoice i USING (invoice_id) ORDER BY asset_id DESC"),
+            tax=db.q("""SELECT i.ent_code, i.currency, t.tax_code, t.treatment, t.rate, SUM(t.base_amount) AS base, SUM(t.tax_amount) AS tax, SUM(t.recoverable_amount) AS recoverable, MIN(t.legal_ref) AS legal_ref
+                        FROM invoice_tax t JOIN invoice i USING (invoice_id) WHERE i.status = 'POSTED' GROUP BY ALL ORDER BY 1, 3""")))
+
+
+@app.get("/api/invoices/{inv}/xml")
+def invoice_xml(inv: str):
+    with db.lock:
+        x = db.val("SELECT source_xml FROM invoice WHERE invoice_id = ?", inv)
+    if not x:
+        raise HTTPException(404, "Invoice not found")
+    return Response(x, media_type="application/xml", headers={"X-Content-Type-Options": "nosniff"})
+
+
+@app.post("/api/invoices/import")
+async def import_invoice(request: Request, x_persona: str = Header()):
+    raw = await request.body()
+    if len(raw) > 1_000_000:
+        raise Invalid("The file is larger than 1 MB")
+    try:
+        xml = raw.decode("utf-8")
+    except UnicodeDecodeError as x:
+        raise Invalid("The file is not UTF-8 XML") from x
+    with unit(x_persona) as e:
+        try:
+            inv = e.intake(xml, "EMAIL")
+        except ValueError as x:
+            raise Invalid(str(x)) from x
+        return dict(invoice_id=inv, txn_id=db.val("SELECT txn_id FROM invoice WHERE invoice_id = ?", inv))
+
+
+# ---- supervision ---------------------------------------------------------------
+@app.get("/api/controls")
+def controls():
+    with unit() as e:
+        both = db.q("""SELECT p.name, a.ent_code, STRING_AGG(a.role, ', ' ORDER BY a.role) AS roles FROM role_assignment a JOIN person p USING (person_id)
+                       WHERE a.role IN ('PURCHASER', 'ACCOUNTANT', 'SUPERVISOR') GROUP BY 1, 2 HAVING COUNT(DISTINCT a.role) > 1""")
+        return out(dict(chain=e.verify_chain(), tampered=bool(db.state("tamper")), alerts=db.q("SELECT * FROM control_alert ORDER BY status, alert_id DESC"),
+                        anchors=db.q("SELECT * FROM ledger_anchor ORDER BY anchor_date DESC"), role_conflicts=both, ai=db.q("SELECT * FROM ai_suggestion ORDER BY suggestion_id DESC"),
+                        events=db.q("SELECT seq, occurred_at, actor_id, actor_role, action, txn_id, doc_id, hash FROM event_log ORDER BY seq DESC LIMIT 60"), policies=db.q("SELECT * FROM policy ORDER BY policy_key")))
+
+
+@app.post("/api/controls/run")
+def run_controls(x_persona: str = Header()):
+    with unit(x_persona, None, "run controls") as e:
+        return e.run_controls(x_persona)
+
+
+@app.post("/api/controls/alerts/{alert}")
+def review(alert: str, body: Decision, x_persona: str = Header()):
+    with unit(x_persona, None, "review a finding") as e:
+        e.review_alert(x_persona, alert, body.yes, body.note)
+    return dict(ok=True)
+
+
+@app.post("/api/controls/tamper")
+def tamper(body: Decision, x_persona: str = Header()):
+    with unit(x_persona, None, "alter the log") as e:
+        return e.tamper(x_persona, body.yes)
+
+
+# ---- scenarios, processes, reset -------------------------------------------------
+@app.get("/api/scenarios")
+def list_scenarios():
+    with unit() as e:
+        runs = {}
+        for t in db.q("SELECT txn_id, scenario FROM txn WHERE scenario IS NOT NULL ORDER BY txn_id"):
+            runs.setdefault(t["scenario"], []).append(dict(txn_id=t["txn_id"], status=e.status(t["txn_id"], e.next_action(t["txn_id"]))))
+        nodes = {}
+        for r in db.q("SELECT DISTINCT process_id, node_id, scenario FROM event_log JOIN txn USING (txn_id) WHERE scenario IS NOT NULL AND node_id IS NOT NULL ORDER BY scenario"):
+            nodes.setdefault(r["process_id"], {}).setdefault(r["node_id"], []).append(r["scenario"])
+        ents = {t["scenario"]: t["ent_code"] for t in db.q("SELECT scenario, ent_code FROM txn WHERE scenario IS NOT NULL")}
+        return out(dict(scenarios=[dict(code=c, name=s["name"], shows=s["shows"], who=s["who"], ent_code=ents.get(c), runs=runs.get(c, [])) for c, s in scenarios.SCENARIOS.items()], nodes=nodes))
+
+
+@app.post("/api/scenarios/{code}/start")
+def start(code: str):
+    if code not in scenarios.SCENARIOS:
+        raise HTTPException(404, "Unknown scenario")
+    with unit() as e:
+        return dict(txn_id=scenarios.start(e, code))
+
+
+@app.get("/api/process/{pid}.svg")
+def process_svg(pid: str):
+    f = ROOT / "docs" / "diagrams" / f"process-{pid.replace('_', '-')}.svg"
+    if not re.fullmatch(r"[a-z_]+", pid) or not f.exists():
+        raise HTTPException(404, "Unknown process")
+    return Response(f.read_text(encoding="utf-8"), media_type="image/svg+xml")
+
+
+@app.post("/api/reset")
+def reset():
+    with unit():
+        db.wipe()  # fresh tables: DuckDB may keep deleted keys in an index for a while
+        for t in tables():
+            db.con.execute(f'INSERT INTO main."{t}" SELECT * FROM snap."{t}"')
+    return dict(ok=True)
+
+
+@app.get("/health")
+def health():
+    return dict(ok=True)
+
+
+if STATIC.exists():
+    app.mount("/", StaticFiles(directory=STATIC, html=True), name="static")

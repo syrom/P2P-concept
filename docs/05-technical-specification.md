@@ -1,0 +1,181 @@
+# Technical specification and operation
+
+## The whole in one picture
+
+![Technical setup](diagrams/architecture.svg)
+
+The business logic is one Python service, not many small ones. This keeps a purchase, its budget movement and its log entry in one database transaction. Only parts with a different nature run separately: Flowable, the AI models and the storage for originals.
+
+## Components
+
+| Component | Choice | Task | Note |
+| --- | --- | --- | --- |
+| Service | Python, FastAPI | Rules, API, web pages | Modules: buying, contracts, invoices, tax, budget, audit |
+| Workers | Python, same code | Flowable tasks, interfaces, daily controls | Can run several times in parallel |
+| Processes and rules | Flowable 8.0.0 ([release](https://github.com/flowable/flowable-engine/releases/tag/flowable-8.0.0)) | Runs BPMN and DMN, timers, tasks | Needs Java 17 or later ([Flowable](https://www.flowable.com/open-source/docs/oss-introduction)) |
+| Database | PostgreSQL 19 ([versions](https://www.postgresql.org/support/versioning/)) | Business data, event log, outbox | Flowable gets its own database on the same cluster |
+| Database operation | CloudNativePG 1.31 ([releases](https://cloudnative-pg.io/releases/)) | Failover, backup | On Kubernetes. A managed PostgreSQL works too, with the checks below |
+| Sign-in | Keycloak 26.8 ([release](https://www.keycloak.org/2026/12/keycloak-2684-released)) | Single sign-on with COMP's directory | Passes roles and ENTs in the token |
+| Originals | S3 storage with object lock, for example Ceph ([Red Hat](https://docs.redhat.com/en/documentation/red_hat_ceph_storage/6/html/object_gateway_guide/administration)) | Invoices, contracts, daily seals | Not MinIO: its repository was archived in April 2026 ([GitHub](https://github.com/minio/minio)) |
+| AI | Gateway with an OpenAI-compatible interface, vLLM on own GPUs or cloud | Drafts and suggestions | See [AI and event log](08-ai-and-event-log.md) |
+| Monitoring | OpenTelemetry, Prometheus, Grafana | Metrics, traces, alerts | Replaces the missing Flowable dashboard |
+
+**No message broker.** Outgoing messages are written to the table `outbound_message` in the same transaction as the document. A worker sends them and repeats until confirmed. The expected volume does not need Kafka.
+
+## How one invoice runs through the system
+
+```mermaid
+sequenceDiagram
+  participant E as E-invoicing platform
+  participant S as P2P service
+  participant D as PostgreSQL
+  participant F as Flowable
+  participant W as Worker
+  participant P as PSFT
+  E->>S: Invoice file
+  S->>D: Original, fingerprint, event
+  S->>F: Start invoice_to_voucher
+  F->>W: Task: tax, match, checks
+  W->>D: Taxes, exceptions, events
+  W->>F: Result
+  alt Exception
+    F->>S: Work item for purchaser or accountant
+    S->>F: Decision with reason
+  end
+  F->>W: Task: post and hand over
+  W->>D: Posting, budget, outbox in one transaction
+  W->>P: Load voucher with unique key
+  P-->>W: Voucher number
+  W->>D: Message confirmed
+```
+
+## States
+
+```mermaid
+stateDiagram-v2
+  state Requisition {
+    [*] --> PENDING_APPROVAL
+    [*] --> BUDGET_BLOCKED
+    PENDING_APPROVAL --> REJECTED
+    PENDING_APPROVAL --> SOURCING
+    SOURCING --> PENDING_APPROVAL: award above approval
+    PENDING_APPROVAL --> APPROVED
+    SOURCING --> APPROVED
+    APPROVED --> ORDERED
+  }
+  state Invoice {
+    [*] --> READY: all checks passed
+    [*] --> EXCEPTION
+    EXCEPTION --> READY: accepted
+    EXCEPTION --> REFUSED
+    READY --> POSTED
+  }
+```
+
+## Rules for Flowable
+
+- **PostgreSQL is the truth.** Flowable knows which step is next. It holds only keys such as `txn_id`, the approver list and the result of a step. Amounts and documents stay in the P2P tables.
+- **Tasks can repeat.** A worker may receive a task twice. Every task checks first whether its result already exists.
+- **Asynchronous executor must be on.** A finished external task only queues the next step. Without the executor, processes stand still.
+- **Versions.** A new process version applies to new purchases. Running ones finish on their old version, except when a legal change requires migration.
+- **Drift check.** A daily job compares the state in Flowable with the state in the P2P tables and raises a finding when they differ.
+
+## API
+
+FastAPI publishes the complete interface description under `/docs`. The main groups:
+
+| Path in the prototype | Purpose |
+| --- | --- |
+| `POST /api/requisitions/preview`, `POST /api/requisitions` | Check and submit a requisition |
+| `GET /api/work` | What waits for me |
+| `GET /api/txns/{txn}`, `POST /api/txns/{txn}/do` | One purchase with all documents; perform the next action |
+| `POST /api/invoices/import`, `GET /api/invoices/{inv}/xml` | Read an e-invoice (UBL), return the original |
+| `POST /api/catalogues/{cat}/sync`, `POST /api/changes/{change}` | Fetch vendor prices, decide on changes |
+| `GET /api/budgets`, `/api/contracts`, `/api/finance`, `/api/controls` | Overviews |
+| `POST /api/ai/intake` | Turn a sentence into a draft |
+
+Target rules: version in the path, token from Keycloak, an idempotency key on every writing call, errors as `application/problem+json`. The prototype sends the person in the header `X-Persona`. This is not a security feature.
+
+## Security
+
+| Layer | Measure |
+| --- | --- |
+| Sign-in | Single sign-on with a second factor. Approval of high amounts asks for it again |
+| Roles | A role is always bound to an ENT, for example purchaser for FR01 |
+| Segregation of duties | Checked in Python and, for approving and ordering, again by database triggers |
+| Database | The application role cannot delete or change the structure and cannot write to the event log directly |
+| Reading | Row-level security by ENT on requisition, order, invoice, contract and budget |
+| Files | Virus scan, size limit, XML parser without external entities |
+| Secrets | In a vault, never in code. Interfaces use certificates |
+| Transport and storage | TLS everywhere, encrypted disks and backups |
+| Administrators | Named accounts, time-limited rights, sessions recorded |
+
+**Two gaps to close before the pilot.** The row rules cover the header tables; the line tables and `approval_step` need the same rules. And an approver from another ENT must see exactly the requisition to approve, not the whole ENT.
+
+## Availability
+
+More than 99 % means at most 87.6 hours of downtime per year. The design aims higher so that maintenance fits in.
+
+| Part | Setup | If it fails |
+| --- | --- | --- |
+| P2P service, workers | At least two instances each | Others take over |
+| Flowable | Two instances, one database | Others take over. Open tasks stay in the database |
+| PostgreSQL | One primary, two copies in separate fire zones, one synchronous | Automatic failover |
+| Object storage | Several copies | Continues |
+| AI | Optional | People type the requisition themselves |
+| PSFT, KYRIBA | Outbox | Messages wait and are sent later. Users continue |
+
+| Target | Proposed value |
+| --- | --- |
+| Availability per month | 99.5 % |
+| Data loss at most | 0 inside the site, 5 minutes after loss of the site |
+| Restart after loss of the site | 4 hours |
+| Page response, 95 % of calls | Below 1 second |
+
+These are design targets. A load test must confirm them.
+
+## Sizing
+
+Assumed: 60,000 requisitions, 120,000 invoices and about 2 million log entries per year. This is around 500 invoices per working day.
+
+| Part | Start value per instance | Instances |
+| --- | --- | --- |
+| P2P service | 2 CPU, 4 GB | 3 |
+| Workers | 2 CPU, 4 GB | 2 |
+| Flowable | 2 CPU, 4 GB | 2 |
+| PostgreSQL | 8 CPU, 32 GB, 500 GB SSD | 3 |
+| Keycloak | 2 CPU, 2 GB | 2 |
+
+All ENTs share one installation. For the group's data volume, one cluster is enough. Only the event log is written one entry after the other, to keep the chain intact. This is the first point to measure in the load test.
+
+## Operation
+
+| Task | How often | Action |
+| --- | --- | --- |
+| Backup | Continuous log archiving, full copy daily | Kept in a second site, protected against deletion |
+| Restore test | Quarterly | Restore, run `verify_event_log()`, compare the result with the last daily seal |
+| Release | As needed | Pull request, tests, migration, rolling update. No change to a running process version |
+| Database changes | With a release | Versioned migrations. The prototype's `core.sql` becomes the first one |
+| Tax rules, limits, policies | As needed | Changed as dated data by one person, released by a second |
+| Access review | Quarterly | Supervision compares roles with HRTB |
+
+| Alert | Meaning | First action |
+| --- | --- | --- |
+| Event log altered | Fingerprint does not match | Do not repair. Freeze access, inform internal audit, compare with the sealed copy |
+| Message open for more than 30 minutes | PSFT or KYRIBA not reachable or data refused | Read the error, correct the master data in PSFT, send again. The key prevents double vouchers |
+| Flowable job failed | A step could not finish | Read the exception, fix, restart the job |
+| Database copy behind | Risk at failover | Check disk and network |
+| E-invoicing platform silent | No invoices for one working day | Check the connection, contact the platform |
+
+## Tests done so far
+
+| Test | Result |
+| --- | --- |
+| BPMN and DMN files on Flowable 8.0.0 | 10 of 10 passed |
+| SQL model, triggers, rights and full demo data on PostgreSQL 19 | 10 of 10 passed |
+| Prototype functions | All passed, see [Test cases](09-test-cases.md) |
+| Load, failover, penetration, real PSFT load | Not done. They need COMP's environment |
+
+## If a managed PostgreSQL is used
+
+Check four points: the service offers PostgreSQL 19 or the scripts are tested on the older version, triggers and row-level security work without superuser rights, administrators of the provider cannot change the log unnoticed (the daily timestamp proves this), and the data location fits [Compliance](07-compliance.md).
