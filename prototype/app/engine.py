@@ -6,7 +6,9 @@ from datetime import timedelta
 from decimal import Decimal
 
 from . import tax, ubl
-from .buying import D0, FND, GENESIS, INV, LTC, PAY, PAY_NODE, R2O, RCV, RFQ, SUP, Buying, Denied, Invalid, event_hash  # noqa: F401
+from .buying import D0, FND, GENESIS, INV, LTC, PAY, PAY_NODE, R2O, RCV, RFQ, SUP, Buying, event_hash
+from .errors import Denied, Invalid
+from .substitutes import SUB
 from .tax import money
 
 NEVER_ACCEPT = {"DUPLICATE", "BANK_MISMATCH", "NO_APPROVAL"}
@@ -264,6 +266,8 @@ class Engine(Buying):
             raise Denied("Requesters cannot decide on invoices for their own purchase")
         if approvers and self.db.one("SELECT 1 FROM approval_step JOIN requisition USING (pr_id) WHERE txn_id = ? AND acting_id = ?", txn, actor):
             raise Denied("Whoever approved a purchase cannot post its invoice")
+        if self.db.one("SELECT 1 FROM receipt JOIN purchase_order USING (po_id) WHERE txn_id = ? AND received_by = ?", txn, actor):
+            raise Denied("Whoever confirmed the receipt cannot decide on the invoice")
 
     def resolve(self, actor, inv, accept, reason, rule_id=None):
         """Decides all open exceptions of the invoice that belong to one role."""
@@ -490,7 +494,7 @@ class Engine(Buying):
         if pr["status"] in ("SUBMITTED", "AWARDED", "ORDERING"):
             return system(LTC if long_term else R2O, dict(SUBMITTED="check_contract" if long_term else "check_budget", AWARDED="sourcing").get(pr["status"], "plan" if long_term else "create_po"), pid)
         if pr["status"] == "PENDING_APPROVAL":
-            who = self.db.val("SELECT acting_id FROM approval_step WHERE pr_id = ? AND status = 'PENDING'", pid)
+            who = next(seat[1] for step, seat in self.seating(pr) if step["status"] == "PENDING")
             return a("approve", "APPROVER", "Approve contract" if long_term else "Approve requisition", LTC if long_term else R2O, "approve_contract" if long_term else "approve", who, pid)
         if pr["status"] == "SOURCING":
             r = self.db.one("SELECT * FROM rfq WHERE pr_id = ?", pid)
@@ -517,7 +521,7 @@ class Engine(Buying):
             return a("invoice", "SUPPLIER", "Invoice", INV, "start_invoice", doc=po["po_id"], kind="INVOICE")
         returned = self.db.one("SELECT 1 FROM receipt_line JOIN receipt USING (receipt_id) WHERE po_id = ? AND qty < 0", po["po_id"])
         if t["missing"] and not returned:
-            return a("receive", "REQUESTER", "Confirm receipt", RCV, "confirm", pr["requester_id"], po["po_id"])
+            return a("receive", "REQUESTER", "Confirm receipt", RCV, "confirm", doc=po["po_id"], people=self.receivers(pr))
         return None
 
     def status(self, txn, nxt):
@@ -530,9 +534,12 @@ class Engine(Buying):
 
     def people_for(self, nxt, ent, txn):
         """Persons who may carry out the open step."""
+        if nxt.get("people"):
+            return nxt["people"]
         if nxt["person"] or nxt["role"] in ("SUPPLIER", "SYSTEM"):
             return [nxt["person"]] if nxt["person"] else []
         bad = {r["p"] for r in self.db.q("SELECT requester_id AS p FROM requisition WHERE txn_id = ?", txn)}
+        bad |= {r["p"] for r in self.db.q("SELECT received_by AS p FROM receipt JOIN purchase_order USING (po_id) WHERE txn_id = ?", txn)}
         if nxt["role"] == "ACCOUNTANT":
             bad |= {r["p"] for r in self.db.q("SELECT acting_id AS p FROM approval_step JOIN requisition USING (pr_id) WHERE txn_id = ?", txn)}
         return [r["person_id"] for r in self.db.q("SELECT person_id FROM role_assignment WHERE role = ? AND ent_code = ? ORDER BY person_id", nxt["role"], ent) if r["person_id"] not in bad]
@@ -670,6 +677,7 @@ class Engine(Buying):
         for r in q("SELECT invoice_id, status FROM invoice WHERE status IN ('READY', 'EXCEPTION')"):
             node = "review" if r["status"] == "READY" else "resolve_ap" if self.open_exceptions(r["invoice_id"])[0]["owner_role"] == "ACCOUNTANT" else "resolve_buyer"
             out.add((INV, node, r["invoice_id"]))
+        out |= {(SUB, "accept_substitute", r["delegation_id"]) for r in q("SELECT delegation_id FROM delegation WHERE status = 'PROPOSED'")}
         return out | {(FND, "review_alert", r["alert_id"]) for r in q("SELECT alert_id FROM control_alert WHERE status = 'OPEN'")}
 
     def compare_with_engine(self):
@@ -678,6 +686,7 @@ class Engine(Buying):
             return
         (seq, there), here = self.flow.waiting, self.open_steps()
         moved = {r["k"] for r in self.db.q("SELECT txn_id AS k FROM event_log WHERE seq > ? UNION SELECT business_key FROM process_command WHERE status = 'QUEUED'", seq)}
+        moved |= {r["doc_id"] for r in self.db.q("SELECT doc_id FROM event_log WHERE seq > ? AND process_id = ?", seq, SUB)}
         moved |= {r["alert_id"] for r in self.db.q("SELECT alert_id FROM control_alert a WHERE txn_id IN (SELECT txn_id FROM event_log WHERE seq > ?)", seq)}
         for place in sorted(here ^ there, key=str):
             process, node, key = place
@@ -699,6 +708,10 @@ class Engine(Buying):
                               WHERE q.supplier_id IS NOT NULL AND q.status NOT IN ('REJECTED', 'BUDGET_BLOCKED') AND q.total_eur <= l.above_eur AND CAST(q.created_at AS DATE) >= ?
                               GROUP BY 1, 2, 3, 4 HAVING COUNT(*) > 1 AND SUM(q.total_eur) > l.above_eur ORDER BY 1, 2, 3""", today, today, since):
             self.alert("Possible splitting below an approval level", "HIGH", r["txn"], f"{self.person(r['requester_id'])['name']}: {r['n']} requisitions with {r['supplier_id']}, together EUR {r['s']:,.2f}, each without approval level {r['level']} (above EUR {r['above_eur']:,.0f})")
+        for r in self.db.q("""SELECT q.txn_id, q.total_eur, s.level, s.approver_id, s.acting_id FROM approval_step s JOIN requisition q USING (pr_id)
+                              WHERE s.status = 'APPROVED' AND s.acting_id <> s.approver_id AND q.total_eur > (SELECT MIN(above_eur) FROM approval_level l
+                              WHERE l.ent_code = q.ent_code AND l.level > 1 AND l.valid_from <= ? AND (l.valid_to IS NULL OR l.valid_to >= ?)) ORDER BY s.step_id""", today, today):
+            self.alert("Large approval by a substitute", "LOW", r["txn_id"], f"{self.person(r['acting_id'])['name']} approved EUR {r['total_eur']:,.2f} for {self.person(r['approver_id'])['name']}")
         for k in self.db.q("SELECT * FROM contract WHERE status = 'ACTIVE'"):
             notice = k["end_date"] - timedelta(days=k["notice_days"])
             if today <= notice <= today + timedelta(days=60):

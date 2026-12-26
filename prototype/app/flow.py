@@ -2,7 +2,7 @@
 database transaction; Flowable (flowable.py) queues the same calls for the Flowable engine."""
 from .bpmn import CALLS, NODES, START, follow
 
-KEYS = dict(invoice_to_voucher="invoiceId", post_and_hand_over="invoiceId", finding_review="alertId")  # all others: txnId
+KEYS = dict(invoice_to_voucher="invoiceId", post_and_hand_over="invoiceId", finding_review="alertId", substitution="delegationId")  # all others: txnId
 
 
 class BuiltIn:
@@ -19,6 +19,9 @@ class BuiltIn:
         """A person has finished a step. more: further approvers of the same step follow."""
         if not more:
             self.walk(process, node, v)
+
+    def assign(self, process, node, person, **v):
+        """Another person takes over an open step. Here the documents alone decide who that is."""
 
     def signal(self, process, node, **v):
         """Something arrived from outside: an offer, a delivery or an invoice."""

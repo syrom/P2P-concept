@@ -35,11 +35,6 @@ def test_project_levels_follow_the_owner(fresh):
     assert who(fresh, 25001, "jonas", **p) == [("isabelle", 1), ("karl", None), ("luc", None), ("philippe", 2)]
 
 
-def test_substitute_who_is_also_the_next_manager_decides_once(fresh):
-    assert who(fresh, 900, "mia", "US-OPS", "US01") == [("karen", 1)]
-    assert who(fresh, 120000, "mia", "US-OPS", "US01") == [("karen", 2), ("philippe", 3)]
-
-
 def test_levels_differ_per_entity_and_date(fresh):
     e = fresh
     e.db.upd("approval_level", dict(ent_code="DE01", level=2), valid_to=date(2026, 10, 31))

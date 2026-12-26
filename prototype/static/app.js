@@ -3,10 +3,11 @@ import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { call, Ctx, day, html } from "./lib.js";
 import { Buy } from "./buy.js";
 import { Trace } from "./trace.js";
+import { Substitutes } from "./substitutes.js";
 import { Budgets, Contracts, Controls, Finance, Processes, Txns, Work } from "./pages.js";
 
 const NAV = [["work", "My work", Work], ["buy", "New purchase", Buy], ["txns", "Transactions", Txns], ["contracts", "Contracts and catalogues", Contracts], ["finance", "Invoices and postings", Finance],
-  ["budgets", "Budgets", Budgets], ["controls", "Audit and controls", Controls], ["processes", "Processes and tests", Processes]];
+  ["budgets", "Budgets", Budgets], ["substitutes", "Substitutes", Substitutes], ["controls", "Audit and controls", Controls], ["processes", "Processes and tests", Processes]];
 const ROLE = { REQUESTER: "Requester", APPROVER: "Approver", PURCHASER: "Purchaser", ACCOUNTANT: "Accountant", SUPERVISOR: "Audit" };
 const main = (p) => ["SUPERVISOR", "ACCOUNTANT", "PURCHASER", "APPROVER"].find((r) => p.roles[r]) || "REQUESTER";
 const read = () => location.hash.slice(2).split("/").filter(Boolean);
@@ -31,7 +32,7 @@ function App() {
   if (!meta) return html`<p class="boot" role="status">Loading the prototype</p>`;
   const me = meta.people.find((p) => p.person_id === persona), key = route[0] || "work";
   const Page = key === "txn" ? Trace : (NAV.find(([k]) => k === key) || NAV[0])[2];
-  const open = (work?.mine.length || 0) + (work?.findings.length || 0);
+  const open = (work?.mine.length || 0) + (work?.findings.length || 0) + (work?.asked.length || 0);
   const groups = Object.keys(ROLE).map((r) => [r, meta.people.filter((p) => main(p) === r)]);
   const name = (id) => meta.people.find((p) => p.person_id === id)?.name || meta.suppliers.find((s) => s.supplier_id === id)?.name || { SYSTEM: "P2P system", SUPPLIER: "Supplier" }[id] || id;
   return html`<${Ctx.Provider} value=${{ meta, me, persona, setPersona, version, refresh, act, busy, name, work, setToast }}>

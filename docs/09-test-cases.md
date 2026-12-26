@@ -20,16 +20,16 @@ To look at one role, pick a person at the top right and open **My work**.
 | AP accountant | Claire Dubois, FR01 | Wrong bank account, missing tax rule, invoice without order |
 | Supervision | Nadia Fournier, FR01 | Findings and the log check |
 
-Things to try that should fail: approve your own requisition, order for yourself, change one log entry secretly (Audit and controls, as Nadia Fournier), send an invoice twice.
+Things to try that should fail: approve your own requisition, confirm the receipt of a purchase you approved, name your manager as substitute for your receipts, order for yourself, change one log entry secretly (Audit and controls, as Nadia Fournier), send an invoice twice.
 
 ## Automated tests
 
 | Suite | What it proves | Command |
 | --- | --- | --- |
-| Prototype | All 26 cases end as expected, postings balance, budgets are released, blocked actions stay blocked | `cd prototype && python -m pytest tests` |
+| Prototype | All 28 cases end as expected, postings balance, budgets are released, blocked actions stay blocked | `cd prototype && python -m pytest tests` |
 | PostgreSQL | Triggers, segregation of duties, visible and changeable rows for every person, parallel log writers, full prototype data load | `P2P_PG_URL=... python -m pytest tests/postgres` |
 | Flowable engine | The BPMN and DMN files run on the engine with run-time approvers | `cd tests/flowable && mvn test` |
-| Flowable server | All 26 cases give the same steps, postings and budgets as in the built-in mode, also when connections break | `cd prototype && FLOWABLE_TEST_URL=http://localhost:8090/flowable-rest python -m pytest tests/test_flowable.py` |
+| Flowable server | All 28 cases give the same steps, postings and budgets as in the built-in mode, also when connections break | `cd prototype && FLOWABLE_TEST_URL=http://localhost:8090/flowable-rest python -m pytest tests/test_flowable.py` |
 | Container | The image starts and one purchase runs to its posting, with and without Flowable | `python tools/smoke.py http://localhost:8000` |
 
 The Flowable server test empties the engine it is pointed at. Use one that holds nothing else. GitHub runs all suites for every pull request ([workflow](../.github/workflows/tests.yml)).
@@ -65,6 +65,8 @@ The Flowable server test empties the engine it is pointed at. Use one that holds
 | S24 | No tax rule for this purchase | ES01 | Tax review, Accountant decision, Foreign currency, Service | Complete; exceptions: TAX_REVIEW; tax codes: ES-RC21 |
 | S25 | Invoice without order | FR01 | No order, no payment, Refused invoice | Refused; exceptions: NO_APPROVAL; refused invoices: 1 |
 | S26 | Large purchase, three approval levels | FR01 | Three approval levels, Framework contract, Catalogue, Asset | Complete; approvers: hugo, isabelle, philippe; approval levels: 1, 2, 3; assets: 1 |
+| S27 | Substitute needs a second person | US01 | Delegation, Second person, Two approval levels, US sales tax, Goods | Complete; approvers: karen, philippe; approval levels: 1, 2 |
+| S28 | Substitute confirms the receipt | DE01 | Receipt by substitute, Segregation of duties, Goods | Complete; receipt confirmed by: jonas; blocked attempts: 1 |
 
 ## Coverage of the brief
 
@@ -98,6 +100,7 @@ The Flowable server test empties the engine it is pointed at. Use one that holds
 | Budget and commitment check | S14, S19, S22 |
 | Sourcing event | S15 |
 | Segregation of duties | S18 |
-| Substitute | S20 |
+| Substitute for approvals, with a second person for the next level | S20, S27 |
+| Substitute for receipts | S28 |
 | Fraud and error checks | S16, S17, S25 |
 | Partial delivery and accrual | S21 |

@@ -7,7 +7,7 @@ The order matters more than dates. A schedule needs the team size and PSFT's rel
 | Step | Content | Finished when |
 | --- | --- | --- |
 | 0. Decide | Open points below, e-invoicing platform, test load into PSFT, comparison with PeopleSoft eProcurement | One voucher of each payment type is in the PSFT test system. Decision to build confirmed |
-| 1. Foundation | PostgreSQL, Flowable, sign-in, rights, interfaces HRTB and PSFT, automated builds | All 26 test cases run on the target platform |
+| 1. Foundation | PostgreSQL, Flowable, sign-in, rights, interfaces HRTB and PSFT, automated builds | All 28 test cases run on the target platform |
 | 2. Pilot | MOTHER, one department, catalogue and one-off purchases, standard payment | One full month closed. Internal audit has checked the evidence |
 | 3. Full scope in France | Long-term contracts, sourcing, advances, direct debit, card, assets | All payment types in live use |
 | 4. EU ENTs | Country by country, with tax rules, accounts, languages, works councils | Country checklist signed by tax and legal |
@@ -29,7 +29,8 @@ Answered on 26 December 2026.
 | 5 | Which countries? | FRA, GBR, SWE, GER, RUM, BUL, ESP, ITA, UKR, POL, JPN, AUS, CHN, USA, CAN, MAR, VIE, SGP, IND, BRA. Smaller ENTs receive 2,000 to 5,000 invoices per year, a few large ones 25,000 to 30,000, mainly in FRA and CAN. Planning value for the group: 250,000 per year, an estimate |
 | 6 | Canada: store abroad or a copy? | Copy in Canada |
 | 7 | Energy, telephone and similar? | Long-term contracts with a variable amount |
-| 8 | Who confirms receipt when the requester is absent? | A named substitute, never the approver. A process for delegating approvals is added |
+| 8 | Who confirms receipt when the requester is absent? | A named substitute, never the approver. A process for delegating approvals is added. Both are built |
+| 8a | Substitute who is also the next manager? | A second person decides, the next manager above |
 | 9 | Supplier onboarding and changes to supplier data? | Outside the P2P system |
 | 10 | Purchases between ENTs? | Stay in PSFT |
 | 11 | Protection of the event log? | Hash chain with an outside timestamp |
@@ -45,5 +46,6 @@ Answered on 26 December 2026.
 - One framework contract ends on 31 January 2027. After that date, S04 and S10 only start again after the demo data is reset.
 - A return after full receipt is recorded, but has no process of its own yet.
 - With Flowable, demo data is reset only by emptying both databases.
+- Substitutions start and end with the daily control run or when somebody opens the purchase. There is no e-mail to the substitute yet.
 
 The [GitHub issues](https://github.com/syrom/P2P-concept/issues) track the outstanding work.

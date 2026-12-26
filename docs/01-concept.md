@@ -72,6 +72,7 @@ Decided by COMP on 26 December 2026:
 | Approval by the direct manager | Every purchase |
 | Approval by level 2 in addition | Above EUR 25,000 net |
 | Approval by level 3 in addition | Above EUR 100,000 net |
+| Substitute who is also the next manager | A second person decides |
 | Sourcing event required from | EUR 50,000 net |
 | Price tolerance | 2 % and EUR 50 per line |
 | Automatic posting of clean invoices up to | EUR 2,000 gross |
@@ -80,6 +81,7 @@ Still assumed, please confirm:
 
 | Item | Assumed |
 | --- | --- |
+| Longest period for one substitute | 92 days |
 | Asset only from a unit price of | EUR 500 |
 | Catalogue price increase accepted automatically up to | 3 % |
 | Volume for sizing | 120,000 requisitions and 250,000 invoices per year |

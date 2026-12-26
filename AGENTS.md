@@ -11,7 +11,7 @@
 - Money is `Decimal`, never float. Every action writes an event with process and step.
 - COMP is an invented company. People, accounts and tax IDs are invented too. Do not add data of real companies or people.
 - Legal statements need an official source with a link and are confirmed by tax or legal.
-- Automatic steps are methods `step_<node>`. They run in both modes, built-in and Flowable, and must not talk to the engine themselves.
+- Automatic steps are methods `step_<node>`. They run in both modes, built-in and Flowable, and must not call the engine themselves; what follows from them goes through `self.flow`.
 - A new table needs a line in section 6 of `db/postgres_hardening.sql`, or a place in the list of free tables in `tests/postgres/test_postgres.py`.
 - The repository is public on purpose. The decisions and figures of COMP belong in `docs/10-roadmap.md`.
 - Run before a pull request: `cd prototype && python -m pytest tests`. GitHub runs all suites.

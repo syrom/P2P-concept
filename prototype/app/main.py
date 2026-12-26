@@ -15,7 +15,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from . import ai, scenarios, seed
-from .buying import Denied, Invalid
+from .errors import Denied, Invalid
 from .db import DB, ROOT
 from .engine import Engine
 from .flow import BuiltIn
@@ -118,7 +118,7 @@ def meta():
             group_accts=db.q("SELECT * FROM group_acct ORDER BY group_acct"), local_accts=db.q("SELECT * FROM local_acct ORDER BY ent_code, local_acct"),
             tax_rules=db.q("SELECT rule_id, country, tax_code, treatment, rate, legal_ref FROM tax_rule ORDER BY country, tax_code"),
             policies=db.q("SELECT * FROM policy ORDER BY policy_key"), fx=db.q("SELECT currency, eur_per_unit FROM fx_rate"),
-            delegations=db.q("SELECT * FROM delegation"), ai_model=os.getenv("AI_MODEL") if os.getenv("AI_BASE_URL") else None))
+            delegations=e.substitutions(), ai_model=os.getenv("AI_MODEL") if os.getenv("AI_BASE_URL") else None))
 
 
 def summary(e, t):
@@ -160,6 +160,7 @@ def work(x_persona: str = Header()):
                         suppliers=[t for t in rows if t["open"] and t["open"]["role"] == "SUPPLIER"],
                         own=[t for t in rows if t["requester_id"] == x_persona],
                         findings=db.q("SELECT * FROM control_alert WHERE status = 'OPEN' ORDER BY alert_id DESC") if boss else [],
+                        asked=[d for d in e.substitutions() if d["status"] == "PROPOSED" and d["delegate_id"] == x_persona],
                         price_changes=db.val("SELECT COUNT(*) FROM catalogue_change WHERE status = 'PROPOSED'") if buyer else 0))
 
 
@@ -184,6 +185,7 @@ def one_txn(txn: str):
         t["order"] = db.one("SELECT * FROM purchase_order WHERE txn_id = ?", txn)
         if t["order"]:
             t["order"]["lines"] = db.q("SELECT * FROM po_line WHERE po_id = ? ORDER BY line_no", t["order"]["po_id"])
+            t["receipts"] = db.q("SELECT * FROM receipt WHERE po_id = ? ORDER BY receipt_id", t["order"]["po_id"])
         t["contract"] = db.one("SELECT * FROM contract WHERE contract_id = ?", pr["contract_id"]) if pr else None
         t["schedule"] = db.q("SELECT * FROM contract_schedule WHERE contract_id = ? ORDER BY seq", pr["contract_id"]) if pr else []
         t["invoices"] = db.q("SELECT i.* EXCLUDE (source_xml), s.name AS supplier FROM invoice i JOIN supplier s USING (supplier_id) WHERE txn_id = ? ORDER BY invoice_id", txn)
@@ -260,6 +262,33 @@ def submit(body: dict[str, Any], x_persona: str = Header()):
 def intake(body: Text, x_persona: str = Header()):
     with unit(x_persona) as e:
         return out(ai.intake(e, x_persona, body.text))
+
+
+# ---- substitutes ---------------------------------------------------------------
+@app.get("/api/delegations")
+def substitutions():
+    with unit() as e:
+        return out(e.substitutions())
+
+
+@app.post("/api/delegations")
+def name_substitute(body: dict[str, Any], x_persona: str = Header()):
+    with unit(x_persona, None, "name a substitute") as e:
+        return dict(delegation_id=e.name_substitute(x_persona, body))
+
+
+@app.post("/api/delegations/{did}/answer")
+def answer_substitute(did: str, body: Decision, x_persona: str = Header()):
+    with unit(x_persona, None, "answer for a substitute") as e:
+        e.answer_substitute(x_persona, did, body.yes)
+    return dict(ok=True)
+
+
+@app.post("/api/delegations/{did}/end")
+def end_substitute(did: str, x_persona: str = Header()):
+    with unit(x_persona, None, "end a substitution") as e:
+        e.end_substitute(x_persona, did)
+    return dict(ok=True)
 
 
 # ---- registers -----------------------------------------------------------------

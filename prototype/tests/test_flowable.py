@@ -76,6 +76,29 @@ def test_early_and_second_contract_invoice(pair):
     same(*pair)
 
 
+def test_substitute_takes_over_and_gives_back(pair):
+    """The open approval moves to another person and back; the engine follows, also for the approver after that."""
+    for e in pair:
+        def steps(txn):
+            return [r["acting_id"] for r in e.db.q("SELECT acting_id FROM approval_step JOIN requisition USING (pr_id) WHERE txn_id = ? ORDER BY seq", txn)]
+        t = scenarios.one(e, Engine.submit, "camille", dict(title="Helmets", justification="Test", supplier_id="S-SECUR", lines=[scenarios.line("Helmets", "SAFETY", 1, 30000)]))
+        assert steps(t) == ["hugo", "isabelle"]
+        day = e.now.date()
+        name = dict(task="APPROVAL", delegate_id="isabelle", valid_from=day, valid_to=day)
+        first = scenarios.one(e, Engine.name_substitute, "hugo", name)
+        scenarios.one(e, Engine.answer_substitute, "isabelle", first, True)
+        assert steps(t) == ["isabelle", "philippe"]
+        scenarios.one(e, Engine.end_substitute, "hugo", first)
+        assert steps(t) == ["hugo", "philippe"]
+        second = scenarios.one(e, Engine.name_substitute, "hugo", dict(name, delegate_id="luc"))
+        scenarios.one(e, Engine.answer_substitute, "luc", second, True)
+        scenarios.one(e, Engine.perform, t, "luc", "approve", dict(approve=True))
+        scenarios.one(e, Engine.perform, t, "philippe", "approve", dict(approve=True))
+        third = scenarios.one(e, Engine.name_substitute, "karl", name)
+        scenarios.one(e, Engine.end_substitute, "karl", third)
+    same(*pair)
+
+
 def test_lost_process_becomes_a_finding(pair):
     e = pair[1]
     t = scenarios.one(e, scenarios.start, "S01")

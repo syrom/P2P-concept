@@ -46,13 +46,31 @@ flowchart TD
   P --> Q[Add people chosen for this requisition, any ENT]
   Q --> L[Add levels 2 and 3 above the owner, by the same amounts] --> O{Over budget?}
   O -- Yes --> K[Add the group controller] --> Z
-  O -- No --> Z[Remove the requester and duplicates, apply substitutes]
+  O -- No --> Z[Remove the requester, apply substitutes, make sure nobody decides twice]
 ```
 
 - **Levels:** they add up. The direct manager approves every purchase, also below EUR 5,000. Level 2 joins above EUR 25,000, level 3 above EUR 100,000. Exactly EUR 25,000 still needs level 1 only. The net total counts, converted to EUR. The amounts sit in `approval_level`, per ENT and with validity dates.
 - **DPTMT_CODE:** the route follows the reporting line in HRTB, starting with the manager of the department. If the requester is part of this line, it starts above the requester.
 - **PROJ_CODE:** the requester picks approvers for each requisition from the people allowed for that project. They may work in any ENT. The project owner is always included. Levels 2 and 3 are the managers above the owner.
 - **Short reporting line:** if there are fewer managers than levels, the top manager is the last approver.
-- **Substitute:** if the substitute is also the next manager up, one decision covers both levels.
+- **Substitute:** a substitute never fills two places in one purchase. If the substitute is also the next manager up, the manager above that takes the second place. If nobody is left above, the substitution does not apply to this purchase and the absent approver decides.
+- **Same person by rule:** if the rules name one person twice without any substitute, for example a project owner who was also chosen as approver, one decision counts for both.
 - **Engine:** the approval route is built by an automatic step. Flowable receives the finished list and creates one task per person. This is why the route can differ for every requisition without changing the process.
 - **Higher award:** if a sourcing event ends above the approved amount, a new round of approvals starts.
+
+## Substitutes
+
+A person who will be away names a substitute, and the substitute has to accept. If somebody is absent without notice, the direct manager can do this.
+
+| Rule | Approvals | Receipts |
+| --- | --- | --- |
+| Who can be named | Anybody with the approver role | Somebody from the same ENT who is not above the absent person in the reporting line |
+| Never allowed | Deciding on own requests, on requests of the own manager, or twice in one purchase | Confirming a purchase which this person approved, ordered or whose invoice this person released |
+| Purchases already waiting | Move to the substitute and come back at the end | Can be confirmed by the substitute at once |
+| The absent person | Cannot decide during the period. They can end it early | Can still confirm |
+| What is recorded | Approver by rule and person who decided | Requester and person who confirmed |
+
+- One person has one substitute per task and period, for at most 92 days at a time.
+- Substitutes cannot be passed on: a substitute who is away in the same period is refused.
+- Everybody can see who stands in for whom. No reason for the absence is stored, because it could be health data.
+- Supervision sees all substitutions with the number of decisions, and gets a finding when a substitute approves an amount above the limit of level 2.

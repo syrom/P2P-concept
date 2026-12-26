@@ -103,9 +103,10 @@ erDiagram
     date valid_from PK
   }
   DELEGATION {
-    string delegator_id PK, FK
+    string delegation_id PK
+    string delegator_id FK
     string delegate_id FK
-    date valid_from PK
+    string named_by FK
   }
   FX_RATE {
     string currency PK
@@ -234,14 +235,20 @@ Amounts from which further managers up the reporting line must approve.
 
 ### `delegation`
 
-Time-boxed substitute for an approver.
+Time-boxed substitute for approvals or receipts.
 
 | Column | Type | Key | Meaning |
 | --- | --- | --- | --- |
-| `delegator_id` | VARCHAR | PK, FK to `person` | Absent approver |
+| `delegation_id` | VARCHAR | PK | Substitution |
+| `task` | VARCHAR |  | What the substitute does |
+| `delegator_id` | VARCHAR | FK to `person` | Absent person |
 | `delegate_id` | VARCHAR | FK to `person` | Substitute |
-| `valid_from` | DATE | PK | First day |
+| `valid_from` | DATE |  | First day |
 | `valid_to` | DATE |  | Last day |
+| `named_by` | VARCHAR | FK to `person` | Absent person or direct manager |
+| `status` | VARCHAR |  | ACTIVE applies within the period only |
+| `created_at` | TIMESTAMP |  | Named |
+| `changed_at` | TIMESTAMP |  | Last change of state |
 
 ### `fx_rate`
 
@@ -656,6 +663,7 @@ erDiagram
     string receipt_id PK
     string po_id FK
     string received_by FK
+    string on_behalf_of FK
   }
   RECEIPT_LINE {
     string receipt_id PK, FK
@@ -711,6 +719,7 @@ Goods receipt or service confirmation.
 | `receipt_id` | VARCHAR | PK | Receipt |
 | `po_id` | VARCHAR | FK to `purchase_order` | Order |
 | `received_by` | VARCHAR | FK to `person` | Person confirming |
+| `on_behalf_of` | VARCHAR, optional | FK to `person` | Absent requester when a substitute confirms |
 | `received_at` | TIMESTAMP |  | Date of delivery or service |
 | `note` | VARCHAR, optional |  | Remark |
 
@@ -1042,7 +1051,7 @@ Order to the process engine, written in the same transaction as the business cha
 | --- | --- | --- | --- |
 | `seq` | BIGINT | PK | Order of sending |
 | `business_key` | VARCHAR |  | Purchase, finding or run; sent one after the other per key |
-| `action` | VARCHAR |  | Start a process, finish a person's step, report an outside event |
+| `action` | VARCHAR |  | Start a process, finish a person's step, report an outside event, hand a step to another person |
 | `process_id` | VARCHAR |  | BPMN process |
 | `node_id` | VARCHAR, optional |  | BPMN step, empty for a start |
 | `assignee_id` | VARCHAR, optional |  | Approver whose step is finished |

@@ -26,6 +26,7 @@ def test_scenario(full, code):
         tax=float(sum(col("SELECT tax_amount AS v FROM invoice_tax WHERE invoice_id IN $I"))),
         self_assessed=float(sum(col("SELECT tax_amount AS v FROM invoice_tax WHERE treatment = 'USE_TAX' AND invoice_id IN $I"))),
         gross=float(sum(i["gross_amount"] for i in ok)), payable_total=float(sum(i["payable_amount"] for i in ok)), invoices=len(ok),
+        received_by=col("SELECT received_by AS v FROM receipt JOIN purchase_order USING (po_id) WHERE txn_id = ? ORDER BY receipt_id"),
         posted_by=ok[0]["posted_by"] if ok else None, refused=sum(i["status"] == "REFUSED" for i in inv),
         assets=len(col("SELECT asset_id AS v FROM asset_candidate WHERE invoice_id IN $I")), deferrals=len(col("SELECT period AS v FROM deferral WHERE invoice_id IN $I")),
         exceptions=col("SELECT DISTINCT kind AS v FROM invoice_exception JOIN invoice USING (invoice_id) WHERE txn_id = ? ORDER BY 1"),

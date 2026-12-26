@@ -82,15 +82,25 @@ BEGIN
     IF NEW.status = 'APPROVED' THEN
       SELECT requester_id INTO v_requester FROM requisition WHERE pr_id = NEW.pr_id;
       IF NEW.acting_id = v_requester THEN RAISE EXCEPTION 'SoD: requester cannot approve %', NEW.pr_id; END IF;
+      IF EXISTS (SELECT 1 FROM approval_step s WHERE s.pr_id = NEW.pr_id AND s.round = NEW.round AND s.step_id <> NEW.step_id AND s.status = 'APPROVED'
+                 AND s.acting_id = NEW.acting_id AND (s.approver_id <> s.acting_id OR NEW.approver_id <> NEW.acting_id)) THEN
+        RAISE EXCEPTION 'SoD: a substitute cannot approve % twice', NEW.pr_id;
+      END IF;
     END IF;
   ELSIF TG_TABLE_NAME = 'purchase_order' THEN
     SELECT requester_id INTO v_requester FROM requisition WHERE pr_id = NEW.pr_id;
     IF NEW.buyer_id = v_requester THEN RAISE EXCEPTION 'SoD: requester cannot place order %', NEW.po_id; END IF;
+  ELSIF TG_TABLE_NAME = 'receipt' THEN
+    IF EXISTS (SELECT 1 FROM purchase_order o JOIN approval_step s USING (pr_id) WHERE o.po_id = NEW.po_id AND s.status <> 'CANCELLED'
+               AND NEW.received_by IN (s.approver_id, s.acting_id)) THEN
+      RAISE EXCEPTION 'SoD: an approver cannot confirm the receipt for %', NEW.po_id;
+    END IF;
   END IF;
   RETURN NEW;
 END $$;
 CREATE TRIGGER sod BEFORE INSERT OR UPDATE ON approval_step FOR EACH ROW EXECUTE FUNCTION check_sod();
 CREATE TRIGGER sod BEFORE INSERT OR UPDATE ON purchase_order FOR EACH ROW EXECUTE FUNCTION check_sod();
+CREATE TRIGGER sod BEFORE INSERT ON receipt FOR EACH ROW EXECUTE FUNCTION check_sod();
 
 -- 5. Database roles -----------------------------------------------------------
 -- p2p_app: requests of signed-in persons. p2p_worker: automatic steps and master data interfaces, sees all rows.
@@ -137,8 +147,15 @@ $$;
 CREATE FUNCTION p2p_to_approve() RETURNS SETOF TEXT LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
   SELECT pr_id FROM approval_step WHERE (approver_id = p2p_me() OR acting_id = p2p_me()) AND status <> 'CANCELLED'
 $$;
+-- Purchases whose receipt I may confirm as a substitute today, and those I have confirmed. Never the ones I approve.
+CREATE FUNCTION p2p_receives() RETURNS SETOF TEXT LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  SELECT pr_id FROM requisition WHERE requester_id IN (SELECT delegator_id FROM delegation WHERE delegate_id = p2p_me() AND task = 'RECEIPT' AND status = 'ACTIVE'
+                                                         AND current_date BETWEEN valid_from AND valid_to)
+                                  AND pr_id NOT IN (SELECT p2p_to_approve())
+  UNION SELECT pr_id FROM purchase_order JOIN receipt USING (po_id) WHERE received_by = p2p_me()
+$$;
 CREATE FUNCTION p2p_txns(p_approver BOOLEAN) RETURNS SETOF TEXT LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
-  SELECT txn_id FROM requisition WHERE pr_id IN (SELECT p2p_own()) OR p_approver AND pr_id IN (SELECT p2p_to_approve())
+  SELECT txn_id FROM requisition WHERE pr_id IN (SELECT p2p_own()) OR pr_id IN (SELECT p2p_receives()) OR p_approver AND pr_id IN (SELECT p2p_to_approve())
 $$;
 CREATE FUNCTION p2p_contracts() RETURNS SETOF TEXT LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
   SELECT contract_id FROM requisition WHERE contract_id IS NOT NULL AND (pr_id IN (SELECT p2p_own()) OR pr_id IN (SELECT p2p_to_approve()))
@@ -147,8 +164,8 @@ CREATE FUNCTION p2p_budgets() RETURNS SETOF TEXT LANGUAGE sql STABLE SECURITY DE
   SELECT budget_id FROM budget b WHERE dimension = 'DPTMT' AND EXISTS (SELECT 1 FROM dptmt d WHERE d.dptmt_code = b.code AND d.manager_id = p2p_me())
                                     OR dimension = 'PROJ' AND EXISTS (SELECT 1 FROM project p WHERE p.proj_code = b.code AND p.owner_id = p2p_me())
 $$;
-REVOKE EXECUTE ON FUNCTION p2p_me(), p2p_ents(TEXT[]), p2p_own(), p2p_to_approve(), p2p_txns(BOOLEAN), p2p_contracts(), p2p_budgets() FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION p2p_me(), p2p_ents(TEXT[]), p2p_own(), p2p_to_approve(), p2p_txns(BOOLEAN), p2p_contracts(), p2p_budgets() TO p2p_app;
+REVOKE EXECUTE ON FUNCTION p2p_me(), p2p_ents(TEXT[]), p2p_own(), p2p_to_approve(), p2p_receives(), p2p_txns(BOOLEAN), p2p_contracts(), p2p_budgets() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION p2p_me(), p2p_ents(TEXT[]), p2p_own(), p2p_to_approve(), p2p_receives(), p2p_txns(BOOLEAN), p2p_contracts(), p2p_budgets() TO p2p_app;
 
 -- One line per table: who sees a row, who adds one, who changes one. {ALL} are the ENTs of purchasers, accountants and
 -- supervision, {ACT} the same without supervision, which therefore reads documents and never writes them.
@@ -158,12 +175,12 @@ DECLARE p RECORD; r TEXT; k TEXT; v TEXT;
 BEGIN
   FOR p IN SELECT * FROM (VALUES
     ('txn', 'ent_code IN {ALL} OR txn_id IN (SELECT p2p_txns(true))', 'ent_code IN {ACT} OR ent_code IN {REQ}', 'ent_code IN {ACT}'),
-    ('requisition', 'ent_code IN {ALL} OR requester_id = {ME} OR pr_id IN {APPR}', 'requester_id = {ME} AND ent_code IN {REQ}', 'ent_code IN {ACT} OR requester_id = {ME} OR pr_id IN {APPR}'),
+    ('requisition', 'ent_code IN {ALL} OR requester_id = {ME} OR pr_id IN {APPR} OR pr_id IN {GET}', 'requester_id = {ME} AND ent_code IN {REQ}', 'ent_code IN {ACT} OR requester_id = {ME} OR pr_id IN {APPR}'),
     ('requisition_line', '{PR}', '{PR_ACT} OR pr_id IN {OWN}', NULL),
     ('approval_step', '{PR}', '{PR_ACT} OR pr_id IN {OWN} OR pr_id IN {APPR}', '{PR_ACT} OR pr_id IN {APPR}'),
     ('rfq', '{PR}', '{PR_ACT}', NULL),
     ('rfq_bid', '{BID} IN {ALL})', '{BID} IN {ACT})', NULL),
-    ('purchase_order', 'ent_code IN {ALL} OR pr_id IN {OWN}', 'ent_code IN {ACT}', 'ent_code IN {ACT} OR pr_id IN {OWN}'),
+    ('purchase_order', 'ent_code IN {ALL} OR pr_id IN {OWN} OR pr_id IN {GET}', 'ent_code IN {ACT}', 'ent_code IN {ACT} OR pr_id IN {OWN} OR pr_id IN {GET}'),
     ('po_line', '{PO}', '{PO_ACT}', '{PO_ACT} OR {PO_OWN}'),
     ('receipt', '{PO}', 'received_by = {ME} AND ({PO_ACT} OR {PO_OWN})', NULL),
     ('receipt_line', 'EXISTS (SELECT 1 FROM receipt x WHERE x.receipt_id = {T}.receipt_id)',
@@ -186,7 +203,7 @@ BEGIN
     -- A blocked attempt raises a finding which its author cannot see.
     ('control_alert', '{SUP}', 'status = ''OPEN'' AND {ME} IS NOT NULL', '{SUP}'),
     ('ai_suggestion', 'person_id = {ME} OR {SUP}', 'person_id = {ME}', NULL),
-    ('delegation', 'true', 'delegator_id = {ME}', NULL),
+    ('delegation', 'true', 'named_by = {ME} AND (delegator_id = {ME} OR {BOSS})', 'delegator_id = {ME} OR delegate_id = {ME} OR {BOSS}'),
     ('catalogue', 'true', '{BUY}', NULL), ('catalogue_item', 'true', '{BUY}', NULL), ('catalogue_change', 'true', '{BUY}', NULL),
     ('process_command', NULL, '{ME} IS NOT NULL', NULL),
     ('process_step', NULL, NULL, NULL)
@@ -198,13 +215,14 @@ BEGIN
       '{BID}>EXISTS (SELECT 1 FROM rfq y JOIN requisition x ON x.pr_id = y.pr_id WHERE y.rfq_id = {T}.rfq_id AND x.ent_code',
       '{PO}>EXISTS (SELECT 1 FROM purchase_order x WHERE x.po_id = {T}.po_id)',
       '{PO_ACT}>EXISTS (SELECT 1 FROM purchase_order x WHERE x.po_id = {T}.po_id AND x.ent_code IN {ACT})',
-      '{PO_OWN}>EXISTS (SELECT 1 FROM purchase_order x WHERE x.po_id = {T}.po_id AND x.pr_id IN {OWN})',
+      '{PO_OWN}>EXISTS (SELECT 1 FROM purchase_order x WHERE x.po_id = {T}.po_id AND (x.pr_id IN {OWN} OR x.pr_id IN {GET}))',
       '{INV}>EXISTS (SELECT 1 FROM invoice x WHERE x.invoice_id = {T}.invoice_id)',
       '{INV_ACT}>EXISTS (SELECT 1 FROM invoice x WHERE x.invoice_id = {T}.invoice_id AND x.ent_code IN {ACT})',
       '{TXN}>EXISTS (SELECT 1 FROM txn x WHERE x.txn_id = {T}.txn_id AND x.ent_code',
+      '{BOSS}>EXISTS (SELECT 1 FROM person x WHERE x.person_id = {T}.delegator_id AND x.manager_id = {ME})',
       '{SUP}>EXISTS (SELECT p2p_ents(''SUPERVISOR''))', '{BUY}>EXISTS (SELECT p2p_ents(''PURCHASER''))',
       '{ALL}>(SELECT p2p_ents(''PURCHASER'', ''ACCOUNTANT'', ''SUPERVISOR''))', '{ACT}>(SELECT p2p_ents(''PURCHASER'', ''ACCOUNTANT''))',
-      '{REQ}>(SELECT p2p_ents(''REQUESTER''))', '{OWN}>(SELECT p2p_own())', '{APPR}>(SELECT p2p_to_approve())', '{ME}>(SELECT p2p_me())', '{T}>' || p.t] LOOP
+      '{REQ}>(SELECT p2p_ents(''REQUESTER''))', '{OWN}>(SELECT p2p_own())', '{APPR}>(SELECT p2p_to_approve())', '{GET}>(SELECT p2p_receives())', '{ME}>(SELECT p2p_me())', '{T}>' || p.t] LOOP
       k := split_part(r, '>', 1);
       v := substr(r, length(k) + 2);
       p.sees := replace(p.sees, k, v);
