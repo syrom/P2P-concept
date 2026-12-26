@@ -22,6 +22,7 @@ from .flow import BuiltIn
 from .flowable import Flowable, Rest
 
 STATIC = Path(__file__).parents[1] / "static"
+MAX_FILE = 5_000_000
 app = FastAPI(title="COMP P2P prototype", version="0.1")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])  # no cookies, no real login: demo data only
 db = DB(os.getenv("P2P_DB", ":memory:"))
@@ -193,7 +194,7 @@ def one_txn(txn: str):
         elif k and k["amends_contract_id"]:
             k["amends_txn"] = db.val("SELECT txn_id FROM requisition WHERE contract_id = ?", k["amends_contract_id"])
         t["schedule"] = db.q("SELECT * FROM contract_schedule WHERE contract_id = ? ORDER BY seq", pr["contract_id"]) if pr else []
-        t["invoices"] = db.q("SELECT i.* EXCLUDE (source_xml), s.name AS supplier FROM invoice i JOIN supplier s USING (supplier_id) WHERE txn_id = ? ORDER BY invoice_id", txn)
+        t["invoices"] = db.q("SELECT i.* EXCLUDE (source_file), s.name AS supplier FROM invoice i JOIN supplier s USING (supplier_id) WHERE txn_id = ? ORDER BY invoice_id", txn)
         for i in t["invoices"]:
             n = i["invoice_id"]
             i["lines"] = db.q("SELECT * FROM invoice_line WHERE invoice_id = ? ORDER BY line_no", n)
@@ -359,34 +360,33 @@ def change(change: str, body: Decision, x_persona: str = Header()):
 def finance():
     with unit() as e:
         return out(dict(
-            invoices=db.q("SELECT i.* EXCLUDE (source_xml), s.name AS supplier FROM invoice i JOIN supplier s USING (supplier_id) ORDER BY invoice_id DESC"),
+            invoices=db.q("SELECT i.* EXCLUDE (source_file), s.name AS supplier FROM invoice i JOIN supplier s USING (supplier_id) ORDER BY invoice_id DESC"),
             messages=db.q("SELECT * FROM outbound_message ORDER BY message_id DESC"), accruals=e.accruals(),
             assets=db.q("SELECT a.*, i.txn_id FROM asset_candidate a JOIN invoice i USING (invoice_id) ORDER BY asset_id DESC"),
             tax=db.q("""SELECT i.ent_code, i.currency, t.tax_code, t.treatment, t.rate, SUM(t.base_amount) AS base, SUM(t.tax_amount) AS tax, SUM(t.recoverable_amount) AS recoverable, MIN(t.legal_ref) AS legal_ref
                         FROM invoice_tax t JOIN invoice i USING (invoice_id) WHERE i.status = 'POSTED' GROUP BY ALL ORDER BY 1, 3""")))
 
 
-@app.get("/api/invoices/{inv}/xml")
-def invoice_xml(inv: str):
+@app.get("/api/invoices/{inv}/original")
+def invoice_original(inv: str):
+    """The file exactly as it arrived."""
     with db.lock:
-        x = db.val("SELECT source_xml FROM invoice WHERE invoice_id = ?", inv)
-    if not x:
+        i = db.one("SELECT source_file, source_format FROM invoice WHERE invoice_id = ?", inv)
+    if not i:
         raise HTTPException(404, "Invoice not found")
-    return Response(x, media_type="application/xml", headers={"X-Content-Type-Options": "nosniff"})
+    pdf = i["source_format"] == "HYBRID_PDF"
+    return Response(i["source_file"], media_type="application/pdf" if pdf else "application/xml",
+                    headers={"X-Content-Type-Options": "nosniff", "Content-Disposition": f'attachment; filename="{inv}.{"pdf" if pdf else "xml"}"'})
 
 
 @app.post("/api/invoices/import")
 async def import_invoice(request: Request, x_persona: str = Header()):
     raw = await request.body()
-    if len(raw) > 1_000_000:
-        raise Invalid("The file is larger than 1 MB")
-    try:
-        xml = raw.decode("utf-8")
-    except UnicodeDecodeError as x:
-        raise Invalid("The file is not UTF-8 XML") from x
+    if len(raw) > MAX_FILE:
+        raise Invalid("The file is larger than 5 MB")
     with unit(x_persona) as e:
         try:
-            inv = e.intake(xml, "EMAIL")
+            inv = e.intake(raw, "EMAIL")
         except ValueError as x:
             raise Invalid(str(x)) from x
         return dict(invoice_id=inv, txn_id=db.val("SELECT txn_id FROM invoice WHERE invoice_id = ?", inv))

@@ -103,7 +103,7 @@ FastAPI publishes the complete interface description under `/docs`. The main gro
 | `GET /api/work` | What waits for me |
 | `GET /api/txns/{txn}`, `POST /api/txns/{txn}/do` | One purchase with all documents; perform the next action |
 | `GET` and `POST /api/delegations`, `POST /api/delegations/{id}/answer` and `/end` | See and name substitutes, accept or decline, end early |
-| `POST /api/invoices/import`, `GET /api/invoices/{inv}/xml` | Read an e-invoice (UBL), return the original |
+| `POST /api/invoices/import`, `GET /api/invoices/{inv}/original` | Read an e-invoice (UBL, CII, PDF with embedded XML), return the original |
 | `POST /api/catalogues/{cat}/sync`, `POST /api/changes/{change}` | Fetch vendor prices, decide on changes |
 | `GET /api/budgets`, `/api/contracts`, `/api/finance`, `/api/controls` | Overviews |
 | `POST /api/contracts/{contract}/ceiling`, `POST /api/index-values` | Request a higher maximum, record a published index value |

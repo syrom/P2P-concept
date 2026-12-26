@@ -1,12 +1,11 @@
 """The same business rules driven by a real Flowable server. Needs an empty engine that belongs to the tests alone:
 FLOWABLE_TEST_URL=http://localhost:8090/flowable-rest python -m pytest tests/test_flowable.py"""
 import os
-import re
 import time
 from collections import Counter
 
 import pytest
-from app import flowable, scenarios, seed
+from app import einvoice, flowable, scenarios, seed
 from app.db import DB
 from app.engine import Engine
 
@@ -66,13 +65,11 @@ def test_early_and_second_contract_invoice(pair):
     """The first invoice brings the due date forward. The second one arrives meanwhile and may not take the next instalment."""
     for e in pair:
         i = e.db.one("SELECT * FROM invoice JOIN txn USING (txn_id) WHERE scenario = 'S05' AND status = 'POSTED' ORDER BY invoice_id LIMIT 1")
-
-        xml = re.sub(r"<cac:InvoicePeriod>.*?</cac:InvoicePeriod>", "", i["source_xml"], flags=re.S)  # with its past period it would count as a correction
-        assert xml != i["source_xml"]
+        doc = dict(einvoice.read(i["source_file"]), period=None)  # with its past period it would count as a correction
 
         def both(e):
             for n in (1, 2):
-                e.intake(xml.replace(i["supplier_invoice_no"], f"EARLY-{n}"), i["intake_channel"])
+                e.intake(einvoice.write(dict(doc, number=f"EARLY-{n}")), i["intake_channel"])
         scenarios.one(e, both)
         first, second = e.db.q("SELECT contract_seq, status FROM invoice WHERE supplier_invoice_no LIKE 'EARLY-%' ORDER BY supplier_invoice_no")
         assert first["contract_seq"] and first["status"] != "RECEIVED"

@@ -107,9 +107,29 @@ The internal format follows the European standard EN 16931. All channels lead in
 
 | Source | Format | Prototype |
 | --- | --- | --- |
-| French approved platform | UBL, CII or Factur-X | UBL only |
-| German suppliers | XRechnung, ZUGFeRD | UBL only |
-| Peppol | UBL | UBL only |
-| Canada, USA, others | PDF or supplier portal | Target: AI reads the PDF, a person confirms |
+| French approved platform | UBL, CII or Factur-X | All three |
+| German suppliers | XRechnung, ZUGFeRD | XRechnung in UBL and CII, ZUGFeRD from version 2 |
+| Peppol | UBL | Yes |
+| Canada, USA, others | PDF or supplier portal | Target: AI reads the PDF, a person confirms ([issue 21](https://github.com/syrom/P2P-concept/issues/21)) |
+
+### How a file is read
+
+1. The system recognises the format from the file itself: UBL, CII, or a PDF with embedded XML. Factur-X and ZUGFeRD are the same format under a French and a German name.
+2. In a PDF, only the embedded XML counts. The German finance ministry says the structured part is the leading one ([BMF, 15 October 2024](https://www.bundesfinanzministerium.de/Content/DE/Downloads/BMF_Schreiben/Steuerarten/Umsatzsteuer/Umsatzsteuer-Anwendungserlass/2024-10-15-obligatorische-elektronische-rechnung.pdf?__blob=publicationFile)).
+3. The sums are checked: lines, allowances and charges against the net amount, tax per rate, total. An invoice that does not add up goes back to the supplier.
+4. The buyer's VAT ID must belong to the ENT that ordered. Otherwise the ENT could not deduct the tax.
+5. The original file is stored byte for byte with its SHA-256 fingerprint. **Download original** in the prototype returns exactly this file.
+
+| Refused | Reason |
+| --- | --- |
+| Profiles MINIMUM and BASIC WL | They carry no invoice lines. Germany does not accept them as e-invoices ([BMF, 15 October 2025](https://www.bundesfinanzministerium.de/Content/DE/Downloads/BMF_Schreiben/Steuerarten/Umsatzsteuer/Umsatzsteuer-Anwendungserlass/2025-10-15-einfuehrung-obligatorische-e-rechnung.pdf?__blob=publicationFile&v=5)) |
+| ZUGFeRD 1.0 | Older than the European standard |
+| PDF without XML, password, or more than one invoice inside | Not readable or not clear |
+| Self-billed invoices | The buyer writes them. They are not part of the scope |
+| Files above 5 MB, XML with a DOCTYPE | Protection against attacks |
+
+An invoice that says a part is already paid stops for the accountant, because this system pays the full amount. A discount on the whole invoice becomes an own line. Without a reference to an order line, the purchaser decides.
+
+The prototype checks the sums, not every rule of the standard. In operation, the open-source validator of KoSIT ([GitHub](https://github.com/itplr-kosit/validator)) runs before this step and checks all of them. Generated demo invoices pass it. The PDFs of the demo suppliers carry the data correctly, but are not complete PDF/A-3 files.
 
 Oracle offers its own French e-invoicing functions in PeopleSoft ([Oracle blog](https://blogs.oracle.com/peoplesoft/managing-france-e-invoicing-in-peoplesoft)). Decide on one entry point. The recommendation is that the platform delivers to the P2P system, because the check against order and receipt happens here. PSFT then only receives checked vouchers.

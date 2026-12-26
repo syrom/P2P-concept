@@ -15,7 +15,7 @@ pytestmark = pytest.mark.skipif(not URL, reason="P2P_PG_URL not set")
 DB = Path(__file__).resolve().parents[2] / "db"
 
 SEED = """
-INSERT INTO ent VALUES ('FR01','A',true,'FR',NULL,'EU_VAT','EUR',false,'FR01'), ('DE01','B',false,'DE',NULL,'EU_VAT','EUR',false,'DE01');
+INSERT INTO ent VALUES ('FR01','A',true,'FR',NULL,'EU_VAT','EUR',false,'FR01','FR1'), ('DE01','B',false,'DE',NULL,'EU_VAT','EUR',false,'DE01','DE1');
 INSERT INTO person VALUES ('P1','Requester','FR01','D1',NULL,'x',true), ('P2','Manager','FR01','D1',NULL,'x',true);
 INSERT INTO dptmt VALUES ('D1','Dept','FR01','P2');
 INSERT INTO supplier VALUES ('S1','Sup','FR',NULL,NULL,NULL,'EUR',30,'EMAIL',false,true);
@@ -26,8 +26,8 @@ INSERT INTO requisition (pr_id,txn_id,ent_code,requester_id,title,justification,
          ('R2','T2','DE01','P1','t','j','ONE_OFF','DPTMT','D1','EUR',10,10,'STANDARD',0,'PENDING_APPROVAL',now());
 """
 INVOICE = """INSERT INTO invoice (invoice_id,txn_id,doc_type,supplier_invoice_no,ent_code,supplier_id,issue_date,due_date,currency,net_amount,tax_charged,
-  gross_amount,advance_deducted,payable_amount,payment_type,intake_channel,status,received_at)
-  VALUES (%s,'T1','INVOICE',%s,'FR01','S1',current_date,current_date,'EUR',10,0,10,0,10,'STANDARD','PEPPOL',%s,now())"""
+  gross_amount,advance_deducted,payable_amount,payment_type,intake_channel,status,received_at,source_format,source_profile,source_file,source_sha256)
+  VALUES (%s,'T1','INVOICE',%s,'FR01','S1',current_date,current_date,'EUR',10,0,10,0,10,'STANDARD','PEPPOL',%s,now(),'UBL','EN 16931','','')"""
 
 
 @pytest.fixture(scope="module")

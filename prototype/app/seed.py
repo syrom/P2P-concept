@@ -6,9 +6,9 @@ START = datetime(2026, 11, 2, 8, 0)
 D0 = date(2020, 1, 1)
 
 ENTS = [
-    ("FR01", "COMP SA (MOTHER)", True, "FR", None, "EU_VAT", "EUR", False), ("DE01", "COMP Deutschland GmbH", False, "DE", None, "EU_VAT", "EUR", False),
-    ("ES01", "COMP Iberia SL", False, "ES", None, "EU_VAT", "EUR", False), ("CA01", "COMP Canada Inc.", False, "CA", "QC", "CA_GST", "CAD", True),
-    ("US01", "COMP USA LLC", False, "US", "TX", "US_SALES", "USD", False), ("SG01", "COMP Asia Pte Ltd", False, "SG", None, "OTHER_VAT", "SGD", False),
+    ("FR01", "COMP SA (MOTHER)", True, "FR", None, "EU_VAT", "EUR", False, "FR22000000001"), ("DE01", "COMP Deutschland GmbH", False, "DE", None, "EU_VAT", "EUR", False, "DE900000001"),
+    ("ES01", "COMP Iberia SL", False, "ES", None, "EU_VAT", "EUR", False, "ESB90000001"), ("CA01", "COMP Canada Inc.", False, "CA", "QC", "CA_GST", "CAD", True, "CA900000001RT0001"),
+    ("US01", "COMP USA LLC", False, "US", "TX", "US_SALES", "USD", False, "US-00-9000001"), ("SG01", "COMP Asia Pte Ltd", False, "SG", None, "OTHER_VAT", "SGD", False, "SG90000001"),
 ]
 FX = {"EUR": "1", "CAD": "0.62", "USD": "0.86", "SGD": "0.67", "GBP": "1.15"}
 
@@ -94,6 +94,8 @@ SUPPLIERS = [
     ("S-LION", "Lion Office Pte Ltd", "SG", None, "SG00000001", None, "SGD", 30, "EMAIL", False),
     ("S-LONDON", "London Research Ltd", "GB", None, "GB000000001", "GB00 TEST 0000 0000 0000 01", "GBP", 30, "EMAIL", False),
 ]
+# Format in which each supplier sends invoices, UBL when not listed. PSFT does not know it, the reader recognises it from the file.
+SENDS = {**dict.fromkeys(("S-BUREAU", "S-SECUR", "S-IMMO", "S-CONV", "S-ENERGIE", "S-LEASE", "S-FUNK"), "HYBRID_PDF"), **dict.fromkeys(("S-BERATER", "S-FORDER"), "CII")}
 # code, name, supply, treatment, account, tax category, asset class, life, keywords
 CATEGORIES = [
     ("OFFICE", "Office supplies", "GOODS", "EXPENSE", "606300", "STANDARD", None, None, "paper pen chair office stationery toner coffee desk papier bureau stylo Stuhl Büro"),
@@ -152,7 +154,7 @@ FRAMEWORKS = [("K-IT", "IT equipment framework", "FR01", "S-ITPLUS", "marc", 400
 
 def load(db):
     for e in ENTS:
-        db.ins("ent", **dict(zip("ent_code name is_mother country state_province tax_regime currency proj_code_mandatory".split(), e)), psft_business_unit=e[0])
+        db.ins("ent", **dict(zip("ent_code name is_mother country state_province tax_regime currency proj_code_mandatory tax_id".split(), e)), psft_business_unit=e[0])
     for ga, (name, typ, local) in ACCTS.items():
         db.ins("group_acct", group_acct=ga, name=name, acct_type=typ)
         for e in ENTS:

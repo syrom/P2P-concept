@@ -7,12 +7,13 @@ export const Ctx = createContext(null);
 export const useApp = () => useContext(Ctx);
 const base = window.API_BASE.startsWith("__") ? "" : window.API_BASE;
 
-export async function call(path, { method = "GET", body, persona, raw } = {}) {
+export async function call(path, { method = "GET", body, persona, raw, file } = {}) {
   let r;
   try {
     r = await fetch(`${base}/api/${path}`, { method, headers: { ...(persona ? { "X-Persona": persona } : {}), ...(body && !raw ? { "Content-Type": "application/json" } : {}) }, body: body && !raw ? JSON.stringify(body) : body });
   } catch { throw new Error("The server cannot be reached. Please try again in a moment."); }
   const type = r.headers.get("content-type") || "";
+  if (r.ok && file) return r.blob();
   const d = type.includes("json") ? await r.json() : await r.text();
   if (!r.ok) { const e = new Error(typeof d.detail === "string" ? d.detail : "The input is not complete or not valid."); e.blocked = d.blocked; throw e; }
   return d;
@@ -34,7 +35,7 @@ export const day = (v) => v ? new Date(v.slice(0, 10) + "T00:00").toLocaleDateSt
 export const stamp = (v) => v ? `${day(v)}, ${v.slice(11, 16)}` : "–";
 export const nice = (s) => { const t = (s || "").replace(/_/g, " ").toLowerCase(); return t.charAt(0).toUpperCase() + t.slice(1); };
 const WORDS = { DPTMT_HIERARCHY: "Reporting line", PROJECT_OWNER: "Project owner", PROJECT_RUNTIME: "Chosen for this requisition", PROJECT_LEVEL: "Reporting line of the project owner", BUDGET_OVERRIDE: "Budget overrun", ONE_OFF: "One-off purchase", LONG_TERM: "Long-term contract", AMENDMENT: "Contract change", FIXED: "Fixed price", VARIABLE: "By use", INDEXED: "Tied to an index", CEILING: "Above the approved maximum", SETTLEMENT: "Correction outside the plan", AMOUNT: "Amount differs",
-  CATALOGUE: "Catalogue order", CARD: "Company card", NO_APPROVAL: "No order", BANK_MISMATCH: "Bank account differs", TAX_REVIEW: "Tax code missing", TAX_MISMATCH: "Tax differs", PSFT: "PSFT", KYRIBA: "KYRIBA", OK: "Within budget", OVER: "Over budget", BLOCKED: "Blocked", NO_BUDGET: "No budget" };
+  CATALOGUE: "Catalogue order", CARD: "Company card", NO_APPROVAL: "No order", BANK_MISMATCH: "Bank account differs", TAX_REVIEW: "Tax code missing", TAX_MISMATCH: "Tax differs", HYBRID_PDF: "PDF with embedded data", UBL: "UBL", CII: "CII", PSFT: "PSFT", KYRIBA: "KYRIBA", OK: "Within budget", OVER: "Over budget", BLOCKED: "Blocked", NO_BUDGET: "No budget" };
 export const word = (s) => WORDS[s] || nice(s);
 export const why = (s) => word(s.basis) + (s.level ? `, level ${s.level}` : "");
 const TONE = { Complete: "good", Rejected: "bad", Refused: "bad", "Budget blocked": "bad", "Running contract": "good", POSTED: "good", REFUSED: "bad", EXCEPTION: "warn", READY: "open", APPROVED: "good", REJECTED: "bad", PENDING: "open", ACTIVE: "good", HIGH: "bad", MEDIUM: "warn", LOW: "", OPEN: "open", ACCEPTED: "good", PROPOSED: "open", CHANGED: "warn" };

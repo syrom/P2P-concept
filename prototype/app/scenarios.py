@@ -162,13 +162,13 @@ def start(e: Engine, code):
         return e.raise_ceiling(s["who"], k["contract_id"], dict(up, reason=s["need"]["reason"]), code)
     if s["who"]:
         return e.submit(s["who"], need_of(e, s["need"]), code)
-    from . import ubl
+    from . import einvoice
     D = Decimal
-    sup = e.row("supplier", "supplier_id", "S-LOGI")
+    sup, ent = e.row("supplier", "supplier_id", "S-LOGI"), e.row("ent", "ent_code", "FR01")
     n = int(e.db.next_id("SN")[-4:])
-    xml = ubl.build(dict(number=f"LM-{n:05d}", issue_date=e.now.date(), currency="EUR", supplier_name=sup["name"], supplier_tax_id=sup["tax_id"], ent_code="FR01", doc_type="INVOICE", iban=sup["iban"],
-                         net=D(980), tax=D(196), lines=[dict(description="Repair of pallet truck", qty=D(1), unit_price=D(980), net=D(980), rate=D(20))]))
-    inv = e.intake(xml, "APPROVED_PLATFORM")
+    raw = einvoice.write(dict(number=f"LM-{n:05d}", issue_date=e.now.date(), currency="EUR", supplier_name=sup["name"], supplier_tax_id=sup["tax_id"], ent_code="FR01", buyer_name=ent["name"], buyer_tax_id=ent["tax_id"], doc_type="INVOICE", ibans=[sup["iban"]],
+                         net=D(980), tax=D(196), lines=[dict(description="Repair of pallet truck", qty=D(1), unit_price=D(980), net=D(980), rate=D(20))]), "HYBRID_PDF")
+    inv = e.intake(raw, "APPROVED_PLATFORM")
     txn = e.row("invoice", "invoice_id", inv)["txn_id"]
     e.db.upd("txn", dict(txn_id=txn), scenario=code)
     return txn

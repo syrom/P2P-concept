@@ -3,6 +3,7 @@ from datetime import date
 from decimal import Decimal as D
 
 import pytest
+from app import einvoice
 from app.contracts import revisions
 from app.engine import Engine
 from app.errors import Denied, Invalid
@@ -133,9 +134,8 @@ def test_two_open_invoices_count_together(fresh):
     post(fresh, txn)
     invoice(fresh, txn)  # above EUR 2,000 gross, so it waits for an accountant
     assert fresh.next_action(txn)["action"] == "post"
-    xml = fresh.db.val("SELECT source_xml FROM invoice WHERE txn_id = ? ORDER BY received_at LIMIT 1", txn)
-    no = fresh.db.val("SELECT supplier_invoice_no FROM invoice WHERE txn_id = ? ORDER BY received_at LIMIT 1", txn)
-    i = one(fresh, Engine.intake, xml.replace(no, "LATE-1"), txn)
+    raw = fresh.db.val("SELECT source_file FROM invoice WHERE txn_id = ? ORDER BY received_at LIMIT 1", txn)
+    i = one(fresh, Engine.intake, einvoice.write(dict(einvoice.read(raw), number="LATE-1")), txn)
     row = fresh.db.one("SELECT * FROM invoice WHERE supplier_invoice_no = 'LATE-1'")
     assert kinds(fresh, row) == {"CEILING", "SETTLEMENT"}, f"{i}: over the maximum, and for a month that is already paid"
 

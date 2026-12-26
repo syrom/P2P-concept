@@ -144,6 +144,7 @@ Legal entity (ENT) running its own books in PSFT.
 | `currency` | VARCHAR |  | Functional currency |
 | `proj_code_mandatory` | BOOLEAN |  | PROJ_CODE required on every requisition of this ENT |
 | `psft_business_unit` | VARCHAR |  | PSFT business unit |
+| `tax_id` | VARCHAR, optional |  | VAT ID, GST number or EIN printed as buyer on invoices |
 
 ### `group_acct`
 
@@ -872,8 +873,10 @@ Supplier invoice, advance invoice, credit note or card charge.
 | `status` | VARCHAR |  | RECEIVED, EXCEPTION, READY, RELEASED, POSTED, REFUSED |
 | `posted_by` | VARCHAR, optional |  | Accountant or SYSTEM for automatic posting |
 | `received_at` | TIMESTAMP |  | Arrival |
-| `source_xml` | VARCHAR, optional |  | Original structured invoice |
-| `source_sha256` | VARCHAR, optional |  | Fingerprint of the original |
+| `source_format` | VARCHAR |  | XML language, or a PDF with embedded XML |
+| `source_profile` | VARCHAR |  | Rule set named by the supplier, such as XRechnung 3.0 |
+| `source_file` | BYTEA |  | Original file, byte for byte |
+| `source_sha256` | VARCHAR |  | Fingerprint of the original |
 
 ### `invoice_line`
 

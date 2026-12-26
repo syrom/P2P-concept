@@ -14,7 +14,8 @@ CREATE TABLE ent (
   tax_regime VARCHAR NOT NULL CHECK (tax_regime IN ('EU_VAT','CA_GST','US_SALES','OTHER_VAT')), -- Tax family
   currency VARCHAR NOT NULL, -- Functional currency
   proj_code_mandatory BOOLEAN NOT NULL, -- PROJ_CODE required on every requisition of this ENT
-  psft_business_unit VARCHAR NOT NULL -- PSFT business unit
+  psft_business_unit VARCHAR NOT NULL, -- PSFT business unit
+  tax_id VARCHAR UNIQUE -- VAT ID, GST number or EIN printed as buyer on invoices
 );
 -- @table group_acct | GROUP_ACCTS, the group IFRS chart of accounts
 CREATE TABLE group_acct (
@@ -421,8 +422,10 @@ CREATE TABLE invoice (
   status VARCHAR NOT NULL, -- RECEIVED, EXCEPTION, READY, RELEASED, POSTED, REFUSED
   posted_by VARCHAR, -- Accountant or SYSTEM for automatic posting
   received_at TIMESTAMP NOT NULL, -- Arrival
-  source_xml VARCHAR, -- Original structured invoice
-  source_sha256 VARCHAR -- Fingerprint of the original
+  source_format VARCHAR NOT NULL CHECK (source_format IN ('UBL','CII','HYBRID_PDF')), -- XML language, or a PDF with embedded XML
+  source_profile VARCHAR NOT NULL, -- Rule set named by the supplier, such as XRechnung 3.0
+  source_file BYTEA NOT NULL, -- Original file, byte for byte
+  source_sha256 VARCHAR NOT NULL -- Fingerprint of the original
 );
 -- @table invoice_line | Invoice line, coded and matched on its own
 CREATE TABLE invoice_line (

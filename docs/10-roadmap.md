@@ -41,7 +41,8 @@ Answered on 26 December 2026.
 
 - No real sign-in. Everyone can read everything. The reading rights exist and are tested in the target database, PostgreSQL.
 - PSFT, KYRIBA and the supplier side are simulated.
-- Invoices are read in UBL only. PunchOut and PDF reading are missing.
+- E-invoices are checked for correct sums, not for every rule of the standard. PDFs without embedded data cannot be read ([issue 21](https://github.com/syrom/P2P-concept/issues/21)). PunchOut is missing.
+- An invoice line without a reference to the order line is not matched automatically. The purchaser decides.
 - Contracts by use compare amounts, not meter readings or unit prices. All instalments of a contract have the same expected amount, also for heating in winter.
 - Index clauses use one index with a yearly adjustment. Quarterly adjustment, minimum thresholds and mixed formulas are missing. Index values are typed in, not fetched.
 - Budget is only committed for years that already have a budget.
