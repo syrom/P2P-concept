@@ -143,7 +143,7 @@ def test_prototype_data_satisfies_the_target_schema(demo):
 # ---- reading and writing rights -------------------------------------------------
 KEYS = dict(txn="txn_id", requisition="pr_id", requisition_line="pr_id", approval_step="step_id", rfq="rfq_id", rfq_bid="rfq_id", purchase_order="po_id", po_line="po_id",
             receipt="receipt_id", receipt_line="receipt_id", contract="contract_id", contract_schedule="contract_id", invoice="invoice_id", invoice_line="invoice_id",
-            invoice_tax="invoice_id", invoice_exception="exception_id", posting_line="invoice_id", asset_candidate="asset_id", deferral="invoice_id",
+            invoice_tax="invoice_id", invoice_exception="exception_id", posting_line="invoice_id", asset_candidate="asset_id", deferral="invoice_id", psft_voucher="invoice_id",
             advance_settlement="final_invoice_id", budget="budget_id", commitment="commitment_id", outbound_message="message_id", event_log="seq", event_text="seq",
             ledger_anchor="anchor_hour", control_alert="alert_id", ai_suggestion="suggestion_id", invoice_reading="reading_id")
 
@@ -181,7 +181,7 @@ def expected(src, who):
     see["receipt"] = {r["receipt_id"] for r in T["receipt"] if r["po_id"] in see["purchase_order"]}
     for child, parent, key in [("requisition_line", "requisition", "pr_id"), ("approval_step", "requisition", "pr_id"), ("po_line", "purchase_order", "po_id"), ("receipt_line", "receipt", "receipt_id"),
                                ("contract_schedule", "contract", "contract_id"), ("event_text", "event_log", "seq"), ("commitment", "budget", "budget_id"), ("advance_settlement", "invoice", "final_invoice_id"),
-                               *((t, "invoice", "invoice_id") for t in ("invoice_line", "invoice_tax", "invoice_exception", "posting_line", "asset_candidate", "deferral"))]:
+                               *((t, "invoice", "invoice_id") for t in ("invoice_line", "invoice_tax", "invoice_exception", "posting_line", "asset_candidate", "deferral", "psft_voucher"))]:
         see[child] = {r[KEYS[child]] for r in T[child] if r[key] in see[parent]}
     return see
 
@@ -490,3 +490,20 @@ def test_whoever_bought_does_not_release_the_invoice(demo):
             pg.execute(copy, (who, r["invoice_id"]))
     with pg.transaction(force_rollback=True):
         pg.execute(copy, ("yves", r["invoice_id"]))
+
+
+def test_persons_queue_messages_and_only_the_worker_answers(demo):
+    """A signed-in accountant can put a refused voucher back into the queue, but can neither confirm it nor change its content."""
+    pg, src = demo
+    m = src.one("SELECT message_id, ref_id FROM outbound_message JOIN txn USING (txn_id) WHERE ent_code = 'FR01' AND message_type = 'VOUCHER' ORDER BY 1 LIMIT 1")
+    who = src.val("SELECT person_id FROM role_assignment WHERE role = 'ACCOUNTANT' AND ent_code = 'FR01' ORDER BY 1 LIMIT 1")
+    change = "UPDATE outbound_message SET status = %s WHERE message_id = %s"
+    with As(pg, who) as a:
+        assert a.changed(change, "QUEUED", m["message_id"]) == 0, "a confirmed message stays as it is"
+        assert a.changed("UPDATE outbound_message SET payload = '{}' WHERE message_id = %s", m["message_id"]) is None
+        assert a.changed("UPDATE psft_voucher SET voucher_id = 'X' WHERE invoice_id = %s", m["ref_id"]) is None
+        pg.execute("RESET ROLE")
+        pg.execute(change, ("FAILED", m["message_id"]))
+        pg.execute("SET LOCAL ROLE p2p_app")
+        assert a.changed(change, "CONFIRMED", m["message_id"]) is None
+        assert a.changed(change, "QUEUED", m["message_id"]) == 1

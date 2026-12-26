@@ -111,7 +111,7 @@ PROCESSES = {
             ("review", "hand_over"), ("hand_over", "end_posted"),
         ]),
     "post_and_hand_over": dict(
-        name="Post and hand over by payment type", lanes=[SYS, "PSFT and KYRIBA"], rows={SYS: 5},
+        name="Post and hand over by payment type", lanes=[SYS, "PSFT and KYRIBA", ACC], rows={SYS: 5},
         nodes={
             "start_release": ("start", "Invoice released", SYS, 0, {"row": 2}),
             "gw_type": ("gw", "Payment type?", SYS, 1, {"row": 2}),
@@ -121,9 +121,12 @@ PROCESSES = {
             "pay_advance": ("service", "Book advance, deduct later", SYS, 2, {"row": 3}),
             "pay_credit": ("service", "Offset credit note", SYS, 2, {"row": 4}),
             "gw_join": ("gw", "", SYS, 3, {"row": 2}),
-            "send_psft": ("service", "Load voucher and asset data", "PSFT and KYRIBA", 4),
-            "send_kyriba": ("service", "Send payment forecast", "PSFT and KYRIBA", 5),
-            "end_handed": ("end", "Handed over", "PSFT and KYRIBA", 6),
+            "send_psft": ("service", "Load voucher data", "PSFT and KYRIBA", 4),
+            "read_answer": ("service", "Read answer of PSFT", "PSFT and KYRIBA", 5),
+            "gw_voucher": ("gw", "Voucher created?", "PSFT and KYRIBA", 6),
+            "correct_voucher": ("user", "Correct in PSFT, send again", ACC, 6),
+            "send_kyriba": ("service", "Send payment forecast", "PSFT and KYRIBA", 7),
+            "end_handed": ("end", "Handed over", "PSFT and KYRIBA", 8),
         },
         flows=[
             ("start_release", "gw_type"),
@@ -133,7 +136,8 @@ PROCESSES = {
             ("gw_type", "pay_advance", "Advance", "paymentType == 'ADVANCE'"),
             ("gw_type", "pay_credit", "Credit", "paymentType == 'CREDIT_NOTE'"),
             ("pay_standard", "gw_join"), ("pay_direct_debit", "gw_join"), ("pay_card", "gw_join"), ("pay_advance", "gw_join"), ("pay_credit", "gw_join"),
-            ("gw_join", "send_psft"), ("send_psft", "send_kyriba"), ("send_kyriba", "end_handed"),
+            ("gw_join", "send_psft"), ("send_psft", "read_answer"), ("read_answer", "gw_voucher"),
+            ("gw_voucher", "send_kyriba", "Yes", "voucherOk == true"), ("gw_voucher", "correct_voucher", "No", "voucherOk == false"), ("correct_voucher", "send_psft"), ("send_kyriba", "end_handed"),
         ]),
     "long_term_contract": dict(
         name="Long-term contract", lanes=[PUR, APP, SYS],
@@ -196,10 +200,11 @@ PROCESSES = {
             "start_daily": ("start", "Every day", SYS, 0),
             "apply_substitutes": ("service", "Start and end substitutions", SYS, 1),
             "run_controls": ("service", "Run automatic controls", SYS, 2),
-            "verify_chain": ("service", "Verify event log", SYS, 3),
-            "end_daily": ("end", "Day checked", SYS, 4),
+            "compare_psft": ("service", "Compare with PSFT", SYS, 3),
+            "verify_chain": ("service", "Verify event log", SYS, 4),
+            "end_daily": ("end", "Day checked", SYS, 5),
         },
-        flows=[("start_daily", "apply_substitutes"), ("apply_substitutes", "run_controls"), ("run_controls", "verify_chain"), ("verify_chain", "end_daily")]),
+        flows=[("start_daily", "apply_substitutes"), ("apply_substitutes", "run_controls"), ("run_controls", "compare_psft"), ("compare_psft", "verify_chain"), ("verify_chain", "end_daily")]),
     "log_seal": dict(
         name="Hourly seal of the event log", lanes=[SYS],
         nodes={

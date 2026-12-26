@@ -348,7 +348,7 @@ BEGIN
     -- A page shows bank accounts and prices. Without a known order every accountant can take it.
     ('invoice_reading', 'ent_code IN {AP} OR ent_code IS NULL AND EXISTS (SELECT p2p_ents(''ACCOUNTANT'', ''SUPERVISOR''))', 'ent_code IN {ACC} OR ent_code IS NULL AND EXISTS (SELECT p2p_ents(''ACCOUNTANT''))', NULL),
     ('invoice_line', '{INV}', '{INV_ACT}', NULL), ('invoice_tax', '{INV}', '{INV_ACT}', NULL), ('invoice_exception', '{INV}', '{INV_ACT}', NULL),
-    ('posting_line', '{INV}', '{INV_ACT}', NULL), ('asset_candidate', '{INV}', '{INV_ACT}', NULL), ('deferral', '{INV}', '{INV_ACT}', NULL),
+    ('posting_line', '{INV}', '{INV_ACT}', NULL), ('asset_candidate', '{INV}', '{INV_ACT}', NULL), ('deferral', '{INV}', '{INV_ACT}', NULL), ('psft_voucher', '{INV}', NULL, NULL),
     ('advance_settlement', 'EXISTS (SELECT 1 FROM invoice x WHERE x.invoice_id = {T}.final_invoice_id)',
                            'EXISTS (SELECT 1 FROM invoice x WHERE x.invoice_id = {T}.final_invoice_id AND x.ent_code IN {ACT})', NULL),
     ('budget', 'ent_code IN {ALL} OR budget_id IN (SELECT p2p_budgets())', NULL, NULL),
@@ -396,6 +396,11 @@ BEGIN
     IF p.changes IS NOT NULL THEN EXECUTE format('CREATE POLICY person_changes ON %I FOR UPDATE TO p2p_app USING (%s)', p.t, p.changes); END IF;
   END LOOP;
 END $$;
+-- A person writes messages into the queue and puts a refused one back. Only the worker sends them and records an answer.
+CREATE POLICY person_queues ON outbound_message AS RESTRICTIVE FOR INSERT TO p2p_app WITH CHECK (status = 'QUEUED' AND attempts = 0 AND answered_at IS NULL);
+CREATE POLICY person_repeats ON outbound_message AS RESTRICTIVE FOR UPDATE TO p2p_app USING (status = 'FAILED') WITH CHECK (status = 'QUEUED');
+REVOKE UPDATE ON outbound_message FROM p2p_app;
+GRANT UPDATE (status) ON outbound_message TO p2p_app;
 
 -- 7. Indexes for the main worklists and controls --------------------------------
 CREATE INDEX ix_step_open ON approval_step (acting_id, status);

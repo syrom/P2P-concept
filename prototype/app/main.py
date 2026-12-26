@@ -206,6 +206,7 @@ def one_txn(txn: str):
             i["exceptions"] = db.q("SELECT * FROM invoice_exception WHERE invoice_id = ? ORDER BY exception_id", n)
             i["postings"] = db.q("SELECT p.*, l.name FROM posting_line p LEFT JOIN local_acct l ON l.local_acct = p.local_acct AND l.ent_code = ? WHERE invoice_id = ? ORDER BY seq", i["ent_code"], n)
             i["assets"] = db.q("SELECT * FROM asset_candidate WHERE invoice_id = ?", n)
+            i["psft"] = db.one("SELECT * FROM psft_voucher WHERE invoice_id = ?", n)
             i["deferrals"] = db.q("SELECT * FROM deferral WHERE invoice_id = ? ORDER BY period", n)
         t["readings"] = db.q("SELECT reading_id, method, status, received_at, checked_by, checked_at, invoice_id, second_person FROM invoice_reading WHERE txn_id = ? ORDER BY reading_id", txn)
         t["messages"] = db.q("SELECT * FROM outbound_message WHERE txn_id = ? ORDER BY message_id", txn)
@@ -366,6 +367,7 @@ def finance():
     with unit() as e:
         return out(dict(
             invoices=db.q("SELECT i.* EXCLUDE (source_file), s.name AS supplier FROM invoice i JOIN supplier s USING (supplier_id) ORDER BY invoice_id DESC"),
+            vouchers=db.q("SELECT * FROM psft_voucher ORDER BY invoice_id DESC"),
             messages=db.q("SELECT * FROM outbound_message ORDER BY message_id DESC"), accruals=e.accruals(),
             assets=db.q("SELECT a.*, i.txn_id FROM asset_candidate a JOIN invoice i USING (invoice_id) ORDER BY asset_id DESC"),
             tax=db.q("""SELECT i.ent_code, i.currency, t.tax_code, t.treatment, t.rate, SUM(t.base_amount) AS base, SUM(t.tax_amount) AS tax, SUM(t.recoverable_amount) AS recoverable, MIN(t.legal_ref) AS legal_ref
@@ -460,7 +462,8 @@ def controls():
         both = db.q("""SELECT p.name, a.ent_code, STRING_AGG(a.role, ', ' ORDER BY a.role) AS roles FROM role_assignment a JOIN person p USING (person_id)
                        WHERE a.role IN ('PURCHASER', 'ACCOUNTANT', 'SUPERVISOR') GROUP BY 1, 2 HAVING COUNT(DISTINCT a.role) > 1""")
         return out(dict(chain=e.verify_chain(), tampered=bool(db.state("tamper")), alerts=[a | dict(detail=e.named(a["detail"])) for a in db.q("SELECT * FROM control_alert ORDER BY status, alert_id DESC")],
-                        anchors=db.q("SELECT * FROM ledger_anchor ORDER BY anchor_hour DESC LIMIT 100"), role_conflicts=both, ai=db.q("SELECT * FROM ai_suggestion ORDER BY suggestion_id DESC"),
+                        anchors=db.q("SELECT * FROM ledger_anchor ORDER BY anchor_hour DESC LIMIT 100"), role_conflicts=both,
+                        failed=db.q("SELECT seq, business_key, action, process_id, node_id, created_at FROM process_command WHERE status = 'FAILED' ORDER BY seq"), ai=db.q("SELECT * FROM ai_suggestion ORDER BY suggestion_id DESC"),
                         events=e.readable(db.q("SELECT seq, occurred_at, actor_id, actor_role, action, txn_id, doc_id, hash FROM event_log ORDER BY seq DESC LIMIT 60")), policies=db.q("SELECT * FROM policy ORDER BY policy_key"),
                         levels=db.q("SELECT level, above_eur, STRING_AGG(ent_code, ', ' ORDER BY ent_code) AS ents FROM approval_level WHERE valid_to IS NULL OR valid_to >= ? GROUP BY 1, 2 ORDER BY 1, 2", e.now.date())))
 
@@ -469,6 +472,13 @@ def controls():
 def run_controls(x_persona: str = Header()):
     with unit(x_persona, None, "run controls") as e:
         return e.run_controls(x_persona)
+
+
+@app.post("/api/controls/commands/{seq}/retry")
+def retry(seq: int, x_persona: str = Header()):
+    with unit(x_persona, None, "repeat a command") as e:
+        e.retry_command(x_persona, seq)
+    return dict(ok=True)
 
 
 @app.post("/api/controls/alerts/{alert}")

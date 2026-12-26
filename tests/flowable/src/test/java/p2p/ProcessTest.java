@@ -38,7 +38,7 @@ class ProcessTest {
                 String topic = job.getJobHandlerConfiguration();
                 var got = engine.getManagementService().createExternalWorkerJobAcquireBuilder().topic(topic, java.time.Duration.ofMinutes(1)).acquireAndLock(1, "w");
                 for (var j : got) {
-                    engine.getManagementService().createExternalWorkerCompletionBuilder(j.getId(), "w").variables(results.getOrDefault(j.getElementId(), Map.of())).complete();
+                    engine.getManagementService().createExternalWorkerCompletionBuilder(j.getId(), "w").variables(results.getOrDefault(j.getElementId(), j.getElementId().equals("read_answer") ? Map.of("voucherOk", true) : Map.of())).complete();
                     done.add(j.getElementId());
                     moved = true;
                 }
@@ -169,6 +169,19 @@ class ProcessTest {
     }
 
     @Test
+    void aRefusedVoucherWaitsForThePerson() {
+        var pi = start("invoice_to_voucher", Map.of());
+        var results = new HashMap<>(noInvoiceIssues());
+        results.put("read_answer", Map.of("voucherOk", false));
+        var done = run(results);
+        assertTrue(done.contains("send_psft") && !done.contains("send_kyriba"), done.toString());
+        complete("correct_voucher", Map.of());
+        done = run(Map.of());
+        assertTrue(done.containsAll(List.of("send_psft", "read_answer", "send_kyriba")), done.toString());
+        assertEnded(pi, "end_posted");
+    }
+
+    @Test
     void invoiceExceptionsReachTheRightRole() {
         var pi = start("invoice_to_voucher", Map.of());
         run(Map.of("match", Map.of("exceptions", true, "exceptionOwner", "PURCHASER", "autoPost", false, "paymentType", "STANDARD")));
@@ -228,7 +241,7 @@ class ProcessTest {
     @Test
     void supervisionRunsWithoutPersons() {
         var pi = start("supervision", Map.of());
-        assertEquals(List.of("apply_substitutes", "run_controls", "verify_chain"), run(Map.of()));
+        assertEquals(List.of("apply_substitutes", "run_controls", "compare_psft", "verify_chain"), run(Map.of()));
         assertEnded(pi, "end_daily");
         var hour = start("log_seal", Map.of());
         assertEquals(List.of("check_new", "anchor"), run(Map.of("check_new", Map.of("chainOk", true))));

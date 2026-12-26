@@ -2,7 +2,7 @@
 
 Generated from [`db/core.sql`](../db/core.sql) by `tools/build_docs.py`. Change the SQL, not this file.
 
-The model has 52 tables in 8 domains. The same SQL runs on PostgreSQL (target) and DuckDB (prototype). An automated test loads all prototype data into PostgreSQL with every foreign key and check active.
+The model has 53 tables in 8 domains. The same SQL runs on PostgreSQL (target) and DuckDB (prototype). An automated test loads all prototype data into PostgreSQL with every foreign key and check active.
 
 ## The whole in one picture
 
@@ -841,6 +841,8 @@ erDiagram
   INVOICE ||--o{ POSTING_LINE : ""
   INVOICE ||--o{ ASSET_CANDIDATE : ""
   INVOICE ||--o{ DEFERRAL : ""
+  INVOICE ||--o{ PSFT_VOUCHER : ""
+  OUTBOUND_MESSAGE ||--o{ PSFT_VOUCHER : ""
   INVOICE {
     string invoice_id PK
     string txn_id FK
@@ -893,6 +895,10 @@ erDiagram
   OUTBOUND_MESSAGE {
     string message_id PK
     string txn_id FK
+  }
+  PSFT_VOUCHER {
+    string invoice_id PK, FK
+    string message_id FK
   }
 ```
 
@@ -1065,8 +1071,26 @@ Transactional outbox to other systems.
 | `message_type` | VARCHAR |  | Message type |
 | `ref_id` | VARCHAR |  | Source document |
 | `payload` | VARCHAR |  | JSON payload |
-| `status` | VARCHAR |  | QUEUED, SENT, CONFIRMED or FAILED |
+| `status` | VARCHAR |  | SENT is final where the receiver does not answer |
+| `attempts` | INTEGER |  | How often it was sent |
+| `error` | VARCHAR, optional |  | Last refusal by the receiver, in its words |
 | `created_at` | TIMESTAMP |  | Created |
+| `sent_at` | TIMESTAMP, optional |  | Last sent |
+| `answered_at` | TIMESTAMP, optional |  | Last answer |
+
+### `psft_voucher`
+
+What PSFT reported back about a posted invoice.
+
+| Column | Type | Key | Meaning |
+| --- | --- | --- | --- |
+| `invoice_id` | VARCHAR | PK, FK to `invoice` | Invoice |
+| `message_id` | VARCHAR | FK to `outbound_message` | Message that PSFT accepted |
+| `business_unit` | VARCHAR |  | PSFT business unit |
+| `voucher_id` | VARCHAR |  | Voucher number in PSFT |
+| `confirmed_at` | TIMESTAMP |  | Received |
+| `payment_status` | VARCHAR |  | As reported by PSFT; NONE for a card purchase, which the card statement settles |
+| `paid_on` | DATE, optional |  | Payment date reported by PSFT |
 
 ## Audit, control and AI
 

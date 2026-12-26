@@ -3,28 +3,32 @@
 <collaboration id="collab_supervision"><participant id="pool_supervision" name="Daily supervision run" processRef="supervision"/></collaboration>
 <process id="supervision" name="Daily supervision run" isExecutable="true">
 <laneSet>
-<lane id="lane_supervision_0" name="P2P system"><flowNodeRef>start_daily</flowNodeRef><flowNodeRef>apply_substitutes</flowNodeRef><flowNodeRef>run_controls</flowNodeRef><flowNodeRef>verify_chain</flowNodeRef><flowNodeRef>end_daily</flowNodeRef></lane>
+<lane id="lane_supervision_0" name="P2P system"><flowNodeRef>start_daily</flowNodeRef><flowNodeRef>apply_substitutes</flowNodeRef><flowNodeRef>run_controls</flowNodeRef><flowNodeRef>compare_psft</flowNodeRef><flowNodeRef>verify_chain</flowNodeRef><flowNodeRef>end_daily</flowNodeRef></lane>
 </laneSet>
 <startEvent id="start_daily" name="Every day"/>
 <serviceTask id="apply_substitutes" name="Start and end substitutions" flowable:type="external-worker" flowable:topic="supervision.apply_substitutes"/>
 <serviceTask id="run_controls" name="Run automatic controls" flowable:type="external-worker" flowable:topic="supervision.run_controls"/>
+<serviceTask id="compare_psft" name="Compare with PSFT" flowable:type="external-worker" flowable:topic="supervision.compare_psft"/>
 <serviceTask id="verify_chain" name="Verify event log" flowable:type="external-worker" flowable:topic="supervision.verify_chain"/>
 <endEvent id="end_daily" name="Day checked"/>
 <sequenceFlow id="f_supervision_0" sourceRef="start_daily" targetRef="apply_substitutes"></sequenceFlow>
 <sequenceFlow id="f_supervision_1" sourceRef="apply_substitutes" targetRef="run_controls"></sequenceFlow>
-<sequenceFlow id="f_supervision_2" sourceRef="run_controls" targetRef="verify_chain"></sequenceFlow>
-<sequenceFlow id="f_supervision_3" sourceRef="verify_chain" targetRef="end_daily"></sequenceFlow>
+<sequenceFlow id="f_supervision_2" sourceRef="run_controls" targetRef="compare_psft"></sequenceFlow>
+<sequenceFlow id="f_supervision_3" sourceRef="compare_psft" targetRef="verify_chain"></sequenceFlow>
+<sequenceFlow id="f_supervision_4" sourceRef="verify_chain" targetRef="end_daily"></sequenceFlow>
 </process>
 <bpmndi:BPMNDiagram id="dia_supervision"><bpmndi:BPMNPlane id="plane_supervision" bpmnElement="collab_supervision">
-<bpmndi:BPMNShape id="s_pool_supervision" bpmnElement="pool_supervision" isHorizontal="true"><omgdc:Bounds x="72" y="48" width="910" height="116"/></bpmndi:BPMNShape>
-<bpmndi:BPMNShape id="s_lane_supervision_0" bpmnElement="lane_supervision_0" isHorizontal="true"><omgdc:Bounds x="102" y="48" width="880" height="116"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_pool_supervision" bpmnElement="pool_supervision" isHorizontal="true"><omgdc:Bounds x="72" y="48" width="1078" height="116"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_lane_supervision_0" bpmnElement="lane_supervision_0" isHorizontal="true"><omgdc:Bounds x="102" y="48" width="1048" height="116"/></bpmndi:BPMNShape>
 <bpmndi:BPMNShape id="s_start_daily" bpmnElement="start_daily"><omgdc:Bounds x="208.0" y="88.0" width="36" height="36"/></bpmndi:BPMNShape>
 <bpmndi:BPMNShape id="s_apply_substitutes" bpmnElement="apply_substitutes"><omgdc:Bounds x="329.0" y="75.0" width="130" height="62"/></bpmndi:BPMNShape>
 <bpmndi:BPMNShape id="s_run_controls" bpmnElement="run_controls"><omgdc:Bounds x="497.0" y="75.0" width="130" height="62"/></bpmndi:BPMNShape>
-<bpmndi:BPMNShape id="s_verify_chain" bpmnElement="verify_chain"><omgdc:Bounds x="665.0" y="75.0" width="130" height="62"/></bpmndi:BPMNShape>
-<bpmndi:BPMNShape id="s_end_daily" bpmnElement="end_daily"><omgdc:Bounds x="880.0" y="88.0" width="36" height="36"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_compare_psft" bpmnElement="compare_psft"><omgdc:Bounds x="665.0" y="75.0" width="130" height="62"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_verify_chain" bpmnElement="verify_chain"><omgdc:Bounds x="833.0" y="75.0" width="130" height="62"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_end_daily" bpmnElement="end_daily"><omgdc:Bounds x="1048.0" y="88.0" width="36" height="36"/></bpmndi:BPMNShape>
 <bpmndi:BPMNEdge id="e_supervision_0" bpmnElement="f_supervision_0"><omgdi:waypoint x="244.0" y="106.0"/><omgdi:waypoint x="329.0" y="106.0"/></bpmndi:BPMNEdge>
 <bpmndi:BPMNEdge id="e_supervision_1" bpmnElement="f_supervision_1"><omgdi:waypoint x="459.0" y="106.0"/><omgdi:waypoint x="497.0" y="106.0"/></bpmndi:BPMNEdge>
 <bpmndi:BPMNEdge id="e_supervision_2" bpmnElement="f_supervision_2"><omgdi:waypoint x="627.0" y="106.0"/><omgdi:waypoint x="665.0" y="106.0"/></bpmndi:BPMNEdge>
-<bpmndi:BPMNEdge id="e_supervision_3" bpmnElement="f_supervision_3"><omgdi:waypoint x="795.0" y="106.0"/><omgdi:waypoint x="880.0" y="106.0"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="e_supervision_3" bpmnElement="f_supervision_3"><omgdi:waypoint x="795.0" y="106.0"/><omgdi:waypoint x="833.0" y="106.0"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="e_supervision_4" bpmnElement="f_supervision_4"><omgdi:waypoint x="963.0" y="106.0"/><omgdi:waypoint x="1048.0" y="106.0"/></bpmndi:BPMNEdge>
 </bpmndi:BPMNPlane></bpmndi:BPMNDiagram></definitions>

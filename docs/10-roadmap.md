@@ -7,7 +7,7 @@ The order matters more than dates. A schedule needs the team size and PSFT's rel
 | Step | Content | Finished when |
 | --- | --- | --- |
 | 0. Decide | Open points below, e-invoicing platform, test load into PSFT, comparison with PeopleSoft eProcurement | One voucher of each payment type is in the PSFT test system. Decision to build confirmed |
-| 1. Foundation | PostgreSQL, Flowable, sign-in, rights, interfaces HRTB and PSFT, automated builds | All 35 test cases run on the target platform |
+| 1. Foundation | PostgreSQL, Flowable, sign-in, rights, interfaces HRTB and PSFT, automated builds | All 36 test cases run on the target platform |
 | 2. Pilot | MOTHER, one department, catalogue and one-off purchases, standard payment | One full month closed. Internal audit has checked the evidence |
 | 3. Full scope in France | Long-term contracts, sourcing, advances, direct debit, card, assets | All payment types in live use |
 | 4. EU ENTs | Country by country, with tax rules, accounts, languages, works councils | Country checklist signed by tax and legal |

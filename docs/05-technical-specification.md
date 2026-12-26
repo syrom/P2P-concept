@@ -87,7 +87,7 @@ stateDiagram-v2
 - **Tasks can repeat.** A worker may receive a task twice. The result of every task is stored with its job number (`process_step`), so a repeat returns the stored result and has no second effect.
 - **Approvals can change hands.** When an absence starts or ends, the rules decide again who takes the open steps. The command `ASSIGN` gives the open task to that person and updates the approver list for the tasks that follow. The number of steps never changes.
 - **One instalment at a time.** A contract waits for the due date and then for the invoice. An early invoice brings the date forward. A second one, while the first is open, needs a decision by a purchaser. A correction of a past period never uses up an instalment.
-- **One set of files.** The prototype follows the same BPMN files in its built-in mode. A test plays all 35 cases both ways and compares every step.
+- **One set of files.** The prototype follows the same BPMN files in its built-in mode. A test plays all 36 cases both ways and compares every step.
 - **Asynchronous executor must be on.** A finished external task only queues the next step. Without the executor, processes stand still.
 - **Versions.** A new process version applies to new purchases. Running ones finish on their old version, except when a legal change requires migration.
 - **Drift check.** The daily control run compares the open steps in Flowable with those of the documents and raises the finding "Process out of step" when they differ. It waits one second before it reads Flowable and leaves purchases that moved in the meantime for the next run, so that a step in progress does not look lost.
@@ -216,7 +216,7 @@ All ENTs share one installation. For the group's data volume, one cluster is eno
 | Test | Result |
 | --- | --- |
 | BPMN and DMN files on the Flowable 8.0.0 engine | 14 of 14 passed |
-| Business rules driven by a Flowable 8.0.0 server: all 35 cases equal to the built-in mode, early and second contract invoice, substitutes for running approvals, lost process, broken connections | 5 of 5 passed |
+| Business rules driven by a Flowable 8.0.0 server: all 36 cases equal to the built-in mode, early and second contract invoice, substitutes for running approvals, lost process, broken connections | 5 of 5 passed |
 | SQL model, triggers, reading and writing rights of every person, full demo data on PostgreSQL 19 | 21 of 21 passed |
 | Prototype functions | All passed, see [Test cases](09-test-cases.md) |
 | Load, failover, penetration, real PSFT load | Not done. They need COMP's environment |

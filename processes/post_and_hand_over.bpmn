@@ -4,7 +4,8 @@
 <process id="post_and_hand_over" name="Post and hand over by payment type" isExecutable="true">
 <laneSet>
 <lane id="lane_post_and_hand_over_0" name="P2P system"><flowNodeRef>start_release</flowNodeRef><flowNodeRef>gw_type</flowNodeRef><flowNodeRef>pay_standard</flowNodeRef><flowNodeRef>pay_direct_debit</flowNodeRef><flowNodeRef>pay_card</flowNodeRef><flowNodeRef>pay_advance</flowNodeRef><flowNodeRef>pay_credit</flowNodeRef><flowNodeRef>gw_join</flowNodeRef></lane>
-<lane id="lane_post_and_hand_over_1" name="PSFT and KYRIBA"><flowNodeRef>send_psft</flowNodeRef><flowNodeRef>send_kyriba</flowNodeRef><flowNodeRef>end_handed</flowNodeRef></lane>
+<lane id="lane_post_and_hand_over_1" name="PSFT and KYRIBA"><flowNodeRef>send_psft</flowNodeRef><flowNodeRef>read_answer</flowNodeRef><flowNodeRef>gw_voucher</flowNodeRef><flowNodeRef>send_kyriba</flowNodeRef><flowNodeRef>end_handed</flowNodeRef></lane>
+<lane id="lane_post_and_hand_over_2" name="AP accountant"><flowNodeRef>correct_voucher</flowNodeRef></lane>
 </laneSet>
 <startEvent id="start_release" name="Invoice released"/>
 <exclusiveGateway id="gw_type" name="Payment type?"/>
@@ -14,7 +15,10 @@
 <serviceTask id="pay_advance" name="Book advance, deduct later" flowable:type="external-worker" flowable:topic="post_and_hand_over.pay_advance"/>
 <serviceTask id="pay_credit" name="Offset credit note" flowable:type="external-worker" flowable:topic="post_and_hand_over.pay_credit"/>
 <exclusiveGateway id="gw_join" name=""/>
-<serviceTask id="send_psft" name="Load voucher and asset data" flowable:type="external-worker" flowable:topic="post_and_hand_over.send_psft"/>
+<serviceTask id="send_psft" name="Load voucher data" flowable:type="external-worker" flowable:topic="post_and_hand_over.send_psft"/>
+<serviceTask id="read_answer" name="Read answer of PSFT" flowable:type="external-worker" flowable:topic="post_and_hand_over.read_answer"/>
+<exclusiveGateway id="gw_voucher" name="Voucher created?"/>
+<userTask id="correct_voucher" name="Correct in PSFT, send again" flowable:candidateGroups="ACCOUNTANT"/>
 <serviceTask id="send_kyriba" name="Send payment forecast" flowable:type="external-worker" flowable:topic="post_and_hand_over.send_kyriba"/>
 <endEvent id="end_handed" name="Handed over"/>
 <sequenceFlow id="f_post_and_hand_over_0" sourceRef="start_release" targetRef="gw_type"></sequenceFlow>
@@ -29,13 +33,18 @@
 <sequenceFlow id="f_post_and_hand_over_9" sourceRef="pay_advance" targetRef="gw_join"></sequenceFlow>
 <sequenceFlow id="f_post_and_hand_over_10" sourceRef="pay_credit" targetRef="gw_join"></sequenceFlow>
 <sequenceFlow id="f_post_and_hand_over_11" sourceRef="gw_join" targetRef="send_psft"></sequenceFlow>
-<sequenceFlow id="f_post_and_hand_over_12" sourceRef="send_psft" targetRef="send_kyriba"></sequenceFlow>
-<sequenceFlow id="f_post_and_hand_over_13" sourceRef="send_kyriba" targetRef="end_handed"></sequenceFlow>
+<sequenceFlow id="f_post_and_hand_over_12" sourceRef="send_psft" targetRef="read_answer"></sequenceFlow>
+<sequenceFlow id="f_post_and_hand_over_13" sourceRef="read_answer" targetRef="gw_voucher"></sequenceFlow>
+<sequenceFlow id="f_post_and_hand_over_14" sourceRef="gw_voucher" targetRef="send_kyriba" name="Yes"><conditionExpression xsi:type="tFormalExpression">${voucherOk == true}</conditionExpression></sequenceFlow>
+<sequenceFlow id="f_post_and_hand_over_15" sourceRef="gw_voucher" targetRef="correct_voucher" name="No"><conditionExpression xsi:type="tFormalExpression">${voucherOk == false}</conditionExpression></sequenceFlow>
+<sequenceFlow id="f_post_and_hand_over_16" sourceRef="correct_voucher" targetRef="send_psft"></sequenceFlow>
+<sequenceFlow id="f_post_and_hand_over_17" sourceRef="send_kyriba" targetRef="end_handed"></sequenceFlow>
 </process>
 <bpmndi:BPMNDiagram id="dia_post_and_hand_over"><bpmndi:BPMNPlane id="plane_post_and_hand_over" bpmnElement="collab_post_and_hand_over">
-<bpmndi:BPMNShape id="s_pool_post_and_hand_over" bpmnElement="pool_post_and_hand_over" isHorizontal="true"><omgdc:Bounds x="72" y="48" width="1246" height="696"/></bpmndi:BPMNShape>
-<bpmndi:BPMNShape id="s_lane_post_and_hand_over_0" bpmnElement="lane_post_and_hand_over_0" isHorizontal="true"><omgdc:Bounds x="102" y="48" width="1216" height="580"/></bpmndi:BPMNShape>
-<bpmndi:BPMNShape id="s_lane_post_and_hand_over_1" bpmnElement="lane_post_and_hand_over_1" isHorizontal="true"><omgdc:Bounds x="102" y="628" width="1216" height="116"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_pool_post_and_hand_over" bpmnElement="pool_post_and_hand_over" isHorizontal="true"><omgdc:Bounds x="72" y="48" width="1582" height="812"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_lane_post_and_hand_over_0" bpmnElement="lane_post_and_hand_over_0" isHorizontal="true"><omgdc:Bounds x="102" y="48" width="1552" height="580"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_lane_post_and_hand_over_1" bpmnElement="lane_post_and_hand_over_1" isHorizontal="true"><omgdc:Bounds x="102" y="628" width="1552" height="116"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_lane_post_and_hand_over_2" bpmnElement="lane_post_and_hand_over_2" isHorizontal="true"><omgdc:Bounds x="102" y="744" width="1552" height="116"/></bpmndi:BPMNShape>
 <bpmndi:BPMNShape id="s_start_release" bpmnElement="start_release"><omgdc:Bounds x="208.0" y="320.0" width="36" height="36"/></bpmndi:BPMNShape>
 <bpmndi:BPMNShape id="s_gw_type" bpmnElement="gw_type"><omgdc:Bounds x="372.0" y="316.0" width="44" height="44"/></bpmndi:BPMNShape>
 <bpmndi:BPMNShape id="s_pay_standard" bpmnElement="pay_standard"><omgdc:Bounds x="497.0" y="75.0" width="130" height="62"/></bpmndi:BPMNShape>
@@ -45,8 +54,11 @@
 <bpmndi:BPMNShape id="s_pay_credit" bpmnElement="pay_credit"><omgdc:Bounds x="497.0" y="539.0" width="130" height="62"/></bpmndi:BPMNShape>
 <bpmndi:BPMNShape id="s_gw_join" bpmnElement="gw_join"><omgdc:Bounds x="708.0" y="316.0" width="44" height="44"/></bpmndi:BPMNShape>
 <bpmndi:BPMNShape id="s_send_psft" bpmnElement="send_psft"><omgdc:Bounds x="833.0" y="655.0" width="130" height="62"/></bpmndi:BPMNShape>
-<bpmndi:BPMNShape id="s_send_kyriba" bpmnElement="send_kyriba"><omgdc:Bounds x="1001.0" y="655.0" width="130" height="62"/></bpmndi:BPMNShape>
-<bpmndi:BPMNShape id="s_end_handed" bpmnElement="end_handed"><omgdc:Bounds x="1216.0" y="668.0" width="36" height="36"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_read_answer" bpmnElement="read_answer"><omgdc:Bounds x="1001.0" y="655.0" width="130" height="62"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_gw_voucher" bpmnElement="gw_voucher"><omgdc:Bounds x="1212.0" y="664.0" width="44" height="44"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_correct_voucher" bpmnElement="correct_voucher"><omgdc:Bounds x="1169.0" y="771.0" width="130" height="62"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_send_kyriba" bpmnElement="send_kyriba"><omgdc:Bounds x="1337.0" y="655.0" width="130" height="62"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_end_handed" bpmnElement="end_handed"><omgdc:Bounds x="1552.0" y="668.0" width="36" height="36"/></bpmndi:BPMNShape>
 <bpmndi:BPMNEdge id="e_post_and_hand_over_0" bpmnElement="f_post_and_hand_over_0"><omgdi:waypoint x="244.0" y="338.0"/><omgdi:waypoint x="372.0" y="338.0"/></bpmndi:BPMNEdge>
 <bpmndi:BPMNEdge id="e_post_and_hand_over_1" bpmnElement="f_post_and_hand_over_1"><omgdi:waypoint x="394.0" y="316.0"/><omgdi:waypoint x="394.0" y="106.0"/><omgdi:waypoint x="497.0" y="106.0"/></bpmndi:BPMNEdge>
 <bpmndi:BPMNEdge id="e_post_and_hand_over_2" bpmnElement="f_post_and_hand_over_2"><omgdi:waypoint x="394.0" y="316.0"/><omgdi:waypoint x="394.0" y="222.0"/><omgdi:waypoint x="497.0" y="222.0"/></bpmndi:BPMNEdge>
@@ -60,5 +72,9 @@
 <bpmndi:BPMNEdge id="e_post_and_hand_over_10" bpmnElement="f_post_and_hand_over_10"><omgdi:waypoint x="627.0" y="570.0"/><omgdi:waypoint x="730.0" y="570.0"/><omgdi:waypoint x="730.0" y="360.0"/></bpmndi:BPMNEdge>
 <bpmndi:BPMNEdge id="e_post_and_hand_over_11" bpmnElement="f_post_and_hand_over_11"><omgdi:waypoint x="752.0" y="338.0"/><omgdi:waypoint x="898.0" y="338.0"/><omgdi:waypoint x="898.0" y="655.0"/></bpmndi:BPMNEdge>
 <bpmndi:BPMNEdge id="e_post_and_hand_over_12" bpmnElement="f_post_and_hand_over_12"><omgdi:waypoint x="963.0" y="686.0"/><omgdi:waypoint x="1001.0" y="686.0"/></bpmndi:BPMNEdge>
-<bpmndi:BPMNEdge id="e_post_and_hand_over_13" bpmnElement="f_post_and_hand_over_13"><omgdi:waypoint x="1131.0" y="686.0"/><omgdi:waypoint x="1216.0" y="686.0"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="e_post_and_hand_over_13" bpmnElement="f_post_and_hand_over_13"><omgdi:waypoint x="1131.0" y="686.0"/><omgdi:waypoint x="1212.0" y="686.0"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="e_post_and_hand_over_14" bpmnElement="f_post_and_hand_over_14"><omgdi:waypoint x="1256.0" y="686.0"/><omgdi:waypoint x="1337.0" y="686.0"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="e_post_and_hand_over_15" bpmnElement="f_post_and_hand_over_15"><omgdi:waypoint x="1234.0" y="708.0"/><omgdi:waypoint x="1234.0" y="771.0"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="e_post_and_hand_over_16" bpmnElement="f_post_and_hand_over_16"><omgdi:waypoint x="1169.0" y="802.0"/><omgdi:waypoint x="898.0" y="802.0"/><omgdi:waypoint x="898.0" y="717.0"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="e_post_and_hand_over_17" bpmnElement="f_post_and_hand_over_17"><omgdi:waypoint x="1467.0" y="686.0"/><omgdi:waypoint x="1552.0" y="686.0"/></bpmndi:BPMNEdge>
 </bpmndi:BPMNPlane></bpmndi:BPMNDiagram></definitions>

@@ -21,7 +21,10 @@ from .flow import KEYS, BuiltIn
 log = logging.getLogger("p2p.flowable")
 WORKER, RECEIVE, TIMERS = "p2p-service", ("submit_bid", "deliver", "await_invoice"), "wait_due"
 LOST_AFTER, SETTLE_LIMIT, JOB_LOCK, CATCH_UP = 60, 10, 60, 1  # seconds
-IN_MOTION = """SELECT txn_id FROM requisition WHERE status IN ('SUBMITTED', 'AWARDED', 'ORDERING') UNION SELECT txn_id FROM invoice WHERE status IN ('RECEIVED', 'RELEASED') UNION SELECT reading_id FROM invoice_reading WHERE status = 'RECEIVED'
+IN_MOTION = """SELECT txn_id FROM requisition WHERE status IN ('SUBMITTED', 'AWARDED', 'ORDERING') UNION SELECT txn_id FROM invoice WHERE status IN ('RECEIVED', 'RELEASED')
+               UNION SELECT txn_id FROM invoice i WHERE status = 'POSTED' AND NOT EXISTS (SELECT 1 FROM psft_voucher p WHERE p.invoice_id = i.invoice_id)
+                     AND NOT EXISTS (SELECT 1 FROM outbound_message m WHERE m.ref_id = i.invoice_id AND m.message_type = 'VOUCHER' AND m.status = 'FAILED')
+               UNION SELECT reading_id FROM invoice_reading WHERE status = 'RECEIVED'
                UNION SELECT txn_id FROM requisition JOIN rfq USING (pr_id) WHERE rfq.status = 'PREPARED'
                UNION SELECT delegation_id FROM delegation WHERE status = 'ACCEPTED'"""
 
@@ -88,6 +91,10 @@ class Flowable(BuiltIn):
 
     def signal(self, process, node, **v):
         self.queue("SIGNAL", process, node, v)
+
+    def repeat(self, seq):
+        self.missing.pop(seq, None)
+        self.dirty = True
 
     # ---- sending --------------------------------------------------------------
     def settle(self, txn=None):
