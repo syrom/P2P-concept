@@ -126,6 +126,13 @@ CREATE TRIGGER sod BEFORE INSERT OR UPDATE ON approval_step FOR EACH ROW EXECUTE
 CREATE TRIGGER sod BEFORE INSERT OR UPDATE ON purchase_order FOR EACH ROW EXECUTE FUNCTION check_sod();
 CREATE TRIGGER sod BEFORE INSERT ON receipt FOR EACH ROW EXECUTE FUNCTION check_sod();
 
+-- The event log refers to people by their pseudonym, so HRTB can never change it.
+CREATE FUNCTION keep_log_id() RETURNS TRIGGER LANGUAGE plpgsql AS $$
+BEGIN
+  RAISE EXCEPTION 'The pseudonym of % cannot change', OLD.person_id;
+END $$;
+CREATE TRIGGER keep_log_id BEFORE UPDATE ON person FOR EACH ROW WHEN (NEW.log_id IS DISTINCT FROM OLD.log_id) EXECUTE FUNCTION keep_log_id();
+
 -- 5. Database roles -----------------------------------------------------------
 -- p2p_app: requests of signed-in persons. p2p_worker: automatic steps and master data interfaces, sees all rows.
 -- p2p_audit: read only. None of them may change the schema; the table owner is used by migrations only.

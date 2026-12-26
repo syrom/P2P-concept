@@ -41,7 +41,7 @@ CREATE TABLE person (
   manager_id VARCHAR REFERENCES person(person_id), -- Direct manager
   job_title VARCHAR NOT NULL, -- Job title
   active BOOLEAN NOT NULL, -- False after leaving
-  log_id VARCHAR NOT NULL UNIQUE -- Pseudonym from HRTB for the event log: random, stable, never given to another person
+  log_id VARCHAR NOT NULL UNIQUE -- Pseudonym from HRTB for the event log. It never changes and is never given to another person
 );
 -- @table role_assignment | P2P roles held by a person, per entity
 CREATE TABLE role_assignment (

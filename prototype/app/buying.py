@@ -28,7 +28,6 @@ def jdump(x):
 
 
 TYPED = ("comment", "note", "reason", "conclusion")  # details that people write themselves
-PSEUDONYM = re.compile(r"\bHR-[2-9A-Z]{6}\b")
 
 
 def text_hash(salt, text):
@@ -106,7 +105,10 @@ class Buying(Contracts, Substitutes):
 
     def named(self, text):
         """For the screen only: puts the names back in place of the pseudonyms."""
-        return PSEUDONYM.sub(lambda m: self.db.val("SELECT name FROM person WHERE log_id = ?", m[0]) or m[0], text)
+        words = {w.rstrip(".") for w in re.findall(r"[^\s\"',;:()\[\]{}]+", text)} - {""}
+        for r in self.db.q("SELECT log_id, name FROM person WHERE list_contains(?, log_id)", list(words)) if words else []:
+            text = re.sub(rf"(?<![\w-]){re.escape(r['log_id'])}(?![\w-])", lambda _: r["name"], text)
+        return text
 
     def sys(self, action, txn, doc, proc, node, **detail):
         self.log("SYSTEM", "SYSTEM", action, txn, doc, proc, node, **detail)

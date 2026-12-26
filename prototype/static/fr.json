@@ -1178,5 +1178,8 @@
 "{}: {} requisitions with {}, together EUR {}, each without approval level {} (above EUR {})": "{} : {} demandes d'achat auprès de {}, au total {} EUR, chacune sans le niveau d'approbation {} (au-dessus de {} EUR)",
 "{}: {} to {}": "{} : de {} à {}",
 "{}: {} x {} ({}) / {} ({})": "{} : {} x {} ({}) / {} ({})",
-"{}{}, {} {} net, outside the instalment plan. Check the meter reading or the statement": "{}{}, {} {} HT, hors échéancier. Vérifiez le relevé de compteur ou le décompte"
+"{}{}, {} {} net, outside the instalment plan. Check the meter reading or the statement": "{}{}, {} {} HT, hors échéancier. Vérifiez le relevé de compteur ou le décompte",
+"HRTB delivers no usable pseudonym for {}": "HRTB ne fournit pas de pseudonyme utilisable pour {}",
+"HRTB delivers another pseudonym for {}. It must never change, because the event log refers to it": "HRTB fournit un autre pseudonyme pour {}. Il ne doit jamais changer, car le journal s’y réfère",
+"HRTB delivers the pseudonym of {} for two people": "HRTB fournit le pseudonyme de {} pour deux personnes"
 }

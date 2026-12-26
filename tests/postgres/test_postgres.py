@@ -359,3 +359,10 @@ def test_a_person_adds_texts_only_to_own_entries(demo):
     mine, other = (src.val(f"SELECT MIN(seq) FROM event_log WHERE actor_id {op} (SELECT log_id FROM person WHERE person_id = 'marc') AND txn_id IN (SELECT txn_id FROM event_log WHERE actor_id = (SELECT log_id FROM person WHERE person_id = 'marc'))") for op in ("=", "<>"))
     with As(pg, "marc") as me:
         assert me.changed(add, mine) == 1 and me.changed(add, other) is None
+
+
+def test_a_pseudonym_never_changes(demo):
+    pg, _ = demo
+    with As(pg, "", "p2p_worker") as me:
+        assert me.changed("UPDATE person SET job_title = job_title WHERE person_id = 'marc'") == 1
+        assert me.changed("UPDATE person SET log_id = 'HR-NEW' WHERE person_id = 'marc'") is None

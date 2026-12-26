@@ -34,7 +34,7 @@ Answered on 26 December 2026.
 | 8b | Rules for substitutes? | At most 60 days. The direct manager may name the substitute too. Same ENT for receipts. If nobody is above the substitute, the absent approver decides personally. Supervision gets a finding above EUR 25,000 |
 | 9 | Supplier onboarding and changes to supplier data? | Outside the P2P system |
 | 10 | Purchases between ENTs? | Stay in PSFT |
-| 11 | Protection of the event log? | Hash chain with an outside timestamp. People appear in the log only under a pseudonym from HRTB. This is built |
+| 11 | Protection of the event log? | Hash chain with an outside timestamp. People appear in the log only under a pseudonym from HRTB, which is not random and never changes. COMP decided this on 26 December 2026, on the responsibility of the project owner. This is built |
 | 12 | Securities registered in the USA? | None assumed |
 
 ## Known limits of the prototype

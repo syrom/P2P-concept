@@ -181,7 +181,7 @@ Employee, replicated from HRTB.
 | `manager_id` | VARCHAR, optional | FK to `person` | Direct manager |
 | `job_title` | VARCHAR |  | Job title |
 | `active` | BOOLEAN |  | False after leaving |
-| `log_id` | VARCHAR |  | Pseudonym from HRTB for the event log: random, stable, never given to another person |
+| `log_id` | VARCHAR |  | Pseudonym from HRTB for the event log. It never changes and is never given to another person |
 
 ### `role_assignment`
 

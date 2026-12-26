@@ -2,6 +2,8 @@
 from datetime import date, datetime
 from decimal import Decimal as D
 
+from .hrtb import take_people
+
 START = datetime(2026, 11, 2, 8, 0)
 D0 = date(2020, 1, 1)
 
@@ -64,7 +66,7 @@ PEOPLE = [
     ("priya", "Priya Nair", "SG01", "SG-OPS", "philippe", "Country manager Singapore", ["APPROVER"]),
     ("wei", "Wei Tan", "SG01", "SG-OPS", "priya", "Office manager", []),
 ]
-# Pseudonyms from HRTB for the event log: random, stable, never used again for another person.
+# Pseudonyms from HRTB for the event log: they never change and are never used for another person.
 LOG_IDS = {"philippe": "HR-CD5B7D", "isabelle": "HR-MRVQPG", "hugo": "HR-AZ4TKF", "camille": "HR-4J9XQJ", "luc": "HR-68TVYS", "sofia": "HR-YVAT65",
            "marc": "HR-5266Z2", "claire": "HR-2WZXYY", "nadia": "HR-TM9EDJ", "karl": "HR-MDZXYY", "anna": "HR-YCVQW8", "jonas": "HR-VA2DHN",
            "lena": "HR-T8W5HT", "javier": "HR-2ZGK5F", "lucia": "HR-7GXM3K", "olivier": "HR-32RW7H", "emilie": "HR-D263D2", "karen": "HR-Z2KPMZ",
@@ -171,8 +173,8 @@ def load(db):
     for e in all_ents:
         for n, above in LEVELS:
             db.ins("approval_level", ent_code=e, level=n, above_eur=D(above), valid_from=D0, valid_to=None)
-    for pid, name, ent, dept, mgr, title, roles in PEOPLE:
-        db.ins("person", person_id=pid, name=name, ent_code=ent, dptmt_code=dept, manager_id=mgr, job_title=title, active=True, log_id=LOG_IDS[pid])
+    take_people(db, [dict(person_id=pid, name=name, ent_code=ent, dptmt_code=dept, manager_id=mgr, job_title=title, active=True, log_id=LOG_IDS[pid]) for pid, name, ent, dept, mgr, title, _ in PEOPLE])
+    for pid, _, ent, _, _, _, roles in PEOPLE:
         db.ins("role_assignment", person_id=pid, role="REQUESTER", ent_code=ent)
         for r in roles:
             scope = {"ACCOUNTANT": ACCOUNTANT_ENTS.get(pid), "APPROVER": [ent]}.get(r) or all_ents
