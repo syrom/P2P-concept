@@ -32,6 +32,17 @@ CREATE TABLE local_acct (
   is_default BOOLEAN NOT NULL, -- Proposed when the group account is chosen
   PRIMARY KEY (ent_code, local_acct)
 );
+-- @table site | Delivery addresses of the entities, replicated from the PSFT location table
+CREATE TABLE site (
+  site_id VARCHAR PRIMARY KEY, -- Delivery address
+  ent_code VARCHAR NOT NULL REFERENCES ent(ent_code), -- Entity
+  name VARCHAR NOT NULL, -- Short name
+  address VARCHAR NOT NULL, -- Postal address printed on the order
+  country VARCHAR NOT NULL, -- ISO 3166 country
+  region VARCHAR, -- State or province, needed for US and Canadian tax
+  is_default BOOLEAN NOT NULL, -- Proposed for new requisitions
+  active BOOLEAN NOT NULL -- Usable for new requisitions
+);
 -- @table person | Employee, replicated from HRTB
 CREATE TABLE person (
   person_id VARCHAR PRIMARY KEY, -- HRTB employee ID
@@ -123,26 +134,42 @@ CREATE TABLE category (
   treatment VARCHAR NOT NULL CHECK (treatment IN ('EXPENSE','ASSET','PREPAID')), -- Direct P&L, capitalised or deferred
   group_acct VARCHAR NOT NULL REFERENCES group_acct(group_acct), -- Default group account
   tax_category VARCHAR NOT NULL, -- Key into tax_rule
+  place_of_supply VARCHAR NOT NULL CHECK (place_of_supply IN ('SITE','ENTITY')), -- Where the supply takes place for tax: at the delivery address or at the seat of the entity
   asset_class VARCHAR, -- PSFT asset profile when capitalised
   useful_life_months INTEGER, -- Depreciation period proposed to PSFT
   keywords VARCHAR -- Search terms for guided buying
 );
--- @table tax_rule | Dated tax determination table; one row per tax component
+-- @table tax_rule | Dated tax determination table. The key is the place; the rows of the most specific key apply, one per tax component
 CREATE TABLE tax_rule (
   rule_id VARCHAR PRIMARY KEY, -- Rule
-  country VARCHAR NOT NULL, -- Country of the buying ENT
-  state_province VARCHAR, -- State or province if relevant
-  origin VARCHAR NOT NULL CHECK (origin IN ('DOMESTIC','EU','NON_EU')), -- Where the supplier is established
-  supply_type VARCHAR NOT NULL, -- GOODS, SERVICES or ANY
+  place_country VARCHAR NOT NULL, -- Country where the supply takes place
+  place_region VARCHAR NOT NULL, -- State or province where the supply takes place, * for any
+  supplier_from VARCHAR NOT NULL, -- Country of the supplier, EU for another member state, OTHER for any other foreign country, * for any
+  supplier_region VARCHAR NOT NULL, -- State or province of the supplier, * for any
+  supply_type VARCHAR NOT NULL CHECK (supply_type IN ('GOODS','SERVICES','*')), -- Goods or services, * for both
   tax_category VARCHAR NOT NULL, -- Category key
-  component VARCHAR NOT NULL, -- VAT, GST, QST or SALES
+  component VARCHAR NOT NULL, -- VAT, GST, QST, HST or SALES
   tax_code VARCHAR NOT NULL, -- PSFT tax code
   treatment VARCHAR NOT NULL CHECK (treatment IN ('INPUT','REVERSE_CHARGE','ACQUISITION','IMPORT','EXEMPT','SALES_TAX')), -- Tax mechanism
-  rate DECIMAL(9,5) NOT NULL, -- Rate in percent
-  recoverable_pct DECIMAL(9,5) NOT NULL, -- Share recoverable
+  rate DECIMAL(9,5) NOT NULL CHECK (rate >= 0), -- Rate in percent
+  recoverable_pct DECIMAL(9,5) NOT NULL CHECK (recoverable_pct BETWEEN 0 AND 100), -- Share recoverable
   legal_ref VARCHAR NOT NULL, -- Legal basis shown to the accountant
   valid_from DATE NOT NULL, -- Start of validity
-  valid_to DATE -- End of validity
+  valid_to DATE CHECK (valid_to >= valid_from), -- End of validity
+  UNIQUE (place_country, place_region, supplier_from, supplier_region, supply_type, tax_category, component, valid_from)
+);
+-- @table posting_rule | Account determination; the row with the most conditions wins, * means any
+CREATE TABLE posting_rule (
+  rule_id VARCHAR PRIMARY KEY, -- Rule
+  purpose VARCHAR NOT NULL CHECK (purpose IN ('ADVANCE','LOW_VALUE','PREPAID','ROUNDING','TAX_RECOVERABLE','TAX_DUE','PAYABLE')), -- What is posted
+  ent_code VARCHAR NOT NULL, -- Entity
+  line_kind VARCHAR NOT NULL CHECK (line_kind IN ('ASSET','EXPENSE','*')), -- Fixed asset or expense
+  tax_code VARCHAR NOT NULL, -- Tax code
+  treatment VARCHAR NOT NULL, -- Tax mechanism
+  payment_type VARCHAR NOT NULL, -- Payment type
+  group_acct VARCHAR NOT NULL REFERENCES group_acct(group_acct), -- Group account
+  local_acct VARCHAR NOT NULL, -- Local account, * for the default of the group account in the entity
+  UNIQUE (purpose, ent_code, line_kind, tax_code, treatment, payment_type)
 );
 -- @table policy | Company rules that change without a software release
 CREATE TABLE policy (
@@ -283,6 +310,7 @@ CREATE TABLE requisition (
   justification VARCHAR NOT NULL, -- Business reason
   channel VARCHAR NOT NULL CHECK (channel IN ('CATALOGUE','ONE_OFF','LONG_TERM')), -- Buying channel
   coding_basis VARCHAR NOT NULL CHECK (coding_basis IN ('DPTMT','PROJ')), -- Drives the approval route
+  site_id VARCHAR NOT NULL REFERENCES site(site_id), -- Delivery address; decides on the tax of goods
   dptmt_code VARCHAR NOT NULL REFERENCES dptmt(dptmt_code), -- Department charged
   proj_code VARCHAR REFERENCES project(proj_code), -- Project charged
   supplier_id VARCHAR REFERENCES supplier(supplier_id), -- Proposed supplier
@@ -354,6 +382,7 @@ CREATE TABLE purchase_order (
   pr_id VARCHAR NOT NULL REFERENCES requisition(pr_id), -- Requisition
   ent_code VARCHAR NOT NULL REFERENCES ent(ent_code), -- Entity
   supplier_id VARCHAR NOT NULL REFERENCES supplier(supplier_id), -- Supplier
+  site_id VARCHAR NOT NULL REFERENCES site(site_id), -- Delivery address sent to the supplier
   buyer_id VARCHAR REFERENCES person(person_id), -- Purchaser, empty when created automatically
   currency VARCHAR NOT NULL, -- Currency
   total_net DECIMAL(18,2) NOT NULL, -- Net total
@@ -410,6 +439,7 @@ CREATE TABLE invoice (
   contract_seq INTEGER, -- Instalment
   corrects_invoice_id VARCHAR REFERENCES invoice(invoice_id), -- Invoice corrected by a credit note
   issue_date DATE NOT NULL, -- Invoice date
+  tax_point DATE NOT NULL, -- Day whose tax rates apply: as stated (BT-7), else delivery (BT-72), else end of the invoiced period, else invoice date
   due_date DATE NOT NULL, -- Calculated due date
   currency VARCHAR NOT NULL, -- Currency
   net_amount DECIMAL(18,2) NOT NULL, -- Net, negative for credit notes
@@ -464,13 +494,15 @@ CREATE TABLE invoice_line (
 CREATE TABLE invoice_tax (
   invoice_id VARCHAR NOT NULL REFERENCES invoice(invoice_id), -- Invoice
   line_no INTEGER NOT NULL, -- Line
-  component VARCHAR NOT NULL, -- VAT, GST, QST or SALES
+  component VARCHAR NOT NULL, -- VAT, GST, QST, HST or SALES
   tax_code VARCHAR NOT NULL, -- Tax code
   treatment VARCHAR NOT NULL, -- Mechanism, including USE_TAX
   rate DECIMAL(9,5) NOT NULL, -- Rate
   base_amount DECIMAL(18,2) NOT NULL, -- Base
-  tax_amount DECIMAL(18,2) NOT NULL, -- Tax
-  recoverable_amount DECIMAL(18,2) NOT NULL, -- Recoverable part
+  tax_amount DECIMAL(18,2) NOT NULL, -- Tax by rule
+  charged_amount DECIMAL(18,2) NOT NULL, -- Share of the tax shown on the invoice
+  recoverable_pct DECIMAL(9,5) NOT NULL, -- Share recoverable by rule
+  recoverable_amount DECIMAL(18,2) NOT NULL, -- Deducted. Never more than the tax shown, unless self-assessed
   legal_ref VARCHAR NOT NULL, -- Legal basis
   PRIMARY KEY (invoice_id, line_no, component)
 );

@@ -34,7 +34,7 @@ FORMATS = ("UBL", "CII", "HYBRID_PDF")
 class Paths:
     """Where each invoice term stands. Lines, parties and allowances have paths below their own element."""
     UBL = dict(
-        profile="CustomizationID", number="ID", code="InvoiceTypeCode|CreditNoteTypeCode", issued="IssueDate", currency="DocumentCurrencyCode", start="InvoicePeriod/StartDate", end="InvoicePeriod/EndDate",
+        profile="CustomizationID", number="ID", code="InvoiceTypeCode|CreditNoteTypeCode", issued="IssueDate", tax_point="TaxPointDate", delivered="Delivery/ActualDeliveryDate", currency="DocumentCurrencyCode", start="InvoicePeriod/StartDate", end="InvoicePeriod/EndDate",
         order="OrderReference/ID", contract="ContractDocumentReference/ID", corrects="BillingReference/InvoiceDocumentReference/ID", reference="BuyerReference",
         seller="AccountingSupplierParty/Party", buyer="AccountingCustomerParty/Party", name="PartyLegalEntity/RegistrationName|PartyName/Name", party_id="PartyIdentification/ID",
         tax_reg="PartyTaxScheme", tax_reg_id="CompanyID", iban="PaymentMeans/PayeeFinancialAccount/ID", tax="TaxTotal/TaxAmount", net="LegalMonetaryTotal/TaxExclusiveAmount",
@@ -45,7 +45,8 @@ class Paths:
     _A, _S, _T = "SupplyChainTradeTransaction/ApplicableHeaderTradeAgreement/", "SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/", "/DateTimeString"
     _SUM, _LS = _S + "SpecifiedTradeSettlementHeaderMonetarySummation/", "SpecifiedLineTradeSettlement/"
     CII = dict(
-        profile="ExchangedDocumentContext/GuidelineSpecifiedDocumentContextParameter/ID", number="ExchangedDocument/ID", code="ExchangedDocument/TypeCode", issued="ExchangedDocument/IssueDateTime" + _T,
+        profile="ExchangedDocumentContext/GuidelineSpecifiedDocumentContextParameter/ID", number="ExchangedDocument/ID", code="ExchangedDocument/TypeCode", issued="ExchangedDocument/IssueDateTime" + _T, tax_point=_S + "ApplicableTradeTax/TaxPointDate/DateString",
+        delivered="SupplyChainTradeTransaction/ApplicableHeaderTradeDelivery/ActualDeliverySupplyChainEvent/OccurrenceDateTime" + _T,
         currency=_S + "InvoiceCurrencyCode", start=_S + "BillingSpecifiedPeriod/StartDateTime" + _T, end=_S + "BillingSpecifiedPeriod/EndDateTime" + _T,
         order=_A + "BuyerOrderReferencedDocument/IssuerAssignedID", contract=_A + "ContractReferencedDocument/IssuerAssignedID", corrects=_S + "InvoiceReferencedDocument/IssuerAssignedID", reference=_A + "BuyerReference",
         seller=_A + "SellerTradeParty", buyer=_A + "BuyerTradeParty", name="Name", party_id="ID|GlobalID", tax_reg="SpecifiedTaxRegistration", tax_reg_id="ID",
@@ -184,7 +185,7 @@ def read(raw: bytes) -> dict:
         code = t("code", default="381" if root.tag == "CreditNote" else "380")
         d = dict(
             format="HYBRID_PDF" if pdf else "CII" if p is Paths.CII else "UBL", profile=profile, period=(start, end) if start and end else None, type_code=code,
-            number=t("number"), issue_date=a_day(t("issued")), currency=t("currency"), order_ref=t("order"), contract_ref=t("contract"), corrects=t("corrects"),
+            number=t("number"), issue_date=a_day(t("issued")), tax_point=a_day(t("tax_point") or t("delivered")), currency=t("currency"), order_ref=t("order"), contract_ref=t("contract"), corrects=t("corrects"),
             supplier_tax_id=tax_id(next(iter(every("seller")), None)), supplier_name=t("name", every("seller")[0]), buyer_tax_id=tax_id(next(iter(every("buyer")), None)), buyer_name=t("name", every("buyer")[0]),
             ent_code=t("party_id", every("buyer")[0]) or t("reference"), ibans=[re.sub(r"\s", "", e.text) for e in every("iban") if e.text], tax=in_currency("tax"), net=number(t("net")), lines=lines)
         d["gross"], d["due"] = number(t("gross", default=str(d["net"] + d["tax"]))), number(t("due", default=str(d["net"] + d["tax"])))
@@ -205,6 +206,7 @@ def check_sums(d, rates):
         if abs(a - b) > tolerance:
             raise ValueError(f"The invoice does not add up: {what} give {a:.2f}, stated are {b:.2f}")
     same(sum(l["net"] for l in d["lines"]), d["net"], "lines, allowances and charges")
+    same(sum(l["net"] for l in d["lines"]) + d["tax"], d["gross"], "lines and tax")
     same(d["net"] + d["tax"], d["gross"], "net amount and tax")  # one cent is allowed, the posting books it as rounding
     if rates:
         same(sum(r[2] for r in rates), d["tax"], "tax amounts per rate")

@@ -47,7 +47,7 @@ The other EU countries with an ENT need the same short check. The brief does not
 | --- | --- | --- |
 | For input tax credits the required invoice details increase at CAD 100 and CAD 500 ([CRA](https://www.canada.ca/en/revenue-agency/services/forms-publications/publications/news118/news118-excise-gst-hst-news-no-118.html)) | The accountant gets a hint when the GST or QST number is missing on a page without embedded data, and a reminder from CAD 500 | Prototype |
 | Records for six years, kept in Canada unless the CRA permits otherwise ([CRA](https://www.canada.ca/en/revenue-agency/services/tax/technical-information/excise-taxes-other-levies/memoranda/x6-1-books-records.html)) | **Decision needed:** ask for permission or keep a copy in Canada | Open |
-| GST 5 % and QST 9.975 % in Québec ([Revenu Québec](https://www.revenuquebec.ca/en/businesses/consumption-taxes/gsthst-and-qst/basic-rules-for-applying-the-gsthst-and-qst/)). Other provinces differ ([CRA](https://www.canada.ca/en/revenue-agency/services/tax/businesses/topics/gst-hst-businesses/charge-collect-which-rate/calculator.html)) | One tax row per component and line | Québec in the prototype. Others are added as data |
+| GST 5 % and QST 9.975 % in Québec ([Revenu Québec](https://www.revenuquebec.ca/en/businesses/consumption-taxes/gsthst-and-qst/basic-rules-for-applying-the-gsthst-and-qst/)). Other provinces differ ([CRA](https://www.canada.ca/en/revenue-agency/services/tax/businesses/topics/gst-hst-businesses/charge-collect-which-rate/calculator.html)) | One tax row per component and line | Québec, Ontario (HST 13 %) and Nova Scotia (HST 14 %, 15 % until 31 March 2025) in the prototype. For goods the delivery address decides ([CRA](https://www.canada.ca/en/revenue-agency/services/tax/businesses/topics/gst-hst-businesses/charge-collect-place-supply.html)). Other provinces are added as data |
 | Québec: software in French, including in-house software ([OQLF](https://www.oqlf.gouv.qc.ca/francisation/entreprises/outils-logiciels.html)) | The user interface needs French before go-live in Québec | The whole interface is available in French, including messages and process diagrams. Master data and typed texts are not. A Québec employee has to review the wording |
 
 ## United States
@@ -64,7 +64,20 @@ COMP is listed in France. If it also had securities registered in the USA, furth
 
 ## Tax determination with examples
 
-The rule table asks four questions: who buys, from where, what, and goods or service. The result is one or more tax rows per line.
+The rule table asks, in this order: where does the supply take place, where is the supplier, is it goods or a service, and what is bought. The result is one or more tax rows per line.
+
+- **Place.** For goods, rent and energy the delivery address of the requisition counts, for other services the seat of the entity. This is a simplification. Services tied to a property or an event can follow other rules, and an accountant has to correct them.
+- **Most specific rule wins, as a whole.** A rule for Québec replaces a rule for all of Canada. Rows of both are never mixed.
+- **Day.** Each rule has a period of validity. The day that counts is the tax point on the invoice, else the delivery date, else the end of the invoiced period, else the invoice date.
+- **No rule, or a place outside the country of the entity.** An accountant decides. Foreign tax cannot be deducted in the own tax return, and a refund procedure is not part of the prototype.
+
+### Comparison with the invoice
+
+The tax on the invoice is compared per rate on the summed amounts. A supplier may also round per line. The accepted difference is a policy value, EUR 0.05 or the same number in the invoice currency at the start. This value is an assumption.
+
+If an accountant accepts another difference, the system deducts the lower of two amounts: the tax by rule and the tax on the invoice. Tax charged above the rule becomes cost. An invoice therefore never leads to a higher deduction than it shows. The rounding account takes at most one cent. A larger gap stops the posting.
+
+### Examples
 
 | Case | Line | Rule | Result | Test |
 | --- | --- | --- | --- | --- |

@@ -43,6 +43,7 @@ The field list is a proposal. It must be checked against COMP's PSFT version and
 
 - **Which account is which.** The proposal uses the local account as `ACCOUNT` and the group account as `ALTACCT`. If COMP has set this up the other way round, only the mapping changes.
 - **Who calculates tax.** The P2P system sends finished tax amounts per line. PSFT must accept them and not calculate again.
+- **Which accounts.** The table `posting_rule` holds the accounts for tax, payables, advances, prepaid expenses and rounding, per entity, tax code and payment type. A change is a data change, not a software release. The local tax accounts must agree with the tax codes in PSFT.
 
 ### Payment types
 

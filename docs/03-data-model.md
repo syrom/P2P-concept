@@ -2,7 +2,7 @@
 
 Generated from [`db/core.sql`](../db/core.sql) by `tools/build_docs.py`. Change the SQL, not this file.
 
-The model has 50 tables in 8 domains. The same SQL runs on PostgreSQL (target) and DuckDB (prototype). An automated test loads all prototype data into PostgreSQL with every foreign key and check active.
+The model has 52 tables in 8 domains. The same SQL runs on PostgreSQL (target) and DuckDB (prototype). An automated test loads all prototype data into PostgreSQL with every foreign key and check active.
 
 ## The whole in one picture
 
@@ -53,6 +53,7 @@ erDiagram
   direction LR
   ENT ||--o{ LOCAL_ACCT : ""
   GROUP_ACCT ||--o{ LOCAL_ACCT : ""
+  ENT ||--o{ SITE : ""
   ENT ||--o{ PERSON : ""
   PERSON ||--o{ PERSON : ""
   ENT ||--o{ ROLE_ASSIGNMENT : ""
@@ -65,6 +66,7 @@ erDiagram
   ENT ||--o{ APPROVAL_LEVEL : ""
   PERSON ||--o{ DELEGATION : ""
   GROUP_ACCT ||--o{ CATEGORY : ""
+  GROUP_ACCT ||--o{ POSTING_RULE : ""
   ENT {
     string ent_code PK
   }
@@ -75,6 +77,10 @@ erDiagram
     string ent_code PK, FK
     string local_acct PK
     string group_acct FK
+  }
+  SITE {
+    string site_id PK
+    string ent_code FK
   }
   PERSON {
     string person_id PK
@@ -124,6 +130,10 @@ erDiagram
   TAX_RULE {
     string rule_id PK
   }
+  POSTING_RULE {
+    string rule_id PK
+    string group_acct FK
+  }
   POLICY {
     string policy_key PK
   }
@@ -167,6 +177,21 @@ LOCAL_ACCTS, local GAAP accounts; one group account has 1..n local accounts per 
 | `name` | VARCHAR |  | Local account name |
 | `group_acct` | VARCHAR | FK to `group_acct` | Parent group account |
 | `is_default` | BOOLEAN |  | Proposed when the group account is chosen |
+
+### `site`
+
+Delivery addresses of the entities, replicated from the PSFT location table.
+
+| Column | Type | Key | Meaning |
+| --- | --- | --- | --- |
+| `site_id` | VARCHAR | PK | Delivery address |
+| `ent_code` | VARCHAR | FK to `ent` | Entity |
+| `name` | VARCHAR |  | Short name |
+| `address` | VARCHAR |  | Postal address printed on the order |
+| `country` | VARCHAR |  | ISO 3166 country |
+| `region` | VARCHAR, optional |  | State or province, needed for US and Canadian tax |
+| `is_default` | BOOLEAN |  | Proposed for new requisitions |
+| `active` | BOOLEAN |  | Usable for new requisitions |
 
 ### `person`
 
@@ -294,23 +319,25 @@ Purchase category with its default accounting and tax treatment.
 | `treatment` | VARCHAR |  | Direct P&L, capitalised or deferred |
 | `group_acct` | VARCHAR | FK to `group_acct` | Default group account |
 | `tax_category` | VARCHAR |  | Key into tax_rule |
+| `place_of_supply` | VARCHAR |  | Where the supply takes place for tax: at the delivery address or at the seat of the entity |
 | `asset_class` | VARCHAR, optional |  | PSFT asset profile when capitalised |
 | `useful_life_months` | INTEGER, optional |  | Depreciation period proposed to PSFT |
 | `keywords` | VARCHAR, optional |  | Search terms for guided buying |
 
 ### `tax_rule`
 
-Dated tax determination table; one row per tax component.
+Dated tax determination table. The key is the place; the rows of the most specific key apply, one per tax component.
 
 | Column | Type | Key | Meaning |
 | --- | --- | --- | --- |
 | `rule_id` | VARCHAR | PK | Rule |
-| `country` | VARCHAR |  | Country of the buying ENT |
-| `state_province` | VARCHAR, optional |  | State or province if relevant |
-| `origin` | VARCHAR |  | Where the supplier is established |
-| `supply_type` | VARCHAR |  | GOODS, SERVICES or ANY |
+| `place_country` | VARCHAR |  | Country where the supply takes place |
+| `place_region` | VARCHAR |  | State or province where the supply takes place, * for any |
+| `supplier_from` | VARCHAR |  | Country of the supplier, EU for another member state, OTHER for any other foreign country, * for any |
+| `supplier_region` | VARCHAR |  | State or province of the supplier, * for any |
+| `supply_type` | VARCHAR |  | Goods or services, * for both |
 | `tax_category` | VARCHAR |  | Category key |
-| `component` | VARCHAR |  | VAT, GST, QST or SALES |
+| `component` | VARCHAR |  | VAT, GST, QST, HST or SALES |
 | `tax_code` | VARCHAR |  | PSFT tax code |
 | `treatment` | VARCHAR |  | Tax mechanism |
 | `rate` | DECIMAL(9,5) |  | Rate in percent |
@@ -318,6 +345,22 @@ Dated tax determination table; one row per tax component.
 | `legal_ref` | VARCHAR |  | Legal basis shown to the accountant |
 | `valid_from` | DATE |  | Start of validity |
 | `valid_to` | DATE, optional |  | End of validity |
+
+### `posting_rule`
+
+Account determination; the row with the most conditions wins, * means any.
+
+| Column | Type | Key | Meaning |
+| --- | --- | --- | --- |
+| `rule_id` | VARCHAR | PK | Rule |
+| `purpose` | VARCHAR |  | What is posted |
+| `ent_code` | VARCHAR |  | Entity |
+| `line_kind` | VARCHAR |  | Fixed asset or expense |
+| `tax_code` | VARCHAR |  | Tax code |
+| `treatment` | VARCHAR |  | Tax mechanism |
+| `payment_type` | VARCHAR |  | Payment type |
+| `group_acct` | VARCHAR | FK to `group_acct` | Group account |
+| `local_acct` | VARCHAR |  | Local account, * for the default of the group account in the entity |
 
 ### `policy`
 
@@ -553,6 +596,7 @@ erDiagram
     string txn_id FK
     string ent_code FK
     string requester_id FK
+    string site_id FK
     string dptmt_code FK
     string proj_code FK
     string supplier_id FK
@@ -610,6 +654,7 @@ Purchase requisition.
 | `justification` | VARCHAR |  | Business reason |
 | `channel` | VARCHAR |  | Buying channel |
 | `coding_basis` | VARCHAR |  | Drives the approval route |
+| `site_id` | VARCHAR | FK to `site` | Delivery address; decides on the tax of goods |
 | `dptmt_code` | VARCHAR | FK to `dptmt` | Department charged |
 | `proj_code` | VARCHAR, optional | FK to `project` | Project charged |
 | `supplier_id` | VARCHAR, optional | FK to `supplier` | Proposed supplier |
@@ -699,6 +744,7 @@ erDiagram
     string pr_id FK
     string ent_code FK
     string supplier_id FK
+    string site_id FK
     string buyer_id FK
   }
   PO_LINE {
@@ -730,6 +776,7 @@ Purchase order.
 | `pr_id` | VARCHAR | FK to `requisition` | Requisition |
 | `ent_code` | VARCHAR | FK to `ent` | Entity |
 | `supplier_id` | VARCHAR | FK to `supplier` | Supplier |
+| `site_id` | VARCHAR | FK to `site` | Delivery address sent to the supplier |
 | `buyer_id` | VARCHAR, optional | FK to `person` | Purchaser, empty when created automatically |
 | `currency` | VARCHAR |  | Currency |
 | `total_net` | DECIMAL(18,2) |  | Net total |
@@ -866,6 +913,7 @@ Supplier invoice, advance invoice, credit note or card charge.
 | `contract_seq` | INTEGER, optional |  | Instalment |
 | `corrects_invoice_id` | VARCHAR, optional | FK to `invoice` | Invoice corrected by a credit note |
 | `issue_date` | DATE |  | Invoice date |
+| `tax_point` | DATE |  | Day whose tax rates apply: as stated (BT-7), else delivery (BT-72), else end of the invoiced period, else invoice date |
 | `due_date` | DATE |  | Calculated due date |
 | `currency` | VARCHAR |  | Currency |
 | `net_amount` | DECIMAL(18,2) |  | Net, negative for credit notes |
@@ -925,13 +973,15 @@ Tax determined per line and component.
 | --- | --- | --- | --- |
 | `invoice_id` | VARCHAR | PK, FK to `invoice` | Invoice |
 | `line_no` | INTEGER | PK | Line |
-| `component` | VARCHAR | PK | VAT, GST, QST or SALES |
+| `component` | VARCHAR | PK | VAT, GST, QST, HST or SALES |
 | `tax_code` | VARCHAR |  | Tax code |
 | `treatment` | VARCHAR |  | Mechanism, including USE_TAX |
 | `rate` | DECIMAL(9,5) |  | Rate |
 | `base_amount` | DECIMAL(18,2) |  | Base |
-| `tax_amount` | DECIMAL(18,2) |  | Tax |
-| `recoverable_amount` | DECIMAL(18,2) |  | Recoverable part |
+| `tax_amount` | DECIMAL(18,2) |  | Tax by rule |
+| `charged_amount` | DECIMAL(18,2) |  | Share of the tax shown on the invoice |
+| `recoverable_pct` | DECIMAL(9,5) |  | Share recoverable by rule |
+| `recoverable_amount` | DECIMAL(18,2) |  | Deducted. Never more than the tax shown, unless self-assessed |
 | `legal_ref` | VARCHAR |  | Legal basis |
 
 ### `invoice_exception`

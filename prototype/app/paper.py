@@ -258,7 +258,7 @@ class Paper:
             raise Invalid("Enter amounts without a minus sign. The type of document says whether it is a credit note")
         if not c["lines"]:
             raise Invalid("Enter at least one line")
-        lines, single = [], (tax * 100 / net).quantize(Decimal("0.001")).normalize() if net else D0
+        lines, single = [], (tax * 100 / net).quantize(Decimal("0.00001")).normalize() if net else D0
         for l in c["lines"]:
             if not (l["description"] and l["qty"] and l["net"]) or not Decimal(l["qty"]):
                 raise Invalid("Each line needs a description, a quantity and a net amount")
@@ -268,7 +268,7 @@ class Paper:
                 price = amount / qty
             lines.append(dict(description=l["description"], qty=qty, unit_price=price, net=amount, rate=Decimal(l["rate"]) if l["rate"] else single, category=None,
                               po_line_no=int(l["po_line_no"]) if l["po_line_no"] else None, extra=False))
-        d = dict(format="PAGE", profile="", period=None, type_code=None, number=c["number"], issue_date=day, currency=c["currency"], order_ref=c["order_ref"], contract_ref=c["contract_ref"], corrects=c["corrects"],
+        d = dict(format="PAGE", profile="", period=None, type_code=None, number=c["number"], issue_date=day, tax_point=None, currency=c["currency"], order_ref=c["order_ref"], contract_ref=c["contract_ref"], corrects=c["corrects"],
                  supplier_tax_id=s["tax_id"], supplier_name=s["name"], buyer_tax_id=ent["tax_id"], buyer_name=ent["name"], ent_code=ent["ent_code"], ibans=[c["iban"]] if c["iban"] else [],
                  net=net, tax=tax, gross=gross, due=gross, lines=lines, doc_type=c["doc_type"])
         try:

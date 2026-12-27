@@ -80,8 +80,9 @@ class Buying(Contracts, Substitutes):
             raise Invalid(f"{value or key} does not exist")
         return r
 
-    def eur(self, amount, currency):
-        rate = self.db.val("SELECT eur_per_unit FROM fx_rate WHERE currency = ? ORDER BY rate_date DESC LIMIT 1", currency)
+    def eur(self, amount, currency, day=None):
+        """In EUR at the rate of the document date, without one at the rate of today."""
+        rate = self.db.val("SELECT eur_per_unit FROM fx_rate WHERE currency = ? AND rate_date <= ? ORDER BY rate_date DESC LIMIT 1", currency, day or self.now.date())
         if rate is None:
             raise Invalid(f"No exchange rate for {currency}")
         return money(amount * rate)
@@ -127,6 +128,16 @@ class Buying(Contracts, Substitutes):
     def outbox(self, txn, target, typ, ref, payload):
         self.db.ins("outbound_message", message_id=self.db.next_id("MSG"), txn_id=txn, target=target, message_type=typ, ref_id=ref,
                     payload=jdump(payload), status="CONFIRMED", created_at=self.now)
+
+    def account(self, purpose, ent, **case):
+        """Group and local account from the table posting_rule. case: line_kind, tax_code, treatment, payment_type."""
+        case["ent_code"] = ent
+        fits = [r for r in self.db.q("SELECT * FROM posting_rule WHERE purpose = ? ORDER BY rule_id", purpose)
+                if all(r[k] in ("*", case.get(k)) for k in ("ent_code", "line_kind", "tax_code", "treatment", "payment_type"))]
+        r = max(fits, key=lambda r: sum(r[k] != "*" for k in case), default=None)
+        if not r:
+            raise Invalid(f"No posting rule for {purpose.lower().replace('_', ' ')} in {ent}")
+        return r["group_acct"], self.default_local(ent, r["group_acct"]) if r["local_acct"] == "*" else r["local_acct"]
 
     def default_local(self, ent, group_acct):
         la = self.db.val("SELECT local_acct FROM local_acct WHERE ent_code = ? AND group_acct = ? ORDER BY is_default DESC LIMIT 1", ent, group_acct)
@@ -225,7 +236,7 @@ class Buying(Contracts, Substitutes):
                 raise Invalid(f"Line {i} needs a description, a quantity above zero and a price")
             ga = cat["group_acct"]
             if cat["treatment"] == "ASSET" and self.eur(price, cur) < self.policy("ASSET_MIN_EUR"):
-                ga = "606300"  # low-value items go straight to P&L
+                ga = self.account("LOW_VALUE", ent["ent_code"])[0]  # low-value items go straight to P&L
             la = l.get("local_acct") or self.default_local(ent["ent_code"], ga)
             if not self.db.one("SELECT 1 FROM local_acct WHERE ent_code = ? AND local_acct = ? AND group_acct = ?", ent["ent_code"], la, ga):
                 raise Invalid(f"Local account {la} does not belong to group account {ga} in {ent['ent_code']}")
@@ -234,6 +245,13 @@ class Buying(Contracts, Substitutes):
         if len(sources) > 1:
             raise Invalid("Order catalogue items of one contract at a time")
         return lines, sources.pop()
+
+    def site_of(self, ent, site_id=None):
+        """The delivery address: the chosen one, else the default of the entity."""
+        s = self.db.one("SELECT * FROM site WHERE ent_code = ? AND active AND (site_id = ? OR (CAST(? AS VARCHAR) IS NULL AND is_default))", ent, site_id or None, site_id or None)
+        if not s:
+            raise Invalid(f"Choose a delivery address of {ent}")
+        return s
 
     def prepare(self, actor, d):
         """Validates a requisition, fills accounts and finds the approvers. Used for the preview and for submitting."""
@@ -252,6 +270,7 @@ class Buying(Contracts, Substitutes):
         dptmt = d.get("dptmt_code") or self.person(actor)["dptmt_code"]
         if self.row("dptmt", "dptmt_code", dptmt)["ent_code"] != ent["ent_code"]:
             raise Invalid(f"Department {dptmt} does not belong to {ent['ent_code']}")
+        site = self.site_of(ent["ent_code"], d.get("site_id"))
         if proj and not self.row("project", "proj_code", proj)["active"]:
             raise Invalid(f"{proj} is closed")
         if not d.get("lines"):
@@ -297,7 +316,7 @@ class Buying(Contracts, Substitutes):
             raise Invalid("The advance must be between 0 and 99 percent")
         steps = [] if result == "BLOCKED" else self.route(ent["ent_code"], basis, dptmt, proj, d.get("approvers"), total_eur, actor, result != "OK")
         head = dict(ent_code=ent["ent_code"], requester_id=actor, title=d["title"].strip(), justification=d["justification"].strip(), channel=channel,
-                    coding_basis=basis, dptmt_code=dptmt, proj_code=proj, supplier_id=supplier and supplier["supplier_id"], contract_id=contract_id,
+                    coding_basis=basis, site_id=site["site_id"], dptmt_code=dptmt, proj_code=proj, supplier_id=supplier and supplier["supplier_id"], contract_id=contract_id,
                     currency=currency, total_net=total, total_eur=total_eur, payment_type=payment, advance_pct=advance, budget_id=bid, budget_result=result)
         return dict(head=head, lines=lines, steps=steps, budget=state, budget_eur=budget_eur, needs_rfq=needs_rfq, terms=terms, plan=plan)
 
@@ -505,7 +524,7 @@ class Buying(Contracts, Substitutes):
         pid = pr["pr_id"]
         s = self.row("supplier", "supplier_id", pr["supplier_id"])
         po = self.db.next_id("PO")
-        self.db.ins("purchase_order", po_id=po, txn_id=txn, pr_id=pid, ent_code=pr["ent_code"], supplier_id=s["supplier_id"], buyer_id=buyer,
+        self.db.ins("purchase_order", po_id=po, txn_id=txn, pr_id=pid, ent_code=pr["ent_code"], supplier_id=s["supplier_id"], site_id=pr["site_id"], buyer_id=buyer,
                     currency=pr["currency"], total_net=pr["total_net"], payment_type=pr["payment_type"], payment_terms_days=s["payment_terms_days"],
                     advance_pct=pr["advance_pct"], status="SENT", sent_at=self.now)
         copy = ("line_no", "description", "category_code", "qty", "unit", "unit_price", "net_amount", "group_acct", "local_acct")
@@ -514,7 +533,7 @@ class Buying(Contracts, Substitutes):
         self.db.upd("requisition", dict(pr_id=pid), status="ORDERED")
         self.release_budget(pr)
         self.move(pr["budget_id"], "ENCUMBRANCE", "PO", po, pr["total_eur"])
-        self.outbox(txn, "SUPPLIER", "ORDER_" + s["order_channel"], po, dict(order=po, supplier=s["name"], total=pr["total_net"], currency=pr["currency"]))
+        self.outbox(txn, "SUPPLIER", "ORDER_" + s["order_channel"], po, dict(order=po, supplier=s["name"], deliver_to=self.row("site", "site_id", pr["site_id"])["address"], total=pr["total_net"], currency=pr["currency"]))
         self.sys("Order created and sent", txn, po, R2O, "create_po", channel=s["order_channel"], automatic=buyer is None)
         self.sys("Order complete", txn, po, R2O, "end_ordered")
         self.flow.start(RCV, txnId=txn)

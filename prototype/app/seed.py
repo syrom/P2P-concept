@@ -1,5 +1,5 @@
 """Fictional reference data. Account numbers are illustrative; rates carry their legal basis."""
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal as D
 
 from .hrtb import take_people
@@ -7,6 +7,14 @@ from .hrtb import take_people
 START = datetime(2026, 11, 2, 8, 0)
 D0 = date(2020, 1, 1)
 
+# id, entity, name, address, country, region. The first one of an entity is its default.
+SITES = [
+    ("FR-LILLE", "FR01", "Lille, head office", "1 rue de l'Exemple, 59000 Lille", "FR", None), ("FR-LYON", "FR01", "Lyon, warehouse", "2 rue de l'Exemple, 69000 Lyon", "FR", None),
+    ("DE-DUS", "DE01", "Düsseldorf, plant", "Musterstraße 1, 40210 Düsseldorf", "DE", None), ("ES-SVQ", "ES01", "Sevilla, workshop", "Calle Ejemplo 1, 41001 Sevilla", "ES", None),
+    ("CA-MTL", "CA01", "Montréal, office", "1 rue Exemple, Montréal QC H2X 1Y4", "CA", "QC"), ("CA-TOR", "CA01", "Toronto, event store", "1 Example Street, Toronto ON M5H 2N2", "CA", "ON"),
+    ("CA-HAL", "CA01", "Halifax, event store", "1 Example Road, Halifax NS B3H 4R2", "CA", "NS"), ("US-DAL", "US01", "Dallas, facility", "1 Example Drive, Dallas TX 75201", "US", "TX"),
+    ("SG-SIN", "SG01", "Singapore, office", "1 Example Way, Singapore 018956", "SG", None),
+]
 ENTS = [
     ("FR01", "COMP SA (MOTHER)", True, "FR", None, "EU_VAT", "EUR", False, "FR22000000001"), ("DE01", "COMP Deutschland GmbH", False, "DE", None, "EU_VAT", "EUR", False, "DE900000001"),
     ("ES01", "COMP Iberia SL", False, "ES", None, "EU_VAT", "EUR", False, "ESB90000001"), ("CA01", "COMP Canada Inc.", False, "CA", "QC", "CA_GST", "CAD", True, "CA900000001RT0001"),
@@ -34,7 +42,7 @@ ACCTS = {
     "401000": ("Trade payables", "PAYABLE", dict(DE01=[("1600", "Verbindlichkeiten aus LuL")], ES01=[("4000", "Proveedores")], X=[("2000", "Accounts payable")])),
     "404000": ("Payables for fixed assets", "PAYABLE", dict(DE01=[("1600A", "Verbindlichkeiten aus LuL, Anlagen")], ES01=[("5230", "Proveedores de inmovilizado")], X=[("2010", "Accounts payable, capex")])),
     "467000": ("Company card clearing", "CLEARING", dict(DE01=[("1730", "Kreditkartenabrechnung")], ES01=[("5550", "Partidas pendientes")], X=[("2050", "Card clearing")])),
-    "445660": ("Recoverable tax on purchases", "TAX", dict(DE01=[("1576", "Abziehbare Vorsteuer 19 %"), ("1571", "Abziehbare Vorsteuer 7 %"), ("1577", "Vorsteuer § 13b UStG")], ES01=[("4720", "IVA soportado")], CA01=[("1310", "GST recoverable"), ("1320", "QST recoverable")], X=[("1300", "Recoverable tax")])),
+    "445660": ("Recoverable tax on purchases", "TAX", dict(DE01=[("1576", "Abziehbare Vorsteuer 19 %"), ("1571", "Abziehbare Vorsteuer 7 %"), ("1577", "Vorsteuer § 13b UStG")], ES01=[("4720", "IVA soportado")], CA01=[("1310", "GST recoverable"), ("1320", "QST recoverable"), ("1330", "HST recoverable")], X=[("1300", "Recoverable tax")])),
     "445620": ("Recoverable tax on fixed assets", "TAX", dict(DE01=[("1576A", "Abziehbare Vorsteuer, Anlagen")], ES01=[("4721", "IVA soportado, inmovilizado")], X=[("1305", "Recoverable tax, capex")])),
     "445200": ("Self-assessed VAT due", "TAX", dict(DE01=[("1787", "Umsatzsteuer § 13b UStG")], ES01=[("4770", "IVA repercutido")], X=[("2310", "Self-assessed tax due")])),
     "447100": ("Use tax payable", "TAX", dict(X=[("2320", "Use tax payable")])),
@@ -122,26 +130,43 @@ CATEGORIES = [
 ]
 
 CGI = "CGI art. "
-# country, state, origin, supply, category, component, code, treatment, rate, recoverable, legal basis
+# Key: place of supply (country, region), where the supplier is (its country, EU for another member state, OTHER for any other country; region), supply, category.
+# Then component, code, treatment, rate, recoverable, legal basis, and dates if the rate has changed. * means any.
 TAX = [
-    ("FR", None, "DOMESTIC", "ANY", "STANDARD", "VAT", "FR-I20", "INPUT", "20", 100, CGI + "278"), ("FR", None, "DOMESTIC", "ANY", "PROF_SERVICE", "VAT", "FR-I20", "INPUT", "20", 100, CGI + "278"),
-    ("FR", None, "DOMESTIC", "ANY", "SOFTWARE", "VAT", "FR-I20", "INPUT", "20", 100, CGI + "278"), ("FR", None, "DOMESTIC", "ANY", "BOOKS", "VAT", "FR-I055", "INPUT", "5.5", 100, CGI + "278-0 bis"),
-    ("FR", None, "DOMESTIC", "ANY", "RENT", "VAT", "FR-I20", "INPUT", "20", 100, CGI + "260, 2° (landlord opted for VAT)"), ("FR", None, "DOMESTIC", "ANY", "INSURANCE", "VAT", "FR-EX", "EXEMPT", "0", 100, CGI + "261 C, 2°"),
-    ("FR", None, "EU", "SERVICES", "PROF_SERVICE", "VAT", "FR-RC20", "REVERSE_CHARGE", "20", 100, CGI + "283-2"), ("FR", None, "EU", "SERVICES", "SOFTWARE", "VAT", "FR-RC20", "REVERSE_CHARGE", "20", 100, CGI + "283-2"),
-    ("FR", None, "EU", "GOODS", "STANDARD", "VAT", "FR-AC20", "ACQUISITION", "20", 100, CGI + "256 bis"), ("FR", None, "NON_EU", "GOODS", "STANDARD", "VAT", "FR-IM20", "IMPORT", "20", 100, CGI + "1695"),
-    ("DE", None, "DOMESTIC", "ANY", "STANDARD", "VAT", "DE-V19", "INPUT", "19", 100, "UStG § 12 (1)"), ("DE", None, "DOMESTIC", "ANY", "PROF_SERVICE", "VAT", "DE-V19", "INPUT", "19", 100, "UStG § 12 (1)"),
-    ("DE", None, "DOMESTIC", "ANY", "SOFTWARE", "VAT", "DE-V19", "INPUT", "19", 100, "UStG § 12 (1)"), ("DE", None, "DOMESTIC", "ANY", "BOOKS", "VAT", "DE-V07", "INPUT", "7", 100, "UStG § 12 (2)"),
-    ("DE", None, "EU", "SERVICES", "PROF_SERVICE", "VAT", "DE-RC19", "REVERSE_CHARGE", "19", 100, "UStG § 13b"), ("DE", None, "EU", "GOODS", "STANDARD", "VAT", "DE-AC19", "ACQUISITION", "19", 100, "UStG § 1a"),
-    ("ES", None, "DOMESTIC", "ANY", "STANDARD", "VAT", "ES-S21", "INPUT", "21", 100, "LIVA art. 90"), ("ES", None, "DOMESTIC", "ANY", "PROF_SERVICE", "VAT", "ES-S21", "INPUT", "21", 100, "LIVA art. 90"),
-    ("ES", None, "NON_EU", "SERVICES", "SOFTWARE", "VAT", "ES-RC21", "REVERSE_CHARGE", "21", 100, "LIVA art. 84"),
-    ("CA", None, "DOMESTIC", "ANY", "STANDARD", "GST", "CA-GST5", "INPUT", "5", 100, "Excise Tax Act s. 165"), ("CA", "QC", "DOMESTIC", "ANY", "STANDARD", "QST", "QC-QST", "INPUT", "9.975", 100, "Act respecting the QST, s. 16"),
-    ("CA", None, "DOMESTIC", "ANY", "PROF_SERVICE", "GST", "CA-GST5", "INPUT", "5", 100, "Excise Tax Act s. 165"), ("CA", "QC", "DOMESTIC", "ANY", "PROF_SERVICE", "QST", "QC-QST", "INPUT", "9.975", 100, "Act respecting the QST, s. 16"),
-    ("US", "TX", "DOMESTIC", "GOODS", "STANDARD", "SALES", "TX-825", "SALES_TAX", "8.25", 0, "Texas Tax Code ch. 151, 321"), ("US", "TX", "DOMESTIC", "SERVICES", "PROF_SERVICE", "SALES", "TX-NT", "EXEMPT", "0", 0, "Texas Tax Code ch. 151, not a listed taxable service"),
-    ("SG", None, "DOMESTIC", "ANY", "STANDARD", "VAT", "SG-T9", "INPUT", "9", 100, "GST Act 1993 s. 16"), ("SG", None, "DOMESTIC", "ANY", "PROF_SERVICE", "VAT", "SG-T9", "INPUT", "9", 100, "GST Act 1993 s. 16"),
+    ("FR", "*", "FR", "*", "*", "STANDARD", "VAT", "FR-I20", "INPUT", "20", 100, CGI + "278"), ("FR", "*", "FR", "*", "*", "PROF_SERVICE", "VAT", "FR-I20", "INPUT", "20", 100, CGI + "278"),
+    ("FR", "*", "FR", "*", "*", "SOFTWARE", "VAT", "FR-I20", "INPUT", "20", 100, CGI + "278"), ("FR", "*", "FR", "*", "*", "BOOKS", "VAT", "FR-I055", "INPUT", "5.5", 100, CGI + "278-0 bis"),
+    ("FR", "*", "FR", "*", "*", "RENT", "VAT", "FR-I20", "INPUT", "20", 100, CGI + "260, 2° (landlord opted for VAT)"), ("FR", "*", "FR", "*", "*", "INSURANCE", "VAT", "FR-EX", "EXEMPT", "0", 100, CGI + "261 C, 2°"),
+    ("FR", "*", "EU", "*", "SERVICES", "PROF_SERVICE", "VAT", "FR-RC20", "REVERSE_CHARGE", "20", 100, CGI + "283-2"), ("FR", "*", "EU", "*", "SERVICES", "SOFTWARE", "VAT", "FR-RC20", "REVERSE_CHARGE", "20", 100, CGI + "283-2"),
+    ("FR", "*", "EU", "*", "GOODS", "STANDARD", "VAT", "FR-AC20", "ACQUISITION", "20", 100, CGI + "256 bis"), ("FR", "*", "OTHER", "*", "GOODS", "STANDARD", "VAT", "FR-IM20", "IMPORT", "20", 100, CGI + "1695"),
+    ("DE", "*", "DE", "*", "*", "STANDARD", "VAT", "DE-V19", "INPUT", "19", 100, "UStG § 12 (1)"), ("DE", "*", "DE", "*", "*", "PROF_SERVICE", "VAT", "DE-V19", "INPUT", "19", 100, "UStG § 12 (1)"),
+    ("DE", "*", "DE", "*", "*", "SOFTWARE", "VAT", "DE-V19", "INPUT", "19", 100, "UStG § 12 (1)"), ("DE", "*", "DE", "*", "*", "BOOKS", "VAT", "DE-V07", "INPUT", "7", 100, "UStG § 12 (2)"),
+    ("DE", "*", "EU", "*", "SERVICES", "PROF_SERVICE", "VAT", "DE-RC19", "REVERSE_CHARGE", "19", 100, "UStG § 13b"), ("DE", "*", "EU", "*", "GOODS", "STANDARD", "VAT", "DE-AC19", "ACQUISITION", "19", 100, "UStG § 1a"),
+    ("ES", "*", "ES", "*", "*", "STANDARD", "VAT", "ES-S21", "INPUT", "21", 100, "LIVA art. 90"), ("ES", "*", "ES", "*", "*", "PROF_SERVICE", "VAT", "ES-S21", "INPUT", "21", 100, "LIVA art. 90"),
+    ("ES", "*", "OTHER", "*", "SERVICES", "SOFTWARE", "VAT", "ES-RC21", "REVERSE_CHARGE", "21", 100, "LIVA art. 84"),
+    ("US", "TX", "US", "*", "GOODS", "STANDARD", "SALES", "TX-825", "SALES_TAX", "8.25", 0, "Texas Tax Code ch. 151, 321"), ("US", "TX", "US", "*", "SERVICES", "PROF_SERVICE", "SALES", "TX-NT", "EXEMPT", "0", 0, "Texas Tax Code ch. 151, not a listed taxable service"),
+    ("SG", "*", "SG", "*", "*", "STANDARD", "VAT", "SG-T9", "INPUT", "9", 100, "GST Act 1993 s. 16"), ("SG", "*", "SG", "*", "*", "PROF_SERVICE", "VAT", "SG-T9", "INPUT", "9", 100, "GST Act 1993 s. 16"),
+]
+ETA, NS = "Excise Tax Act s. 165", date(2025, 4, 1)  # Nova Scotia went from 15 % to 14 % on this day
+for _cat in ("STANDARD", "PROF_SERVICE"):  # one full set of rows per province, https://www.canada.ca/en/revenue-agency/services/tax/businesses/topics/gst-hst-businesses/charge-collect-which-rate/calculator.html
+    _ca = ("CA", "*", "*", _cat)
+    TAX += [("CA", "QC", *_ca, "GST", "CA-GST5", "INPUT", "5", 100, ETA), ("CA", "QC", *_ca, "QST", "QC-QST", "INPUT", "9.975", 100, "Act respecting the QST, s. 16"),
+            ("CA", "ON", *_ca, "HST", "ON-HST13", "INPUT", "13", 100, ETA), ("CA", "NS", *_ca, "HST", "NS-HST15", "INPUT", "15", 100, ETA, D0, NS - timedelta(days=1)),
+            ("CA", "NS", *_ca, "HST", "NS-HST14", "INPUT", "14", 100, ETA, NS, None)]
+# What a posting needs, under which conditions, and the accounts: purpose, entity, asset or expense, tax code, treatment, payment type, group account, local account.
+# The row with the most conditions wins. * means any, and for the local account: the default of the group account in that entity.
+POSTING = [
+    ("ADVANCE", "*", "*", "*", "*", "*", "409100", "*"), ("LOW_VALUE", "*", "*", "*", "*", "*", "606300", "*"), ("PREPAID", "*", "*", "*", "*", "*", "486000", "*"), ("ROUNDING", "*", "*", "*", "*", "*", "658000", "*"),
+    ("TAX_RECOVERABLE", "*", "EXPENSE", "*", "*", "*", "445660", "*"), ("TAX_RECOVERABLE", "*", "ASSET", "*", "*", "*", "445620", "*"),
+    ("TAX_RECOVERABLE", "DE01", "EXPENSE", "*", "REVERSE_CHARGE", "*", "445660", "1577"), ("TAX_RECOVERABLE", "DE01", "EXPENSE", "DE-V07", "*", "*", "445660", "1571"),
+    ("TAX_RECOVERABLE", "CA01", "EXPENSE", "QC-QST", "*", "*", "445660", "1320"), ("TAX_RECOVERABLE", "CA01", "EXPENSE", "ON-HST13", "*", "*", "445660", "1330"),
+    ("TAX_RECOVERABLE", "CA01", "EXPENSE", "NS-HST15", "*", "*", "445660", "1330"), ("TAX_RECOVERABLE", "CA01", "EXPENSE", "NS-HST14", "*", "*", "445660", "1330"),
+    ("TAX_DUE", "*", "*", "*", "*", "*", "445200", "*"), ("TAX_DUE", "*", "*", "*", "USE_TAX", "*", "447100", "*"),
+    ("PAYABLE", "*", "EXPENSE", "*", "*", "*", "401000", "*"), ("PAYABLE", "*", "ASSET", "*", "*", "*", "404000", "*"), ("PAYABLE", "*", "EXPENSE", "*", "*", "CARD", "467000", "*"), ("PAYABLE", "*", "ASSET", "*", "*", "CARD", "467000", "*"),
 ]
 POLICIES = [("RFQ_THRESHOLD_EUR", 50000, "Sourcing event needed from this net amount in EUR without a contract"), ("PRICE_TOL_PCT", 2, "Accepted price difference in percent"),
             ("PRICE_TOL_EUR", 50, "Accepted price difference per line in EUR"), ("AUTO_POST_EUR", 2000, "Clean invoices up to this gross amount in EUR post without review"),
             ("ASSET_MIN_EUR", 500, "Unit price in EUR below which an asset category is expensed"), ("CATALOGUE_TOL_PCT", 3, "Supplier price changes up to this percentage are accepted automatically"),
+            ("TAX_TOL", "0.05", "Accepted difference between the tax on an invoice and the tax rules, in invoice currency"),
             ("TERMS_MAX_DAYS", 60, "Longest payment term before an alert is raised"), ("SPLIT_WINDOW_DAYS", 30, "Window for the order-splitting control in days"),
             ("VARIABLE_MAX_PCT", 50, "Contracts by use: largest accepted difference from the expected amount that may be agreed, in percent"),
             ("INDEX_MAX_PCT", 10, "Contracts with an index: largest yearly increase an approval may cover, in percent"),
@@ -170,6 +195,8 @@ def load(db):
             rows = local.get(e[0]) or ([(ga, name)] if e[0] == "FR01" else local.get("X") or [(ga, name)])
             for i, (la, ln) in enumerate(rows):
                 db.ins("local_acct", ent_code=e[0], local_acct=la, name=ln, group_acct=ga, is_default=i == 0)
+    for i, x in enumerate(SITES):
+        db.ins("site", **dict(zip("site_id ent_code name address country region".split(), x)), is_default=x[1] not in {y[1] for y in SITES[:i]}, active=True)
     all_ents = [e[0] for e in ENTS]
     for e in all_ents:
         for n, above in LEVELS:
@@ -194,11 +221,14 @@ def load(db):
     for s in SUPPLIERS:
         db.ins("supplier", **dict(zip("supplier_id name country state_province tax_id iban currency payment_terms_days order_channel charges_us_tax".split(), s)), active=True)
     for c in CATEGORIES:
-        db.ins("category", **dict(zip("category_code name supply_type treatment group_acct tax_category asset_class useful_life_months keywords".split(), c)))
+        place = "SITE" if c[2] == "GOODS" or c[0] in ("RENT", "ENERGY") else "ENTITY"
+        db.ins("category", **dict(zip("category_code name supply_type treatment group_acct tax_category asset_class useful_life_months keywords".split(), c)), place_of_supply=place)
     for i, t in enumerate(TAX, 1):
-        row = dict(zip("country state_province origin supply_type tax_category component tax_code treatment rate recoverable_pct legal_ref".split(), t))
+        row = dict(zip("place_country place_region supplier_from supplier_region supply_type tax_category component tax_code treatment rate recoverable_pct legal_ref valid_from valid_to".split(), (*t, D0, None)[:14]))
         row["rate"] = D(row["rate"])
-        db.ins("tax_rule", rule_id=f"TR-{i:03d}", **row, valid_from=D0, valid_to=None)
+        db.ins("tax_rule", rule_id=f"TR-{i:03d}", **row)
+    for i, t in enumerate(POSTING, 1):
+        db.ins("posting_rule", rule_id=f"PO-{i:02d}", **dict(zip("purpose ent_code line_kind tax_code treatment payment_type group_acct local_acct".split(), t)))
     for k, v, d in POLICIES:
         db.ins("policy", policy_key=k, num_value=D(v), description=d)
     for i, b in enumerate(BUDGETS, 1):
