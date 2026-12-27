@@ -15,7 +15,7 @@ SHOWN = re.compile(r"[A-Z][a-z]")  # interface texts start with a capital letter
 LETTERS = re.compile(r"[A-Za-z]{2,}")
 EDGE = re.compile(r"^[\s,.:;×/]+|[\s,.:;×/]+$")
 MARKUP = re.compile(r"[a-z][A-Z]")  # names in invoice files such as TaxAmount
-NOT_SHOWN = re.compile(r"^(NaN|Bearer|Authorization|Content-Type|Extract a purchase|Invoice data|Extension|To \{\} \{\}|Date \{\}|Net \{\} Tax|Not stated|Peppol BIS|Accounts receivable"
+NOT_SHOWN = re.compile(r"^(NaN|Bearer|Idempotency-Key|Set FLOWABLE_PASSWORD|Authorization|Content-Type|Extract a purchase|Invoice data|Extension|To \{\} \{\}|Date \{\}|Net \{\} Tax|Not stated|Peppol BIS|Accounts receivable"
                        r"|Intra-Community|Export outside|Exempt from tax|Lille|Sevilla|Montréal|Dallas|Singapore|London|Allowance|Charge$|Refusée|Flowable$|Word$|Entry \{\}, |English$|Français$|\{\} x \{\} \{\})")
 
 

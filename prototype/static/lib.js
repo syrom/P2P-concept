@@ -15,15 +15,15 @@ export const Ctx = createContext(null);
 export const useApp = () => useContext(Ctx);
 const base = window.API_BASE.startsWith("__") ? "" : window.API_BASE;
 
-export async function call(path, { method = "GET", body, persona, raw, file } = {}) {
+export async function call(path, { method = "GET", body, persona, raw, file, key } = {}) {
   let r;
   try {
-    r = await fetch(`${base}/api/${path}`, { method, headers: { ...(persona ? { "X-Persona": persona } : {}), ...(body && !raw ? { "Content-Type": "application/json" } : {}) }, body: body && !raw ? JSON.stringify(body) : body });
+    r = await fetch(`${base}/api/${path}`, { method, headers: { ...(persona ? { "X-Persona": persona } : {}), ...(key ? { "Idempotency-Key": key } : {}), ...(body && !raw ? { "Content-Type": "application/json" } : {}) }, body: body && !raw ? JSON.stringify(body) : body });
   } catch { throw new Error("The server cannot be reached. Please try again in a moment."); }
   const type = r.headers.get("content-type") || "";
   if (r.ok && file) return r.blob();
   const d = type.includes("json") ? await r.json() : await r.text();
-  if (!r.ok) { const e = new Error(typeof d.detail === "string" ? d.detail : "The input is not complete or not valid."); e.blocked = d.blocked; throw e; }
+  if (!r.ok) { const e = new Error(typeof d.detail === "string" ? d.detail : "The input is not complete or not valid."); e.blocked = d.blocked; e.answered = r.status < 500; throw e; }
   return d;
 }
 /** Loads data again whenever path, persona or the app's version changes. */
@@ -31,6 +31,7 @@ export function useData(path) {
   const { persona, version } = useApp();
   const [state, set] = useState({});
   useEffect(() => {
+    if (!path) return;
     let live = true;
     call(path, { persona }).then((data) => live && set({ data, path, version }), (e) => live && set({ error: e.message, path, version }));
     return () => { live = false; };

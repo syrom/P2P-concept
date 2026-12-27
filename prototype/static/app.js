@@ -17,7 +17,7 @@ const read = () => location.hash.slice(2).split("/").filter(Boolean);
 function App() {
   const [meta, setMeta] = useState(), [error, setError] = useState(), [persona, setPersona] = useState("camille"), [version, setVersion] = useState(0);
   const [route, setRoute] = useState(read), [toast, setToast] = useState(), [work, setWork] = useState(), [busy, setBusy] = useState(false);
-  const page = useRef();
+  const page = useRef(), running = useRef(false), lost = useRef({});
   useEffect(() => { const f = () => { setRoute(read()); window.scrollTo(0, 0); page.current?.focus({ preventScroll: true }); }; addEventListener("hashchange", f); return () => removeEventListener("hashchange", f); }, []);
   useEffect(() => { call("meta").then(setMeta, (e) => setError(e.message)); }, [version]);
   useEffect(() => { let live = true; call("work", { persona }).then((w) => live && setWork(w), () => {}); return () => { live = false; }; }, [persona, version]);
@@ -25,10 +25,13 @@ function App() {
   const refresh = useCallback(() => setVersion((v) => v + 1), []);
   /** Runs one action as the current person. Returns the result, or undefined after showing the error. */
   const act = useCallback(async (path, body, done) => {
-    setBusy(true);
-    try { const r = await call(path, { method: "POST", body: body || {}, persona }); setToast(done ? { text: typeof done === "function" ? done(r) : done, tone: "good" } : null); refresh(); return r ?? true; }
-    catch (e) { setToast({ text: (e.blocked ? tr("Blocked and recorded as a finding. ") : "") + tr(e.message), tone: "bad" }); if (e.blocked) refresh(); }
-    finally { setBusy(false); }
+    if (running.current) return;  // second click before the button is grey
+    running.current = true; setBusy(true);
+    // The same request after a lost connection keeps its key, so the server does not carry it out twice.
+    const what = JSON.stringify([persona, path, body]), key = lost.current[what] ||= Array.from(crypto.getRandomValues(new Uint32Array(4)), (n) => n.toString(16).padStart(8, "0")).join("");
+    try { const r = await call(path, { method: "POST", body: body || {}, persona, key }); delete lost.current[what]; setToast(done ? { text: typeof done === "function" ? done(r) : done, tone: "good" } : null); refresh(); return r ?? true; }
+    catch (e) { if (e.answered) delete lost.current[what]; setToast({ text: (e.blocked ? tr("Blocked and recorded as a finding. ") : "") + tr(e.message), tone: "bad" }); if (e.blocked) refresh(); }
+    finally { running.current = false; setBusy(false); }
   }, [persona]);
   if (error && !meta) return html`<div class="boot"><p class="note bad">${error}</p><p style="margin-top:1rem"><button class="btn" onClick=${() => location.reload()}>Try again</button></p></div>`;
   if (!meta) return html`<p class="boot" role="status">Loading the prototype</p>`;

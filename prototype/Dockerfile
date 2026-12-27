@@ -13,4 +13,5 @@ USER p2p
 WORKDIR /srv/prototype
 EXPOSE 8000
 HEALTHCHECK --interval=30s --start-period=40s CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+# One worker by design: DuckDB belongs to one process, and one lock keeps the order of the event log
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1"]

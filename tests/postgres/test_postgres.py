@@ -145,7 +145,7 @@ KEYS = dict(txn="txn_id", requisition="pr_id", requisition_line="pr_id", approva
             receipt="receipt_id", receipt_line="receipt_id", contract="contract_id", contract_schedule="contract_id", invoice="invoice_id", invoice_line="invoice_id",
             invoice_tax="invoice_id", invoice_exception="exception_id", posting_line="invoice_id", asset_candidate="asset_id", deferral="invoice_id", psft_voucher="invoice_id",
             advance_settlement="final_invoice_id", budget="budget_id", commitment="commitment_id", outbound_message="message_id", event_log="seq", event_text="seq",
-            ledger_anchor="anchor_hour", ledger_timestamp="anchor_hour", control_alert="alert_id", ai_suggestion="suggestion_id", invoice_reading="reading_id")
+            ledger_anchor="anchor_hour", ledger_timestamp="anchor_hour", control_alert="alert_id", ai_suggestion="suggestion_id", invoice_reading="reading_id", request_key="request_key")
 
 
 def expected(src, who):
@@ -174,7 +174,7 @@ def expected(src, who):
     see["rfq_bid"] = {r["rfq_id"] for r in T["rfq"] if pr[r["pr_id"]]["ent_code"] in wide}
     see["outbound_message"] = {r["message_id"] for r in T["outbound_message"] if ent[r["txn_id"]] in wide}
     see["event_log"] = {r["seq"] for r in T["event_log"] if r["actor_id"] == alias or r["txn_id"] in own_txn or ent.get(r["txn_id"]) in wide or boss and not r["txn_id"]}
-    see["ledger_timestamp"] = set()  # empty in the prototype
+    see["ledger_timestamp"] = see["request_key"] = set()  # empty in the prototype
     see["ledger_anchor"] = {r["anchor_hour"] for r in T["ledger_anchor"] if boss}
     see["control_alert"] = {r["alert_id"] for r in T["control_alert"] if boss}
     see["ai_suggestion"] = {r["suggestion_id"] for r in T["ai_suggestion"] if boss or r["person_id"] == who}
@@ -360,6 +360,29 @@ def test_every_table_is_covered(demo):
     pg, _ = demo
     free = {r[0] for r in pg.execute("SELECT relname FROM pg_class WHERE relkind = 'r' AND relnamespace = 'public'::regnamespace AND NOT relrowsecurity")}
     assert free == {"ent", "group_acct", "local_acct", "person", "role_assignment", "dptmt", "project", "project_approver", "approval_level", "fx_rate", "supplier", "category", "tax_rule", "policy", "price_index", "site", "posting_rule"}
+
+
+def test_the_original_of_an_invoice_only_for_accountants_and_supervision(demo):
+    """The requester sees the invoice, but not the file with the bank account."""
+    pg, _ = demo
+    inv, txn = pg.execute("SELECT invoice_id, txn_id FROM invoice JOIN txn USING (txn_id) JOIN requisition USING (txn_id) WHERE txn.ent_code = 'FR01' AND requester_id = 'camille' LIMIT 1").fetchone()
+    for who, file in (("claire", True), ("nadia", True), ("camille", False), ("ryan", False)):
+        with As(pg, who):
+            assert (pg.execute("SELECT p2p_original(%s)", (inv,)).fetchone()[0] is not None) == file, who
+    with As(pg, "camille") as me:
+        assert inv in me.keys("invoice") and me.changed("SELECT source_file FROM invoice") is None
+
+
+def test_a_request_key_works_once_and_only_for_its_owner(demo):
+    pg, _ = demo
+    add = "INSERT INTO request_key VALUES ('k1', %s, '/api/requisitions', NULL, now())"
+    with As(pg, "camille") as me:
+        assert me.changed(add, "hugo") is None and me.changed(add, "camille") == 1
+        assert me.changed("UPDATE request_key SET answer = '{}'") == 1 and me.changed("UPDATE request_key SET person_id = 'hugo'") is None
+        with pytest.raises(psycopg.errors.UniqueViolation), pg.transaction():
+            pg.execute(add, ("camille",))
+        pg.execute("SELECT set_config('p2p.person', 'hugo', true)")
+        assert me.keys("request_key") == set()
 
 
 def test_only_accountants_add_index_values_and_nobody_changes_them(demo):

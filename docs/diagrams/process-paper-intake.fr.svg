@@ -51,8 +51,8 @@
 <g data-node="end_returned" class="n n-end">
 <circle class="shape" cx="1066.0" cy="106.0" r="18" fill="#fff" stroke="#7A6A55" stroke-width="4"/>
 </g>
-<text x="226" y="67" text-anchor="middle" font-size="12" fill="#1D252B" stroke="#fff" stroke-width="3" paint-order="stroke">Arrivée d’un PDF</text>
-<text x="226" y="81" text-anchor="middle" font-size="12" fill="#1D252B" stroke="#fff" stroke-width="3" paint-order="stroke">ou d’un scan</text>
+<text x="226" y="67" text-anchor="middle" font-size="12" fill="#1D252B" stroke="#fff" stroke-width="3" paint-order="stroke">Arrivée d'un PDF</text>
+<text x="226" y="81" text-anchor="middle" font-size="12" fill="#1D252B" stroke="#fff" stroke-width="3" paint-order="stroke">ou d'un scan</text>
 <text x="730" y="193" text-anchor="middle" font-size="12" fill="#1D252B" stroke="#fff" stroke-width="3" paint-order="stroke">Page complète ?</text>
 <text x="898" y="255" text-anchor="middle" font-size="12" fill="#1D252B" stroke="#fff" stroke-width="3" paint-order="stroke">Transmise comme</text>
 <text x="898" y="269" text-anchor="middle" font-size="12" fill="#1D252B" stroke="#fff" stroke-width="3" paint-order="stroke">facture</text>

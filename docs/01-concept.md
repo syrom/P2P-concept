@@ -83,7 +83,7 @@ Decided by COMP on 26 December 2026:
 | Contract by use: largest difference that may be agreed | 50 % of the expected amount |
 | Contract with an index: largest yearly increase an approval may cover | 10 % |
 | Who records index values | Accountants, because purchasers own the contracts |
-| Supplier, bank account, currency or an amount changed on a page the system read | A second accountant releases the invoice |
+| Supplier, bank account, currency, an amount, the document type, the order or the contract number changed on a page the system read | A second accountant releases the invoice |
 | Net plus tax differs from the stated total | One cent is booked as rounding. A larger difference goes back to the supplier |
 
 Still assumed:

@@ -123,7 +123,7 @@ FastAPI publishes the complete interface description under `/docs`. The paths of
 | `GET /api/txns` | List of purchases |
 | `GET /api/txns/{txn}`, `POST /api/txns/{txn}/do` | One purchase with all documents; perform the next action |
 | `GET` and `POST /api/delegations`, `POST /api/delegations/{id}/answer` and `/end` | See and name substitutes, accept or decline, end early |
-| `POST /api/invoices/import`, `GET /api/invoices/{inv}/original` | Read an e-invoice (UBL, CII, PDF with embedded XML) or take in a PDF, scan or photo; return the original |
+| `POST /api/invoices/import`, `GET /api/invoices/{inv}/original` | Read an e-invoice (UBL, CII, PDF with embedded XML) or take in a PDF, scan or photo (accountants only); return the original (accountants of the entity and supervision, the same rule as for pages) |
 | `GET /api/readings/{id}`, `/page/{n}.png`, `/original`, `POST /api/readings/{id}/check` | Proposed values of a page, its picture, the file; confirm or return |
 | `POST /api/catalogues/{cat}/sync` and `/items`, `POST /api/changes/{change}` | Fetch vendor prices, add an article by hand, decide on changes |
 | `GET /api/budgets`, `/api/contracts`, `/api/finance`, `/api/controls` | Overviews |
@@ -133,9 +133,11 @@ FastAPI publishes the complete interface description under `/docs`. The paths of
 | `POST /api/ai/intake` | Turn a sentence into a draft |
 | `GET /api/process/{id}.svg` | Process diagram with the current step |
 | `GET /health` | Is the service running |
-| `GET /api/scenarios`, `POST /api/scenarios/{code}/start`, `POST /api/txns/{txn}/advance`, `POST /api/controls/tamper`, `POST /api/reset` | Demo only: test cases, next step for the right person, secret change of a log entry, new demo data. They must not exist in production |
+| `GET /api/scenarios`, `POST /api/scenarios/{code}/start`, `POST /api/txns/{txn}/advance`, `POST /api/controls/tamper`, `POST /api/reset` | Demo only: test cases, next step for the right person, secret change of a log entry, new demo data. They exist only with the setting `P2P_DEMO=1`, as do the supplier's actions in `/do`. A test proves that they are gone without it |
 
-**Target, not in the prototype:** version in the path, token from Keycloak, an idempotency key on every writing call, errors as `application/problem+json`. The prototype sends the person in the header `X-Persona`. This is not a security feature.
+**Repeated requests.** The page gives every writing request a random key in the header `Idempotency-Key`. The key is stored in the same transaction as the change (`request_key`). A second click, or a repetition after a lost connection, gets the first answer and changes nothing. A refused request does not use up its key. Keys are kept for one day.
+
+**Target, not in the prototype:** version in the path, token from Keycloak, the key required and not only accepted, errors as `application/problem+json`. The prototype sends the person in the header `X-Persona`. This is not a security feature.
 
 ## Languages
 

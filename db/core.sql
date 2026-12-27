@@ -469,7 +469,7 @@ CREATE TABLE invoice_reading (
   method VARCHAR NOT NULL CHECK (method IN ('TEXT','OCR','NONE')), -- Text in the PDF, text recognition, or nothing readable
   proposal VARCHAR NOT NULL, -- JSON: value, confidence and place on the page for each field
   confirmed VARCHAR, -- JSON: values confirmed by the accountant. They count as the content of the invoice
-  second_person BOOLEAN NOT NULL, -- True when the accountant typed the supplier, the bank account, the currency or an amount. Another accountant then releases the invoice
+  second_person BOOLEAN NOT NULL, -- True when the accountant typed the supplier, the bank account, the currency, an amount, the document type, the order or the contract number. Another accountant then releases the invoice
   status VARCHAR NOT NULL CHECK (status IN ('RECEIVED','OPEN','CONFIRMED','RETURNED')), -- Progress
   invoice_id VARCHAR REFERENCES invoice(invoice_id), -- Resulting invoice
   received_at TIMESTAMP NOT NULL, -- Arrival
@@ -649,6 +649,15 @@ CREATE TABLE ai_suggestion (
   person_id VARCHAR REFERENCES person(person_id), -- User
   outcome VARCHAR NOT NULL CHECK (outcome IN ('PROPOSED','ACCEPTED','CHANGED')), -- What the person did with it. PROPOSED: not used so far
   created_at TIMESTAMP NOT NULL -- Created
+);
+
+-- @table request_key | Requests already carried out, so that a second click or a repetition after a lost connection changes nothing. Kept for one day
+CREATE TABLE request_key (
+  request_key VARCHAR PRIMARY KEY, -- Random key the browser gives to each request
+  person_id VARCHAR NOT NULL REFERENCES person(person_id), -- Who sent it
+  path VARCHAR NOT NULL, -- Address of the request
+  answer VARCHAR, -- First answer in JSON, empty when it had no content of its own
+  created_at TIMESTAMP NOT NULL -- Received, real time
 );
 
 -- @domain Link to the process engine

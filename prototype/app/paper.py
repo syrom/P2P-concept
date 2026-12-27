@@ -20,7 +20,7 @@ PAP = "paper_intake"
 HEAD = ("doc_type", "number", "issue_date", "currency", "supplier_id", "ent_code", "order_ref", "contract_ref", "corrects", "iban", "net", "tax", "gross")
 LINE = ("description", "qty", "unit_price", "net", "rate", "po_line_no")
 AMOUNTS = {"net", "tax", "gross", "qty", "unit_price", "rate"}
-SENSITIVE = {"supplier_id", "iban", "currency", "net", "tax", "gross"}  # typed by hand: another accountant releases the invoice
+SENSITIVE = {"supplier_id", "iban", "currency", "net", "tax", "gross", "doc_type", "order_ref", "contract_ref"}  # typed by hand: another accountant releases the invoice
 GST, QST = re.compile(r"\d{9} ?RT ?\d{4}"), re.compile(r"\d{10} ?TQ ?\d{4}")
 BANK = re.compile(r"\biban\b|routing|\baba\b|\bach\b|account (?:no|number)|bank (?:details|account)|wire transfer|transit|coordonn[ée]es bancaires|compte bancaire|\bRIB\b|virement|bankverbindung|cuenta bancaria", re.I)
 # Canada and Québec: from these totals the page needs more details for the tax credit (SOR/91-45 s. 3, T-0.1 r. 2 s. 201R3 to 201R5)
@@ -162,6 +162,15 @@ class Paper:
 
     def sees_page(self, actor, ent):
         return bool(self.db.one("SELECT 1 FROM role_assignment WHERE person_id = ? AND (role = 'SUPERVISOR' OR role = 'ACCOUNTANT' AND (ent_code = ? OR CAST(? AS VARCHAR) IS NULL))", actor, ent, ent))
+
+    def imports(self, actor):
+        with self.db.lock:
+            return bool(self.db.one("SELECT 1 FROM role_assignment WHERE person_id = ? AND role = 'ACCOUNTANT'", actor))
+
+    def may_import(self, actor):
+        """Any accountant may hand in an invoice, like a supplier by e-mail. It goes to the entity it belongs to."""
+        if not self.imports(actor):
+            raise Denied("Only accountants import invoices")
 
     def free_pages(self, actor):
         """Open pages that belong to no order or contract yet. Every accountant can take them."""

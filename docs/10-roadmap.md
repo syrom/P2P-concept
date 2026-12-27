@@ -57,7 +57,7 @@ A second review (`FABLE_REVIEW.md`) found errors and gaps. They are corrected in
 | D | Process gaps | [35](https://github.com/syrom/P2P-concept/issues/35) | Open, decided |
 | E | Data model | [36](https://github.com/syrom/P2P-concept/issues/36) | Done. Larger changes are [proposals](03-data-model.md#proposed-changes) |
 | F | Documents | [37](https://github.com/syrom/P2P-concept/issues/37) | Done |
-| G | Prototype safety | [38](https://github.com/syrom/P2P-concept/issues/38) | Open |
+| G | Prototype safety | [38](https://github.com/syrom/P2P-concept/issues/38) | Done |
 | H | Tests, CI and repository | [39](https://github.com/syrom/P2P-concept/issues/39) | Open |
 
 ## Waiting for COMP or a third party
@@ -81,7 +81,7 @@ These issues are open, in the recommended order:
 
 ## Known limits of the prototype
 
-- No real sign-in. Everyone can read everything. The reading rights exist and are tested in the target database, PostgreSQL.
+- No real sign-in. Everyone can read everything except original invoices and pages. The complete reading rights exist and are tested in the target database, PostgreSQL.
 - PSFT, KYRIBA and the supplier side are simulated. The simulated PSFT checks business unit, sums and payment schedule, nothing more.
 - A posted invoice cannot be reversed. If PSFT refuses a voucher because the posted data is wrong, the case needs a manual solution outside the prototype.
 - E-invoices are checked for correct sums, not for every rule of the standard. PunchOut is missing.

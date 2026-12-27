@@ -253,8 +253,10 @@ GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA public TO p2p_worker;
 GRANT INSERT, UPDATE ON txn, requisition, requisition_line, approval_step, rfq, rfq_bid, purchase_order, po_line, contract, contract_schedule,
                         invoice, invoice_reading, invoice_line, invoice_exception, asset_candidate, outbound_message, control_alert, ai_suggestion,
                         delegation, catalogue, catalogue_item, catalogue_change TO p2p_app;
-GRANT INSERT ON commitment, receipt, receipt_line, invoice_tax, advance_settlement, posting_line, deferral, process_command, index_value, event_text TO p2p_app;
+GRANT INSERT ON commitment, receipt, receipt_line, invoice_tax, advance_settlement, posting_line, deferral, process_command, index_value, event_text, request_key TO p2p_app;
+GRANT UPDATE (answer) ON request_key TO p2p_app;
 GRANT DELETE ON event_text TO p2p_worker;             -- the trigger allows it only after the period
+GRANT DELETE ON request_key TO p2p_worker;            -- once a day, everything older than a day
 REVOKE UPDATE ON event_log, ledger_anchor, ledger_timestamp, commitment, posting_line, receipt, receipt_line,
                  invoice_tax, advance_settlement, deferral, index_value, event_text FROM p2p_worker;
 REVOKE INSERT ON event_log FROM p2p_worker;           -- only through append_event()
@@ -262,6 +264,12 @@ REVOKE SELECT ON process_command, process_step FROM p2p_app;
 -- Persons read all columns of the employee list except the pseudonym. See p2p_person() in section 6.
 REVOKE SELECT ON person FROM p2p_app;
 GRANT SELECT (person_id, name, ent_code, dptmt_code, manager_id, job_title, active) ON person TO p2p_app;
+-- The original of an invoice shows a bank account. Persons get the file only through p2p_original() in section 6.
+REVOKE SELECT ON invoice FROM p2p_app;
+DO $$ BEGIN
+  EXECUTE (SELECT 'GRANT SELECT (' || string_agg(quote_ident(column_name), ', ' ORDER BY ordinal_position) || ') ON invoice TO p2p_app'
+           FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'invoice' AND column_name <> 'source_file');
+END $$;
 REVOKE EXECUTE ON FUNCTION append_event(TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT), verify_event_log(), verify_event_text(), verify_seals(), merkle_root(BIGINT,BIGINT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION append_event(TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT) TO p2p_worker;
 GRANT EXECUTE ON FUNCTION verify_event_log(), verify_event_text(), verify_seals(), merkle_root(BIGINT,BIGINT) TO p2p_worker, p2p_audit;  -- needs all rows
@@ -318,8 +326,12 @@ BEGIN
   END IF;
   RETURN append_event(p2p_my_log_id(), p_role, p_action, p_txn, p_doc, p_process, p_node, p_detail);
 END $$;
-REVOKE EXECUTE ON FUNCTION p2p_person(TEXT), append_my_event(TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION p2p_person(TEXT), append_my_event(TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT) TO p2p_app;
+-- The file of an invoice: accountants of the entity and supervision, the same rule as for pages.
+CREATE FUNCTION p2p_original(p_invoice TEXT) RETURNS BYTEA LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  SELECT source_file FROM invoice WHERE invoice_id = p_invoice AND ent_code IN (SELECT p2p_ents('ACCOUNTANT', 'SUPERVISOR'))
+$$;
+REVOKE EXECUTE ON FUNCTION p2p_original(TEXT), p2p_person(TEXT), append_my_event(TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION p2p_original(TEXT), p2p_person(TEXT), append_my_event(TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT) TO p2p_app;
 REVOKE EXECUTE ON FUNCTION p2p_me(), p2p_my_log_id(), p2p_ents(TEXT[]), p2p_own(), p2p_to_approve(), p2p_receives(), p2p_txns(BOOLEAN), p2p_contracts(), p2p_budgets() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION p2p_me(), p2p_my_log_id(), p2p_ents(TEXT[]), p2p_own(), p2p_to_approve(), p2p_receives(), p2p_txns(BOOLEAN), p2p_contracts(), p2p_budgets() TO p2p_app;
 
@@ -367,7 +379,8 @@ BEGIN
     ('delegation', 'true', 'named_by = {ME} AND (delegator_id = {ME} OR {BOSS})', 'delegator_id = {ME} OR delegate_id = {ME} OR {BOSS}'),
     ('catalogue', 'true', '{BUY}', NULL), ('catalogue_item', 'true', '{BUY}', NULL), ('catalogue_change', 'true', '{BUY}', NULL),
     ('process_command', NULL, '{ME} IS NOT NULL', NULL),
-    ('process_step', NULL, NULL, NULL)
+    ('process_step', NULL, NULL, NULL),
+    ('request_key', 'person_id = {ME}', 'person_id = {ME}', NULL)
   ) AS d (t, sees, adds, changes) LOOP
     p.changes := COALESCE(p.changes, p.adds);  -- NULL: as for adding. Without the grant above, a table stays closed.
     FOREACH r IN ARRAY ARRAY[

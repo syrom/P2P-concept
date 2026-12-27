@@ -1,8 +1,10 @@
+import os
 import sys
 from pathlib import Path
 
 import pytest
 
+os.environ["P2P_DEMO"] = "1"  # the API tests use the test cases
 sys.path.insert(0, str(Path(__file__).parents[1]))
 from app import scenarios, seed  # noqa: E402
 from app.db import DB  # noqa: E402
