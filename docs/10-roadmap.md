@@ -44,6 +44,7 @@ Answered on 26 December 2026.
 | 16 | How often is the log sealed? | Every hour, with a qualified timestamp every hour ([issue 34](https://github.com/syrom/P2P-concept/issues/34)) |
 | 17 | Which process gaps are closed? | All recommended ones and split coding per line, see [issue 35](https://github.com/syrom/P2P-concept/issues/35). Central goods receipt is not built: the requester or a named substitute confirms |
 | 18 | Licence of the repository? | All rights reserved ([issue 39](https://github.com/syrom/P2P-concept/issues/39)) |
+| 19 | When does the system remind and escalate? | Reminder after 3 working days, information to the direct manager after 5. Decided on 27 December 2026 |
 
 ## Second wave: corrections after the review
 
@@ -99,7 +100,7 @@ These issues are open, in the recommended order:
 - An invoice line without a reference to the order line is not matched automatically. The purchaser decides.
 - Contracts by use compare amounts, not meter readings or unit prices. All instalments of a contract have the same expected amount, also for heating in winter.
 - Index clauses use one index with a yearly adjustment. Quarterly adjustment, minimum thresholds and mixed formulas are missing. Index values are typed in, not fetched.
-- The French texts have not been reviewed by a native speaker. Master data has no French names yet ([issue 27](https://github.com/syrom/P2P-concept/issues/27)).
+- The French texts have not been reviewed by a native speaker yet. COMP has the check done outside the repository, the texts stay in use until then. Master data has no French names yet ([issue 27](https://github.com/syrom/P2P-concept/issues/27)).
 - Typed texts of the log are deleted after ten full years, an assumption. Documents, findings and the history of Flowable need deletion runs of their own ([issue 26](https://github.com/syrom/P2P-concept/issues/26)).
 - The seals have no outside timestamp yet. Somebody who can change the log and all seals would not be noticed ([issue 9](https://github.com/syrom/P2P-concept/issues/9)).
 - The prototype runs on DuckDB. The frozen documents and the derived actor are database rules for PostgreSQL. They are tested there with the data of the prototype, not with the running prototype.
