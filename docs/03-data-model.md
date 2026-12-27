@@ -2,7 +2,7 @@
 
 Generated from [`db/core.sql`](../db/core.sql) by `tools/build_docs.py`. Change the SQL, not this file.
 
-The model has 53 tables in 8 domains. The same SQL runs on PostgreSQL (target) and DuckDB (prototype). An automated test loads all prototype data into PostgreSQL with every foreign key and check active.
+The model has 55 tables in 8 domains. The same SQL runs on PostgreSQL (target) and DuckDB (prototype). An automated test loads all prototype data into PostgreSQL with every foreign key and check active.
 
 ## The whole in one picture
 
@@ -40,7 +40,7 @@ erDiagram
 - **Closed documents stay closed.** A posted or refused invoice is frozen with its lines, taxes, exceptions and postings. A decided requisition, a decided approval and a sent order are frozen too, except for the state and the received and invoiced quantities. Corrections are new documents that point to the old one.
 - **Two accounts on every line.** `group_acct` and `local_acct` are stored together. One group account has one or more local accounts per ENT.
 - **Tax per line and component.** `invoice_tax` holds one row per invoice line and tax type, so one invoice can mix rates and mechanisms.
-- **Dated rules.** Tax rules, approval levels and substitutes have validity dates. Old documents keep the rule that applied then.
+- **Dated rules.** Tax rules, approval levels, exchange rates and substitutes have dates. Several periods can stand side by side, and old documents keep the rule that applied then.
 - **Masters stay where they are.** PSFT owns suppliers and accounts, HRTB owns people and hierarchy. This system keeps read-only copies.
 - **Access by person.** Row-level security on every document table: purchasers and accountants see their ENTs, requesters their own purchases, approvers only what they approve. See [Technical specification](05-technical-specification.md#who-sees-which-rows).
 
@@ -150,7 +150,7 @@ Legal entity (ENT) running its own books in PSFT.
 | `is_mother` | BOOLEAN |  | True for MOTHER |
 | `country` | VARCHAR |  | ISO 3166 country |
 | `state_province` | VARCHAR, optional |  | State or province, needed for US and Canadian tax |
-| `tax_regime` | VARCHAR |  | Tax family |
+| `tax_regime` | VARCHAR |  | Tax family. Values: `EU_VAT`, `CA_GST`, `US_SALES`, `OTHER_VAT` |
 | `currency` | VARCHAR |  | Functional currency |
 | `proj_code_mandatory` | BOOLEAN |  | PROJ_CODE required on every requisition of this ENT |
 | `psft_business_unit` | VARCHAR |  | PSFT business unit |
@@ -164,7 +164,7 @@ GROUP_ACCTS, the group IFRS chart of accounts.
 | --- | --- | --- | --- |
 | `group_acct` | VARCHAR | PK | Group account number |
 | `name` | VARCHAR |  | Account name |
-| `acct_type` | VARCHAR |  | Use in P2P postings |
+| `acct_type` | VARCHAR |  | Use in P2P postings. Values: `EXPENSE`, `ASSET`, `PAYABLE`, `TAX`, `PREPAID`, `CLEARING` |
 
 ### `local_acct`
 
@@ -215,7 +215,7 @@ P2P roles held by a person, per entity.
 | Column | Type | Key | Meaning |
 | --- | --- | --- | --- |
 | `person_id` | VARCHAR | PK, FK to `person` | Person |
-| `role` | VARCHAR | PK | Role |
+| `role` | VARCHAR | PK | Role. Values: `REQUESTER`, `PURCHASER`, `APPROVER`, `ACCOUNTANT`, `SUPERVISOR` |
 | `ent_code` | VARCHAR | PK, FK to `ent` | Entity in which the role may be used |
 
 ### `dptmt`
@@ -269,13 +269,13 @@ Time-boxed substitute for approvals or receipts.
 | Column | Type | Key | Meaning |
 | --- | --- | --- | --- |
 | `delegation_id` | VARCHAR | PK | Substitution |
-| `task` | VARCHAR |  | What the substitute does |
+| `task` | VARCHAR |  | What the substitute does. Values: `APPROVAL`, `RECEIPT` |
 | `delegator_id` | VARCHAR | FK to `person` | Absent person |
 | `delegate_id` | VARCHAR | FK to `person` | Substitute |
 | `valid_from` | DATE |  | First day |
 | `valid_to` | DATE |  | Last day |
 | `named_by` | VARCHAR | FK to `person` | Absent person or direct manager |
-| `status` | VARCHAR |  | ACTIVE applies within the period only |
+| `status` | VARCHAR |  | ACTIVE applies within the period only. Values: `PROPOSED`, `ACCEPTED`, `ACTIVE`, `DECLINED`, `ENDED` |
 | `created_at` | TIMESTAMP |  | Named |
 | `changed_at` | TIMESTAMP |  | Last change of state |
 
@@ -303,7 +303,7 @@ Read-only copy of the PSFT supplier master.
 | `iban` | VARCHAR, optional |  | Bank account on the PSFT master, read only |
 | `currency` | VARCHAR |  | Order currency |
 | `payment_terms_days` | INTEGER |  | Agreed payment term |
-| `order_channel` | VARCHAR |  | How orders are sent |
+| `order_channel` | VARCHAR |  | How orders are sent. Values: `CXML`, `PEPPOL`, `EMAIL` |
 | `charges_us_tax` | BOOLEAN |  | Supplier collects US sales tax in the ship-to state |
 | `active` | BOOLEAN |  | Usable for new orders |
 
@@ -315,11 +315,11 @@ Purchase category with its default accounting and tax treatment.
 | --- | --- | --- | --- |
 | `category_code` | VARCHAR | PK | Category |
 | `name` | VARCHAR |  | Name |
-| `supply_type` | VARCHAR |  | Goods or services |
-| `treatment` | VARCHAR |  | Direct P&L, capitalised or deferred |
+| `supply_type` | VARCHAR |  | Goods or services. Values: `GOODS`, `SERVICES` |
+| `treatment` | VARCHAR |  | Direct P&L, capitalised or deferred. Values: `EXPENSE`, `ASSET`, `PREPAID` |
 | `group_acct` | VARCHAR | FK to `group_acct` | Default group account |
 | `tax_category` | VARCHAR |  | Key into tax_rule |
-| `place_of_supply` | VARCHAR |  | Where the supply takes place for tax: at the delivery address or at the seat of the entity |
+| `place_of_supply` | VARCHAR |  | Where the supply takes place for tax: at the delivery address or at the seat of the entity. Values: `SITE`, `ENTITY` |
 | `asset_class` | VARCHAR, optional |  | PSFT asset profile when capitalised |
 | `useful_life_months` | INTEGER, optional |  | Depreciation period proposed to PSFT |
 | `keywords` | VARCHAR, optional |  | Search terms for guided buying |
@@ -335,11 +335,11 @@ Dated tax determination table. The key is the place; the rows of the most specif
 | `place_region` | VARCHAR |  | State or province where the supply takes place, * for any |
 | `supplier_from` | VARCHAR |  | Country of the supplier, EU for another member state, OTHER for any other foreign country, * for any |
 | `supplier_region` | VARCHAR |  | State or province of the supplier, * for any |
-| `supply_type` | VARCHAR |  | Goods or services, * for both |
+| `supply_type` | VARCHAR |  | Goods or services, * for both. Values: `GOODS`, `SERVICES`, `*` |
 | `tax_category` | VARCHAR |  | Category key |
-| `component` | VARCHAR |  | VAT, GST, QST, HST or SALES |
+| `component` | VARCHAR |  | Tax in the invoice line. GST is also the name in Singapore. Values: `VAT`, `GST`, `QST`, `HST`, `SALES` |
 | `tax_code` | VARCHAR |  | PSFT tax code |
-| `treatment` | VARCHAR |  | Tax mechanism |
+| `treatment` | VARCHAR |  | Tax mechanism. Values: `INPUT`, `REVERSE_CHARGE`, `ACQUISITION`, `IMPORT`, `EXEMPT`, `SALES_TAX` |
 | `rate` | DECIMAL(9,5) |  | Rate in percent |
 | `recoverable_pct` | DECIMAL(9,5) |  | Share recoverable |
 | `legal_ref` | VARCHAR |  | Legal basis shown to the accountant |
@@ -353,9 +353,9 @@ Account determination; the row with the most conditions wins, * means any.
 | Column | Type | Key | Meaning |
 | --- | --- | --- | --- |
 | `rule_id` | VARCHAR | PK | Rule |
-| `purpose` | VARCHAR |  | What is posted |
+| `purpose` | VARCHAR |  | What is posted. Values: `ADVANCE`, `LOW_VALUE`, `PREPAID`, `ROUNDING`, `TAX_RECOVERABLE`, `TAX_DUE`, `PAYABLE` |
 | `ent_code` | VARCHAR |  | Entity |
-| `line_kind` | VARCHAR |  | Fixed asset or expense |
+| `line_kind` | VARCHAR |  | Fixed asset or expense. Values: `ASSET`, `EXPENSE`, `*` |
 | `tax_code` | VARCHAR |  | Tax code |
 | `treatment` | VARCHAR |  | Tax mechanism |
 | `payment_type` | VARCHAR |  | Payment type |
@@ -395,11 +395,11 @@ Annual budget per department or project.
 | --- | --- | --- | --- |
 | `budget_id` | VARCHAR | PK | Budget |
 | `ent_code` | VARCHAR | FK to `ent` | Entity holding the budget |
-| `dimension` | VARCHAR |  | Budget dimension |
+| `dimension` | VARCHAR |  | Budget dimension. Values: `DPTMT`, `PROJ` |
 | `code` | VARCHAR |  | DPTMT_CODE or PROJ_CODE |
 | `fiscal_year` | INTEGER |  | Year |
 | `amount_eur` | DECIMAL(18,2) |  | Approved budget |
-| `overrun_policy` | VARCHAR |  | Extra approval or hard stop |
+| `overrun_policy` | VARCHAR |  | Extra approval or hard stop. Values: `OVERRIDE`, `BLOCK` |
 
 ### `commitment`
 
@@ -409,7 +409,7 @@ Append-only budget movements; the balance per kind is the sum of its rows.
 | --- | --- | --- | --- |
 | `commitment_id` | VARCHAR | PK | Movement |
 | `budget_id` | VARCHAR | FK to `budget` | Budget charged |
-| `kind` | VARCHAR |  | Requested, ordered or invoiced |
+| `kind` | VARCHAR |  | Requested, ordered or invoiced. Values: `PRE_ENCUMBRANCE`, `ENCUMBRANCE`, `ACTUAL` |
 | `doc_type` | VARCHAR |  | Source document type |
 | `doc_id` | VARCHAR |  | Source document |
 | `amount_eur` | DECIMAL(18,2) |  | Signed amount |
@@ -494,7 +494,7 @@ Framework contract, long-term contract or change to a long-term contract.
 | Column | Type | Key | Meaning |
 | --- | --- | --- | --- |
 | `contract_id` | VARCHAR | PK | Contract |
-| `contract_type` | VARCHAR |  | Framework, long-term, or change to a long-term contract |
+| `contract_type` | VARCHAR |  | Framework, long-term, or change to a long-term contract. Values: `FRAMEWORK`, `LONG_TERM`, `AMENDMENT` |
 | `title` | VARCHAR |  | Title |
 | `ent_code` | VARCHAR | FK to `ent` | Contracting entity |
 | `supplier_id` | VARCHAR | FK to `supplier` | Supplier |
@@ -503,7 +503,7 @@ Framework contract, long-term contract or change to a long-term contract.
 | `dptmt_code` | VARCHAR, optional | FK to `dptmt` | Department charged |
 | `currency` | VARCHAR |  | Currency |
 | `ceiling_amount` | DECIMAL(18,2) |  | Maximum contract value, the amount that is approved |
-| `price_model` | VARCHAR |  | Fixed, by use, or tied to an index |
+| `price_model` | VARCHAR |  | Fixed, by use, or tied to an index. Values: `FIXED`, `VARIABLE`, `INDEXED` |
 | `base_amount` | DECIMAL(18,2), optional |  | Expected net amount per instalment, for an index at the base quarter |
 | `range_pct` | DECIMAL(9,4), optional |  | By use: accepted difference from the expected amount in percent |
 | `index_code` | VARCHAR, optional | FK to `price_index` | Index of the clause |
@@ -514,10 +514,10 @@ Framework contract, long-term contract or change to a long-term contract.
 | `start_date` | DATE |  | Start |
 | `end_date` | DATE |  | End |
 | `notice_days` | INTEGER |  | Notice period for termination |
-| `payment_type` | VARCHAR |  | Payment type for instalments |
+| `payment_type` | VARCHAR |  | Payment type. Values: `STANDARD`, `RECURRING`, `DIRECT_DEBIT`, `CARD` |
 | `mandate_ref` | VARCHAR, optional |  | Direct debit mandate |
 | `ifrs16_scope` | BOOLEAN |  | Lease to be assessed under IFRS 16 by PSFT lease accounting |
-| `status` | VARCHAR |  | DRAFT, ACTIVE or ENDED |
+| `status` | VARCHAR |  | State. Values: `DRAFT`, `ACTIVE`, `ENDED` |
 
 ### `contract_schedule`
 
@@ -531,7 +531,7 @@ Expected instalments of a long-term contract.
 | `service_from` | DATE |  | Service period start |
 | `service_to` | DATE |  | Service period end |
 | `net_amount` | DECIMAL(18,2) |  | Expected net amount, recalculated when an index value is recorded |
-| `status` | VARCHAR |  | PLANNED, INVOICED or POSTED |
+| `status` | VARCHAR |  | State. Values: `PLANNED`, `POSTED` |
 | `invoice_id` | VARCHAR, optional |  | Matched invoice |
 
 ### `catalogue`
@@ -543,7 +543,7 @@ Product catalogue made available by a framework contract.
 | `catalogue_id` | VARCHAR | PK | Catalogue |
 | `contract_id` | VARCHAR | FK to `contract` | Framework contract |
 | `name` | VARCHAR |  | Name |
-| `source` | VARCHAR |  | Maintenance channel |
+| `source` | VARCHAR |  | Maintenance channel. Values: `MANUAL`, `API`, `PUNCHOUT` |
 | `last_sync` | TIMESTAMP |  | Last update |
 
 ### `catalogue_item`
@@ -574,7 +574,7 @@ Price or range change received from a supplier, released by a purchaser.
 | `old_price` | DECIMAL(18,2) |  | Current price |
 | `new_price` | DECIMAL(18,2) |  | Proposed price |
 | `source` | VARCHAR |  | API or manual |
-| `status` | VARCHAR |  | PROPOSED, ACCEPTED or REJECTED |
+| `status` | VARCHAR |  | State. Values: `PROPOSED`, `ACCEPTED`, `REJECTED` |
 | `decided_by` | VARCHAR, optional | FK to `person` | Purchaser |
 | `created_at` | TIMESTAMP |  | Received |
 
@@ -652,8 +652,8 @@ Purchase requisition.
 | `requester_id` | VARCHAR | FK to `person` | Requester |
 | `title` | VARCHAR |  | What is needed |
 | `justification` | VARCHAR |  | Business reason |
-| `channel` | VARCHAR |  | Buying channel |
-| `coding_basis` | VARCHAR |  | Drives the approval route |
+| `channel` | VARCHAR |  | Buying channel. Values: `CATALOGUE`, `ONE_OFF`, `LONG_TERM` |
+| `coding_basis` | VARCHAR |  | Drives the approval route. Values: `DPTMT`, `PROJ` |
 | `site_id` | VARCHAR | FK to `site` | Delivery address; decides on the tax of goods |
 | `dptmt_code` | VARCHAR | FK to `dptmt` | Department charged |
 | `proj_code` | VARCHAR, optional | FK to `project` | Project charged |
@@ -662,11 +662,11 @@ Purchase requisition.
 | `currency` | VARCHAR |  | Currency |
 | `total_net` | DECIMAL(18,2) |  | Net total |
 | `total_eur` | DECIMAL(18,2) |  | Net total in EUR that decides on the approval levels. For long-term contracts the maximum value |
-| `payment_type` | VARCHAR |  | Payment type |
+| `payment_type` | VARCHAR |  | Payment type. Values: `STANDARD`, `RECURRING`, `DIRECT_DEBIT`, `CARD` |
 | `advance_pct` | DECIMAL(9,4) |  | Advance payment in percent |
 | `budget_id` | VARCHAR, optional | FK to `budget` | Budget checked |
-| `budget_result` | VARCHAR, optional |  | OK, OVER, NO_BUDGET or BLOCKED |
-| `status` | VARCHAR |  | SUBMITTED, PENDING_APPROVAL, SOURCING, AWARDED, APPROVED, ORDERING, ORDERED, REJECTED, BUDGET_BLOCKED |
+| `budget_result` | VARCHAR, optional |  | Result of the budget check, empty until then. Values: `OK`, `OVER`, `NO_BUDGET`, `BLOCKED` |
+| `status` | VARCHAR |  | State. Values: `SUBMITTED`, `PENDING_APPROVAL`, `SOURCING`, `AWARDED`, `APPROVED`, `ORDERING`, `ORDERED`, `REJECTED`, `BUDGET_BLOCKED` |
 | `created_at` | TIMESTAMP |  | Created |
 
 ### `requisition_line`
@@ -699,9 +699,9 @@ One decision required in an approval route.
 | `seq` | INTEGER |  | Order in the route |
 | `approver_id` | VARCHAR | FK to `person` | Approver by rule |
 | `acting_id` | VARCHAR | FK to `person` | Approver or active substitute |
-| `basis` | VARCHAR |  | Why this person |
+| `basis` | VARCHAR |  | Why this person. Values: `DPTMT_HIERARCHY`, `PROJECT_OWNER`, `PROJECT_RUNTIME`, `PROJECT_LEVEL`, `BUDGET_OVERRIDE` |
 | `level` | INTEGER, optional |  | Approval level this person covers, empty for chosen and budget approvers |
-| `status` | VARCHAR |  | State |
+| `status` | VARCHAR |  | State. Values: `WAITING`, `PENDING`, `APPROVED`, `REJECTED`, `CANCELLED` |
 | `decided_at` | TIMESTAMP, optional |  | Decision time |
 | `comment` | VARCHAR, optional |  | Comment |
 
@@ -715,7 +715,7 @@ Sourcing event.
 | `pr_id` | VARCHAR | FK to `requisition` | Requisition |
 | `buyer_id` | VARCHAR | FK to `person` | Purchaser |
 | `due_date` | DATE |  | Deadline |
-| `status` | VARCHAR |  | PREPARED, OPEN, BIDS_IN or AWARDED |
+| `status` | VARCHAR |  | State. Values: `PREPARED`, `OPEN`, `BIDS_IN`, `AWARDED` |
 | `awarded_supplier_id` | VARCHAR, optional | FK to `supplier` | Winner |
 | `award_reason` | VARCHAR, optional |  | Justification kept for audit |
 
@@ -780,10 +780,10 @@ Purchase order.
 | `buyer_id` | VARCHAR, optional | FK to `person` | Purchaser, empty when created automatically |
 | `currency` | VARCHAR |  | Currency |
 | `total_net` | DECIMAL(18,2) |  | Net total |
-| `payment_type` | VARCHAR |  | Payment type |
+| `payment_type` | VARCHAR |  | Payment type. Values: `STANDARD`, `RECURRING`, `DIRECT_DEBIT`, `CARD` |
 | `payment_terms_days` | INTEGER |  | Payment term |
 | `advance_pct` | DECIMAL(9,4) |  | Agreed advance |
-| `status` | VARCHAR |  | SENT, PARTLY_RECEIVED, RECEIVED or CLOSED |
+| `status` | VARCHAR |  | State. Values: `SENT`, `PARTLY_RECEIVED`, `RECEIVED` |
 | `sent_at` | TIMESTAMP |  | Sent to supplier |
 
 ### `po_line`
@@ -834,6 +834,7 @@ Quantity received, negative for returns.
 erDiagram
   direction LR
   INVOICE ||--o{ INVOICE : ""
+  INVOICE ||--o{ INVOICE_READING : ""
   INVOICE ||--o{ INVOICE_LINE : ""
   INVOICE ||--o{ INVOICE_TAX : ""
   INVOICE ||--o{ INVOICE_EXCEPTION : ""
@@ -852,12 +853,14 @@ erDiagram
     string contract_id FK
     string corrects_invoice_id FK
   }
-  INVOICE_LINE {
+  INVOICE_READING {
     string reading_id PK
     string txn_id FK
     string ent_code FK
-    string invoice_id PK, FK
+    string invoice_id FK
     string checked_by FK
+  }
+  INVOICE_LINE {
     string invoice_id PK, FK
     int line_no PK
     string category_code FK
@@ -910,7 +913,7 @@ Supplier invoice, advance invoice, credit note or card charge.
 | --- | --- | --- | --- |
 | `invoice_id` | VARCHAR | PK | Internal number |
 | `txn_id` | VARCHAR | FK to `txn` | Transaction |
-| `doc_type` | VARCHAR |  | Document type |
+| `doc_type` | VARCHAR |  | Document type. Values: `INVOICE`, `ADVANCE`, `CREDIT_NOTE`, `CARD_CHARGE` |
 | `supplier_invoice_no` | VARCHAR |  | Supplier's number |
 | `ent_code` | VARCHAR | FK to `ent` | Entity |
 | `supplier_id` | VARCHAR | FK to `supplier` | Supplier |
@@ -928,15 +931,37 @@ Supplier invoice, advance invoice, credit note or card charge.
 | `advance_deducted` | DECIMAL(18,2) |  | Net advance deducted on a final invoice |
 | `payable_amount` | DECIMAL(18,2) |  | Open amount passed to PSFT |
 | `iban` | VARCHAR, optional |  | Bank account printed on the invoice |
-| `payment_type` | VARCHAR |  | Payment type |
-| `intake_channel` | VARCHAR |  | APPROVED_PLATFORM, PEPPOL, EMAIL or CARD_FEED |
-| `status` | VARCHAR |  | RECEIVED, EXCEPTION, READY, RELEASED, POSTED, REFUSED |
+| `payment_type` | VARCHAR |  | Payment type. Values: `STANDARD`, `RECURRING`, `DIRECT_DEBIT`, `CARD` |
+| `intake_channel` | VARCHAR |  | How it arrived. Values: `APPROVED_PLATFORM`, `PEPPOL`, `EMAIL`, `CARD_FEED` |
+| `status` | VARCHAR |  | State. Values: `RECEIVED`, `EXCEPTION`, `READY`, `RELEASED`, `POSTED`, `REFUSED` |
 | `posted_by` | VARCHAR, optional |  | Accountant or SYSTEM for automatic posting |
 | `received_at` | TIMESTAMP |  | Arrival |
-| `source_format` | VARCHAR |  | XML language, a PDF with embedded XML, or PAGE for a PDF, scan or photo without data |
+| `source_format` | VARCHAR |  | XML language, a PDF with embedded XML, or PAGE for a PDF, scan or photo without data. Values: `UBL`, `CII`, `HYBRID_PDF`, `PAGE` |
 | `source_profile` | VARCHAR |  | Rule set named by the supplier, such as XRechnung 3.0. For PAGE: how the page was read |
-| `source_file` | BYTEA |  | Original file, byte for byte |
+| `source_file` | BYTEA |  | Original file, byte for byte. Target: key of the file in the object storage |
 | `source_sha256` | VARCHAR |  | Fingerprint of the original |
+
+### `invoice_reading`
+
+PDF, scan or photo of an invoice with the values proposed by the system and confirmed by an accountant.
+
+| Column | Type | Key | Meaning |
+| --- | --- | --- | --- |
+| `reading_id` | VARCHAR | PK | Internal number of the page or file |
+| `txn_id` | VARCHAR, optional | FK to `txn` | Transaction, once an order or contract is known |
+| `ent_code` | VARCHAR, optional | FK to `ent` | Entity of the transaction. Empty: all accountants see the page |
+| `source_file` | BYTEA |  | Original file, byte for byte. Target: key of the file in the object storage |
+| `source_sha256` | VARCHAR |  | Fingerprint of the original. The same file is accepted only once unless it was returned |
+| `channel` | VARCHAR |  | How it arrived. Values: `APPROVED_PLATFORM`, `PEPPOL`, `EMAIL`, `CARD_FEED` |
+| `method` | VARCHAR |  | Text in the PDF, text recognition, or nothing readable. Values: `TEXT`, `OCR`, `NONE` |
+| `proposal` | VARCHAR |  | JSON: value, confidence and place on the page for each field |
+| `confirmed` | VARCHAR, optional |  | JSON: values confirmed by the accountant. They count as the content of the invoice |
+| `second_person` | BOOLEAN |  | True when the accountant typed the supplier, the bank account, the currency or an amount. Another accountant then releases the invoice |
+| `status` | VARCHAR |  | Progress. Values: `RECEIVED`, `OPEN`, `CONFIRMED`, `RETURNED` |
+| `invoice_id` | VARCHAR, optional | FK to `invoice` | Resulting invoice |
+| `received_at` | TIMESTAMP |  | Arrival |
+| `checked_by` | VARCHAR, optional | FK to `person` | Accountant who compared the page |
+| `checked_at` | TIMESTAMP, optional |  | Time of the comparison |
 
 ### `invoice_line`
 
@@ -944,21 +969,6 @@ Invoice line, coded and matched on its own.
 
 | Column | Type | Key | Meaning |
 | --- | --- | --- | --- |
-| `reading_id` | VARCHAR | PK | Internal number of the page or file |
-| `txn_id` | VARCHAR, optional | FK to `txn` | Transaction, once an order or contract is known |
-| `ent_code` | VARCHAR, optional | FK to `ent` | Entity of the transaction. Empty: all accountants see the page |
-| `source_file` | BYTEA |  | Original file, byte for byte |
-| `source_sha256` | VARCHAR |  | Fingerprint of the original. The same file is accepted only once unless it was returned |
-| `channel` | VARCHAR |  | How it arrived, for example EMAIL |
-| `method` | VARCHAR |  | Text in the PDF, text recognition, or nothing readable |
-| `proposal` | VARCHAR |  | JSON: value, confidence and place on the page for each field |
-| `confirmed` | VARCHAR, optional |  | JSON: values confirmed by the accountant. They count as the content of the invoice |
-| `second_person` | BOOLEAN |  | True when the accountant typed the supplier, the bank account, the currency or an amount. Another accountant then releases the invoice |
-| `status` | VARCHAR |  | Progress |
-| `invoice_id` | VARCHAR, optional | PK, FK to `invoice` | Resulting invoice |
-| `received_at` | TIMESTAMP |  | Arrival |
-| `checked_by` | VARCHAR, optional | FK to `person` | Accountant who compared the page |
-| `checked_at` | TIMESTAMP, optional |  | Time of the comparison |
 | `invoice_id` | VARCHAR | PK, FK to `invoice` | Invoice |
 | `line_no` | INTEGER | PK | Line |
 | `po_line_no` | INTEGER, optional |  | Order line |
@@ -967,7 +977,7 @@ Invoice line, coded and matched on its own.
 | `qty` | DECIMAL(18,3) |  | Quantity |
 | `unit_price` | DECIMAL(18,2) |  | Net unit price |
 | `net_amount` | DECIMAL(18,2) |  | Net amount |
-| `tax_charged_rate` | DECIMAL(9,5) |  | Rate shown by the supplier |
+| `tax_charged_rate` | DECIMAL(9,5) |  | Rate shown by the supplier. Several taxes on one line are added up, for example GST and QST. The split per tax is in invoice_tax |
 | `group_acct` | VARCHAR | FK to `group_acct` | Group account |
 | `local_acct` | VARCHAR |  | Local account |
 
@@ -979,7 +989,7 @@ Tax determined per line and component.
 | --- | --- | --- | --- |
 | `invoice_id` | VARCHAR | PK, FK to `invoice` | Invoice |
 | `line_no` | INTEGER | PK | Line |
-| `component` | VARCHAR | PK | VAT, GST, QST, HST or SALES |
+| `component` | VARCHAR | PK | VAT, GST, QST, HST or SALES. Values: `VAT`, `GST`, `QST`, `HST`, `SALES` |
 | `tax_code` | VARCHAR |  | Tax code |
 | `treatment` | VARCHAR |  | Mechanism, including USE_TAX |
 | `rate` | DECIMAL(9,5) |  | Rate |
@@ -998,10 +1008,10 @@ Reason why an invoice cannot be posted yet.
 | --- | --- | --- | --- |
 | `exception_id` | VARCHAR | PK | Exception |
 | `invoice_id` | VARCHAR | FK to `invoice` | Invoice |
-| `kind` | VARCHAR |  | Type |
+| `kind` | VARCHAR |  | Type. Values: `PRICE`, `QUANTITY`, `DUPLICATE`, `BANK_MISMATCH`, `TAX_MISMATCH`, `TAX_REVIEW`, `AMOUNT`, `CEILING`, `SETTLEMENT`, `NO_APPROVAL` |
 | `detail` | VARCHAR |  | Explanation |
-| `owner_role` | VARCHAR |  | Role that must act |
-| `status` | VARCHAR |  | OPEN, ACCEPTED or REFUSED |
+| `owner_role` | VARCHAR |  | Role that must act. Values: `PURCHASER`, `ACCOUNTANT` |
+| `status` | VARCHAR |  | State. Values: `OPEN`, `ACCEPTED`, `REFUSED` |
 | `resolved_by` | VARCHAR, optional | FK to `person` | Person |
 | `resolution` | VARCHAR, optional |  | Reason given |
 
@@ -1023,7 +1033,7 @@ Proposed journal line sent to PSFT, in local and group accounts.
 | --- | --- | --- | --- |
 | `invoice_id` | VARCHAR | PK, FK to `invoice` | Invoice |
 | `seq` | INTEGER | PK | Line |
-| `side` | VARCHAR |  | Debit or credit |
+| `side` | VARCHAR |  | Debit or credit. Values: `D`, `C` |
 | `local_acct` | VARCHAR |  | Local account |
 | `group_acct` | VARCHAR | FK to `group_acct` | Group account |
 | `dptmt_code` | VARCHAR, optional |  | Department |
@@ -1067,11 +1077,11 @@ Transactional outbox to other systems.
 | --- | --- | --- | --- |
 | `message_id` | VARCHAR | PK | Message and idempotency key |
 | `txn_id` | VARCHAR | FK to `txn` | Transaction |
-| `target` | VARCHAR |  | Receiving system |
+| `target` | VARCHAR |  | Receiving system. Values: `PSFT`, `KYRIBA`, `SUPPLIER`, `APPROVED_PLATFORM` |
 | `message_type` | VARCHAR |  | Message type |
 | `ref_id` | VARCHAR |  | Source document |
 | `payload` | VARCHAR |  | JSON payload |
-| `status` | VARCHAR |  | SENT is final where the receiver does not answer |
+| `status` | VARCHAR |  | SENT is final where the receiver does not answer. Values: `QUEUED`, `SENT`, `CONFIRMED`, `FAILED` |
 | `attempts` | INTEGER |  | How often it was sent |
 | `error` | VARCHAR, optional |  | Last refusal by the receiver, in its words |
 | `created_at` | TIMESTAMP |  | Created |
@@ -1089,13 +1099,14 @@ What PSFT reported back about a posted invoice.
 | `business_unit` | VARCHAR |  | PSFT business unit |
 | `voucher_id` | VARCHAR |  | Voucher number in PSFT |
 | `confirmed_at` | TIMESTAMP |  | Received |
-| `payment_status` | VARCHAR |  | As reported by PSFT; NONE for a card purchase, which the card statement settles |
+| `payment_status` | VARCHAR |  | As reported by PSFT; NONE for a card purchase, which the card statement settles. Values: `NONE`, `OPEN`, `PAID` |
 | `paid_on` | DATE, optional |  | Payment date reported by PSFT |
 
 ## Audit, control and AI
 
 ```mermaid
 erDiagram
+  LEDGER_ANCHOR ||--o{ LEDGER_TIMESTAMP : ""
   EVENT_LOG {
     int seq PK
   }
@@ -1105,6 +1116,9 @@ erDiagram
   }
   LEDGER_ANCHOR {
     timestamp anchor_hour PK
+  }
+  LEDGER_TIMESTAMP {
+    timestamp anchor_hour PK, FK
   }
   CONTROL_ALERT {
     string alert_id PK
@@ -1157,8 +1171,17 @@ Hourly seal: proof that the event log existed in this form.
 | `last_seq` | BIGINT |  | Last entry covered |
 | `root_hash` | VARCHAR |  | Merkle root of the covered entries |
 | `sealed_at` | TIMESTAMP |  | Time of sealing |
-| `timestamp_token` | VARCHAR, optional |  | RFC 3161 token from a qualified provider |
-| `provider` | VARCHAR, optional |  | Trust service provider |
+
+### `ledger_timestamp`
+
+Outside proof of the time of a seal. A row of its own, because the token arrives after the seal and seals never change. Empty in the prototype.
+
+| Column | Type | Key | Meaning |
+| --- | --- | --- | --- |
+| `anchor_hour` | TIMESTAMP | PK, FK to `ledger_anchor` | Seal |
+| `provider` | VARCHAR |  | Qualified trust service provider |
+| `token` | BYTEA |  | RFC 3161 token over the Merkle root |
+| `received_at` | TIMESTAMP |  | Arrival of the token |
 
 ### `control_alert`
 
@@ -1168,10 +1191,10 @@ Finding of an automatic control, reviewed by supervision.
 | --- | --- | --- | --- |
 | `alert_id` | VARCHAR | PK | Alert |
 | `rule` | VARCHAR |  | Control |
-| `severity` | VARCHAR |  | Severity |
+| `severity` | VARCHAR |  | Severity. Values: `LOW`, `MEDIUM`, `HIGH` |
 | `txn_id` | VARCHAR, optional |  | Transaction |
 | `detail` | VARCHAR |  | Finding |
-| `status` | VARCHAR |  | OPEN or REVIEWED |
+| `status` | VARCHAR |  | State. Values: `OPEN`, `REVIEWED` |
 | `reviewed_by` | VARCHAR, optional | FK to `person` | Reviewer |
 | `conclusion` | VARCHAR, optional |  | Review result |
 | `created_at` | TIMESTAMP |  | Raised |
@@ -1189,7 +1212,7 @@ Every AI proposal with the human decision on it.
 | `output_json` | VARCHAR |  | Proposal with reasons |
 | `confidence` | DECIMAL(5,4) |  | 0 to 1 |
 | `person_id` | VARCHAR, optional | FK to `person` | User |
-| `outcome` | VARCHAR |  | PROPOSED, ACCEPTED, CHANGED or DISCARDED |
+| `outcome` | VARCHAR |  | What the person did with it. PROPOSED: not used so far. Values: `PROPOSED`, `ACCEPTED`, `CHANGED` |
 | `created_at` | TIMESTAMP |  | Created |
 
 ## Link to the process engine
@@ -1212,13 +1235,13 @@ Order to the process engine, written in the same transaction as the business cha
 | --- | --- | --- | --- |
 | `seq` | BIGINT | PK | Order of sending |
 | `business_key` | VARCHAR |  | Purchase, finding or run; sent one after the other per key |
-| `action` | VARCHAR |  | Start a process, finish a person's step, report an outside event, hand a step to another person |
+| `action` | VARCHAR |  | Start a process, finish a person's step, report an outside event, hand a step to another person. Values: `START`, `COMPLETE`, `SIGNAL`, `ASSIGN` |
 | `process_id` | VARCHAR |  | BPMN process |
 | `node_id` | VARCHAR, optional |  | BPMN step, empty for a start |
 | `assignee_id` | VARCHAR, optional |  | Approver whose step is finished |
 | `variables` | VARCHAR |  | JSON values for the process |
 | `target_id` | VARCHAR, optional |  | Task or waiting place found in the engine, stored before sending |
-| `status` | VARCHAR |  | State |
+| `status` | VARCHAR |  | State. Values: `QUEUED`, `DONE`, `FAILED` |
 | `created_at` | TIMESTAMP |  | Created |
 
 ### `process_step`
@@ -1232,3 +1255,22 @@ Automatic step already carried out, so that a repeated job has no second effect.
 | `node_id` | VARCHAR |  | BPMN step |
 | `result` | VARCHAR |  | JSON values returned to the process |
 | `created_at` | TIMESTAMP |  | Done |
+
+## Proposed changes
+
+These changes are not built. They need data or a decision from COMP. The names are proposals.
+
+| Subject | Today | Proposal | Needed first |
+| --- | --- | --- | --- |
+| Bank accounts of a supplier | One account in `supplier.iban`. Accounts in the USA and Canada are no IBANs | New table `supplier_bank_account`: supplier, kind (IBAN, US routing and account number, Canadian institution, transit and account number), number, currency, valid from and to. An invoice may show any account valid on that day. Everything else stops it, as today | Export of the supplier master from PSFT with all accounts |
+| Supplier per entity | A supplier is open to all entities | New table `supplier_ent`: supplier, entity, payment term, order channel, active. It follows the business units in PSFT | Set-up of supplier sharing in PSFT |
+| Finding the supplier of an invoice | By tax number only. A supplier without one cannot be found | New table `supplier_identifier`: supplier, scheme (tax number, SIREN, SIRET, GLN, Peppol address), value, unique per scheme. Search in this order. No match or several: an accountant chooses, a second one releases | Same export |
+| Attachments | Only invoices keep their file | New table `attachment`: document, kind (offer, contract, delivery note, other), file key, fingerprint, person, time. Same reading rights as the document. Files never change; a new version is a new row | Decision on file types and maximum size |
+| Original invoice files | In the database, `source_file` | In the object storage with a write lock. The table keeps key and fingerprint. The daily control compares a sample of files with their fingerprints | Target platform |
+| Contact data of a person | Name and job title only | `email` and `language` from HRTB, for reminders and for the first language of the screens | Field list of HRTB |
+| Departments above departments | No link. Approvals follow the persons, not the departments | `parent_code` on `dptmt`, for reports only | Structure in HRTB |
+| Department on a project purchase | Mandatory, although the project carries the cost | Keep. The department of the requester explains who asked. It is information, not a second cost assignment | Confirmation by group accounting |
+
+The delivery address, the tax point and the end of validity of a rule were proposals of the second review and are built.
+
+Naming: the table `delegation` holds what the screens and the other documents call a **substitute**.

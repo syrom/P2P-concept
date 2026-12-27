@@ -148,7 +148,7 @@ CREATE TABLE tax_rule (
   supplier_region VARCHAR NOT NULL, -- State or province of the supplier, * for any
   supply_type VARCHAR NOT NULL CHECK (supply_type IN ('GOODS','SERVICES','*')), -- Goods or services, * for both
   tax_category VARCHAR NOT NULL, -- Category key
-  component VARCHAR NOT NULL, -- VAT, GST, QST, HST or SALES
+  component VARCHAR NOT NULL CHECK (component IN ('VAT','GST','QST','HST','SALES')), -- Tax in the invoice line. GST is also the name in Singapore
   tax_code VARCHAR NOT NULL, -- PSFT tax code
   treatment VARCHAR NOT NULL CHECK (treatment IN ('INPUT','REVERSE_CHARGE','ACQUISITION','IMPORT','EXEMPT','SALES_TAX')), -- Tax mechanism
   rate DECIMAL(9,5) NOT NULL CHECK (rate >= 0), -- Rate in percent
@@ -241,10 +241,10 @@ CREATE TABLE contract (
   start_date DATE NOT NULL, -- Start
   end_date DATE NOT NULL, -- End
   notice_days INTEGER NOT NULL, -- Notice period for termination
-  payment_type VARCHAR NOT NULL, -- Payment type for instalments
+  payment_type VARCHAR NOT NULL CHECK (payment_type IN ('STANDARD','RECURRING','DIRECT_DEBIT','CARD')), -- Payment type
   mandate_ref VARCHAR, -- Direct debit mandate
   ifrs16_scope BOOLEAN NOT NULL, -- Lease to be assessed under IFRS 16 by PSFT lease accounting
-  status VARCHAR NOT NULL -- DRAFT, ACTIVE or ENDED
+  status VARCHAR NOT NULL CHECK (status IN ('DRAFT','ACTIVE','ENDED')) -- State
 );
 -- @table contract_schedule | Expected instalments of a long-term contract
 CREATE TABLE contract_schedule (
@@ -254,7 +254,7 @@ CREATE TABLE contract_schedule (
   service_from DATE NOT NULL, -- Service period start
   service_to DATE NOT NULL, -- Service period end
   net_amount DECIMAL(18,2) NOT NULL, -- Expected net amount, recalculated when an index value is recorded
-  status VARCHAR NOT NULL, -- PLANNED, INVOICED or POSTED
+  status VARCHAR NOT NULL CHECK (status IN ('PLANNED','POSTED')), -- State
   invoice_id VARCHAR, -- Matched invoice
   PRIMARY KEY (contract_id, seq)
 );
@@ -286,7 +286,7 @@ CREATE TABLE catalogue_change (
   old_price DECIMAL(18,2) NOT NULL, -- Current price
   new_price DECIMAL(18,2) NOT NULL, -- Proposed price
   source VARCHAR NOT NULL, -- API or manual
-  status VARCHAR NOT NULL, -- PROPOSED, ACCEPTED or REJECTED
+  status VARCHAR NOT NULL CHECK (status IN ('PROPOSED','ACCEPTED','REJECTED')), -- State
   decided_by VARCHAR REFERENCES person(person_id), -- Purchaser
   created_at TIMESTAMP NOT NULL -- Received
 );
@@ -321,8 +321,8 @@ CREATE TABLE requisition (
   payment_type VARCHAR NOT NULL CHECK (payment_type IN ('STANDARD','RECURRING','DIRECT_DEBIT','CARD')), -- Payment type
   advance_pct DECIMAL(9,4) NOT NULL, -- Advance payment in percent
   budget_id VARCHAR REFERENCES budget(budget_id), -- Budget checked
-  budget_result VARCHAR, -- OK, OVER, NO_BUDGET or BLOCKED
-  status VARCHAR NOT NULL, -- SUBMITTED, PENDING_APPROVAL, SOURCING, AWARDED, APPROVED, ORDERING, ORDERED, REJECTED, BUDGET_BLOCKED
+  budget_result VARCHAR CHECK (budget_result IN ('OK','OVER','NO_BUDGET','BLOCKED')), -- Result of the budget check, empty until then
+  status VARCHAR NOT NULL CHECK (status IN ('SUBMITTED','PENDING_APPROVAL','SOURCING','AWARDED','APPROVED','ORDERING','ORDERED','REJECTED','BUDGET_BLOCKED')), -- State
   created_at TIMESTAMP NOT NULL -- Created
 );
 -- @table requisition_line | Requisition line with accounting coding
@@ -360,7 +360,7 @@ CREATE TABLE rfq (
   pr_id VARCHAR NOT NULL REFERENCES requisition(pr_id), -- Requisition
   buyer_id VARCHAR NOT NULL REFERENCES person(person_id), -- Purchaser
   due_date DATE NOT NULL, -- Deadline
-  status VARCHAR NOT NULL, -- PREPARED, OPEN, BIDS_IN or AWARDED
+  status VARCHAR NOT NULL CHECK (status IN ('PREPARED','OPEN','BIDS_IN','AWARDED')), -- State
   awarded_supplier_id VARCHAR REFERENCES supplier(supplier_id), -- Winner
   award_reason VARCHAR -- Justification kept for audit
 );
@@ -386,10 +386,10 @@ CREATE TABLE purchase_order (
   buyer_id VARCHAR REFERENCES person(person_id), -- Purchaser, empty when created automatically
   currency VARCHAR NOT NULL, -- Currency
   total_net DECIMAL(18,2) NOT NULL, -- Net total
-  payment_type VARCHAR NOT NULL, -- Payment type
+  payment_type VARCHAR NOT NULL CHECK (payment_type IN ('STANDARD','RECURRING','DIRECT_DEBIT','CARD')), -- Payment type
   payment_terms_days INTEGER NOT NULL, -- Payment term
   advance_pct DECIMAL(9,4) NOT NULL, -- Agreed advance
-  status VARCHAR NOT NULL, -- SENT, PARTLY_RECEIVED, RECEIVED or CLOSED
+  status VARCHAR NOT NULL CHECK (status IN ('SENT','PARTLY_RECEIVED','RECEIVED')), -- State
   sent_at TIMESTAMP NOT NULL -- Sent to supplier
 );
 -- @table po_line | Order line with quantities used for matching
@@ -448,24 +448,24 @@ CREATE TABLE invoice (
   advance_deducted DECIMAL(18,2) NOT NULL, -- Net advance deducted on a final invoice
   payable_amount DECIMAL(18,2) NOT NULL, -- Open amount passed to PSFT
   iban VARCHAR, -- Bank account printed on the invoice
-  payment_type VARCHAR NOT NULL, -- Payment type
-  intake_channel VARCHAR NOT NULL, -- APPROVED_PLATFORM, PEPPOL, EMAIL or CARD_FEED
-  status VARCHAR NOT NULL, -- RECEIVED, EXCEPTION, READY, RELEASED, POSTED, REFUSED
+  payment_type VARCHAR NOT NULL CHECK (payment_type IN ('STANDARD','RECURRING','DIRECT_DEBIT','CARD')), -- Payment type
+  intake_channel VARCHAR NOT NULL CHECK (intake_channel IN ('APPROVED_PLATFORM','PEPPOL','EMAIL','CARD_FEED')), -- How it arrived
+  status VARCHAR NOT NULL CHECK (status IN ('RECEIVED','EXCEPTION','READY','RELEASED','POSTED','REFUSED')), -- State
   posted_by VARCHAR, -- Accountant or SYSTEM for automatic posting
   received_at TIMESTAMP NOT NULL, -- Arrival
   source_format VARCHAR NOT NULL CHECK (source_format IN ('UBL','CII','HYBRID_PDF','PAGE')), -- XML language, a PDF with embedded XML, or PAGE for a PDF, scan or photo without data
   source_profile VARCHAR NOT NULL, -- Rule set named by the supplier, such as XRechnung 3.0. For PAGE: how the page was read
-  source_file BYTEA NOT NULL, -- Original file, byte for byte
+  source_file BYTEA NOT NULL, -- Original file, byte for byte. Target: key of the file in the object storage
   source_sha256 VARCHAR NOT NULL -- Fingerprint of the original
 );
--- @table invoice_line | Invoice line, coded and matched on its own
+-- @table invoice_reading | PDF, scan or photo of an invoice with the values proposed by the system and confirmed by an accountant
 CREATE TABLE invoice_reading (
   reading_id VARCHAR PRIMARY KEY, -- Internal number of the page or file
   txn_id VARCHAR REFERENCES txn(txn_id), -- Transaction, once an order or contract is known
   ent_code VARCHAR REFERENCES ent(ent_code), -- Entity of the transaction. Empty: all accountants see the page
-  source_file BYTEA NOT NULL, -- Original file, byte for byte
+  source_file BYTEA NOT NULL, -- Original file, byte for byte. Target: key of the file in the object storage
   source_sha256 VARCHAR NOT NULL, -- Fingerprint of the original. The same file is accepted only once unless it was returned
-  channel VARCHAR NOT NULL, -- How it arrived, for example EMAIL
+  channel VARCHAR NOT NULL CHECK (channel IN ('APPROVED_PLATFORM','PEPPOL','EMAIL','CARD_FEED')), -- How it arrived
   method VARCHAR NOT NULL CHECK (method IN ('TEXT','OCR','NONE')), -- Text in the PDF, text recognition, or nothing readable
   proposal VARCHAR NOT NULL, -- JSON: value, confidence and place on the page for each field
   confirmed VARCHAR, -- JSON: values confirmed by the accountant. They count as the content of the invoice
@@ -476,6 +476,7 @@ CREATE TABLE invoice_reading (
   checked_by VARCHAR REFERENCES person(person_id), -- Accountant who compared the page
   checked_at TIMESTAMP -- Time of the comparison
 );
+-- @table invoice_line | Invoice line, coded and matched on its own
 CREATE TABLE invoice_line (
   invoice_id VARCHAR NOT NULL REFERENCES invoice(invoice_id), -- Invoice
   line_no INTEGER NOT NULL, -- Line
@@ -485,7 +486,7 @@ CREATE TABLE invoice_line (
   qty DECIMAL(18,3) NOT NULL, -- Quantity
   unit_price DECIMAL(18,2) NOT NULL, -- Net unit price
   net_amount DECIMAL(18,2) NOT NULL, -- Net amount
-  tax_charged_rate DECIMAL(9,5) NOT NULL, -- Rate shown by the supplier
+  tax_charged_rate DECIMAL(9,5) NOT NULL, -- Rate shown by the supplier. Several taxes on one line are added up, for example GST and QST. The split per tax is in invoice_tax
   group_acct VARCHAR NOT NULL REFERENCES group_acct(group_acct), -- Group account
   local_acct VARCHAR NOT NULL, -- Local account
   PRIMARY KEY (invoice_id, line_no)
@@ -494,7 +495,7 @@ CREATE TABLE invoice_line (
 CREATE TABLE invoice_tax (
   invoice_id VARCHAR NOT NULL REFERENCES invoice(invoice_id), -- Invoice
   line_no INTEGER NOT NULL, -- Line
-  component VARCHAR NOT NULL, -- VAT, GST, QST, HST or SALES
+  component VARCHAR NOT NULL CHECK (component IN ('VAT','GST','QST','HST','SALES')), -- VAT, GST, QST, HST or SALES
   tax_code VARCHAR NOT NULL, -- Tax code
   treatment VARCHAR NOT NULL, -- Mechanism, including USE_TAX
   rate DECIMAL(9,5) NOT NULL, -- Rate
@@ -512,8 +513,8 @@ CREATE TABLE invoice_exception (
   invoice_id VARCHAR NOT NULL REFERENCES invoice(invoice_id), -- Invoice
   kind VARCHAR NOT NULL CHECK (kind IN ('PRICE','QUANTITY','DUPLICATE','BANK_MISMATCH','TAX_MISMATCH','TAX_REVIEW','AMOUNT','CEILING','SETTLEMENT','NO_APPROVAL')), -- Type
   detail VARCHAR NOT NULL, -- Explanation
-  owner_role VARCHAR NOT NULL, -- Role that must act
-  status VARCHAR NOT NULL, -- OPEN, ACCEPTED or REFUSED
+  owner_role VARCHAR NOT NULL CHECK (owner_role IN ('PURCHASER','ACCOUNTANT')), -- Role that must act
+  status VARCHAR NOT NULL CHECK (status IN ('OPEN','ACCEPTED','REFUSED')), -- State
   resolved_by VARCHAR REFERENCES person(person_id), -- Person
   resolution VARCHAR -- Reason given
 );
@@ -616,9 +617,14 @@ CREATE TABLE ledger_anchor (
   first_seq BIGINT NOT NULL UNIQUE, -- First entry covered, the one after the previous seal
   last_seq BIGINT NOT NULL UNIQUE CHECK (last_seq >= first_seq), -- Last entry covered
   root_hash VARCHAR NOT NULL, -- Merkle root of the covered entries
-  sealed_at TIMESTAMP NOT NULL, -- Time of sealing
-  timestamp_token VARCHAR, -- RFC 3161 token from a qualified provider
-  provider VARCHAR -- Trust service provider
+  sealed_at TIMESTAMP NOT NULL -- Time of sealing
+);
+-- @table ledger_timestamp | Outside proof of the time of a seal. A row of its own, because the token arrives after the seal and seals never change. Empty in the prototype
+CREATE TABLE ledger_timestamp (
+  anchor_hour TIMESTAMP PRIMARY KEY REFERENCES ledger_anchor(anchor_hour), -- Seal
+  provider VARCHAR NOT NULL, -- Qualified trust service provider
+  token BYTEA NOT NULL, -- RFC 3161 token over the Merkle root
+  received_at TIMESTAMP NOT NULL -- Arrival of the token
 );
 -- @table control_alert | Finding of an automatic control, reviewed by supervision
 CREATE TABLE control_alert (
@@ -627,7 +633,7 @@ CREATE TABLE control_alert (
   severity VARCHAR NOT NULL CHECK (severity IN ('LOW','MEDIUM','HIGH')), -- Severity
   txn_id VARCHAR, -- Transaction
   detail VARCHAR NOT NULL, -- Finding
-  status VARCHAR NOT NULL, -- OPEN or REVIEWED
+  status VARCHAR NOT NULL CHECK (status IN ('OPEN','REVIEWED')), -- State
   reviewed_by VARCHAR REFERENCES person(person_id), -- Reviewer
   conclusion VARCHAR, -- Review result
   created_at TIMESTAMP NOT NULL -- Raised
@@ -641,7 +647,7 @@ CREATE TABLE ai_suggestion (
   output_json VARCHAR NOT NULL, -- Proposal with reasons
   confidence DECIMAL(5,4) NOT NULL, -- 0 to 1
   person_id VARCHAR REFERENCES person(person_id), -- User
-  outcome VARCHAR NOT NULL, -- PROPOSED, ACCEPTED, CHANGED or DISCARDED
+  outcome VARCHAR NOT NULL CHECK (outcome IN ('PROPOSED','ACCEPTED','CHANGED')), -- What the person did with it. PROPOSED: not used so far
   created_at TIMESTAMP NOT NULL -- Created
 );
 

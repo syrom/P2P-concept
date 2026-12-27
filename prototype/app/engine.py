@@ -10,7 +10,7 @@ from .buying import FND, GENESIS, INV, PAY, PAY_NODE, R2O, RCV, RFQ, SEAL, SUP, 
 from .contracts import D0, LTC, number
 from .errors import Denied, Invalid
 from .pagewriter import page, scan
-from .paper import METHOD, PAP, Paper
+from .paper import PAP, Paper
 from .seed import SENDS
 from .substitutes import SUB
 from .tax import money
@@ -159,7 +159,9 @@ class Engine(Paper, Buying):
                     issue_date=d["issue_date"], tax_point=d["tax_point"] or (d["period"][1] if d["period"] else d["issue_date"]), due_date=due, currency=d["currency"], net_amount=sign * d["net"], tax_charged=sign * d["tax"],
                     gross_amount=gross, advance_deducted=-sum((l["net"] for l in d["lines"] if self.deducts(d, l, po)), D0), payable_amount=gross, iban=next((x for x in d["ibans"] if plain(x) == plain(s["iban"])), next(iter(d["ibans"]), None)),
                     payment_type=ptype, intake_channel=channel, status="RECEIVED", posted_by=None, received_at=self.now, source_format=d["format"],
-                    source_profile=d["profile"] or METHOD[self.db.val("SELECT method FROM invoice_reading WHERE source_sha256 = ? AND status = 'CONFIRMED'", hashlib.sha256(raw).hexdigest())], source_file=raw, source_sha256=hashlib.sha256(raw).hexdigest())
+                    source_profile=d["profile"], source_file=raw, source_sha256=hashlib.sha256(raw).hexdigest())
+        if d.get("reading_id"):  # before the process starts, because its first step reads the confirmed values
+            self.db.upd("invoice_reading", dict(reading_id=d["reading_id"]), invoice_id=inv)
         if inst:
             self.sys("Instalment due", txn, k["contract_id"], LTC, "wait_due", instalment=inst["seq"], due=inst["due_date"])
             self.flow.signal(LTC, "await_invoice", txnId=txn, invoiceId=inv)
@@ -915,7 +917,7 @@ class Engine(Paper, Buying):
         actor, first, n = v.get("actor") or "SYSTEM", (self.db.val("SELECT MAX(last_seq) FROM ledger_anchor") or 0) + 1, 0
         for r in self.db.q("SELECT date_trunc('hour', occurred_at) AS h, MAX(seq) AS s FROM event_log WHERE seq >= ? AND occurred_at < date_trunc('hour', CAST(? AS TIMESTAMP)) GROUP BY 1 ORDER BY 1", first, self.now):
             root = merkle([x["hash"] for x in self.db.q("SELECT hash FROM event_log WHERE seq BETWEEN ? AND ? ORDER BY seq", first, r["s"])])
-            self.db.ins("ledger_anchor", anchor_hour=r["h"], first_seq=first, last_seq=r["s"], root_hash=root, sealed_at=self.now, timestamp_token=None, provider="None in the prototype")
+            self.db.ins("ledger_anchor", anchor_hour=r["h"], first_seq=first, last_seq=r["s"], root_hash=root, sealed_at=self.now)
             first, n = r["s"] + 1, n + 1
         self.log(actor, "SYSTEM" if actor == "SYSTEM" else "SUPERVISOR", "Closed hours sealed", proc=SEAL, node="anchor", hours=n)
 

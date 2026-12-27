@@ -145,7 +145,7 @@ TAX = [
     ("ES", "*", "ES", "*", "*", "STANDARD", "VAT", "ES-S21", "INPUT", "21", 100, "LIVA art. 90"), ("ES", "*", "ES", "*", "*", "PROF_SERVICE", "VAT", "ES-S21", "INPUT", "21", 100, "LIVA art. 90"),
     ("ES", "*", "OTHER", "*", "SERVICES", "SOFTWARE", "VAT", "ES-RC21", "REVERSE_CHARGE", "21", 100, "LIVA art. 84"),
     ("US", "TX", "US", "*", "GOODS", "STANDARD", "SALES", "TX-825", "SALES_TAX", "8.25", 0, "Texas Tax Code ch. 151, 321"), ("US", "TX", "US", "*", "SERVICES", "PROF_SERVICE", "SALES", "TX-NT", "EXEMPT", "0", 0, "Texas Tax Code ch. 151, not a listed taxable service"),
-    ("SG", "*", "SG", "*", "*", "STANDARD", "VAT", "SG-T9", "INPUT", "9", 100, "GST Act 1993 s. 16"), ("SG", "*", "SG", "*", "*", "PROF_SERVICE", "VAT", "SG-T9", "INPUT", "9", 100, "GST Act 1993 s. 16"),
+    ("SG", "*", "SG", "*", "*", "STANDARD", "GST", "SG-T9", "INPUT", "9", 100, "GST Act 1993 s. 16"), ("SG", "*", "SG", "*", "*", "PROF_SERVICE", "GST", "SG-T9", "INPUT", "9", 100, "GST Act 1993 s. 16"),
 ]
 ETA, NS = "Excise Tax Act s. 165", date(2025, 4, 1)  # Nova Scotia went from 15 % to 14 % on this day
 for _cat in ("STANDARD", "PROF_SERVICE"):  # one full set of rows per province, https://www.canada.ca/en/revenue-agency/services/tax/businesses/topics/gst-hst-businesses/charge-collect-which-rate/calculator.html

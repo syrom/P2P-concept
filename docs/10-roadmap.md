@@ -53,7 +53,7 @@ A second review (`FABLE_REVIEW.md`) found errors and gaps. They are corrected in
 | B | PSFT and KYRIBA | [33](https://github.com/syrom/P2P-concept/issues/33) | Done |
 | C | Event log | [34](https://github.com/syrom/P2P-concept/issues/34) | Done |
 | D | Process gaps | [35](https://github.com/syrom/P2P-concept/issues/35) | Open, decided |
-| E | Data model | [36](https://github.com/syrom/P2P-concept/issues/36) | Open |
+| E | Data model | [36](https://github.com/syrom/P2P-concept/issues/36) | Done. Larger changes are [proposals](03-data-model.md#proposed-changes) |
 | F | Documents | [37](https://github.com/syrom/P2P-concept/issues/37) | Open |
 | G | Prototype safety | [38](https://github.com/syrom/P2P-concept/issues/38) | Open |
 | H | Tests, CI and repository | [39](https://github.com/syrom/P2P-concept/issues/39) | Open |
