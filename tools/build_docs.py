@@ -80,8 +80,11 @@ STEPS = {
     "supervision": {
         "apply_substitutes": ("Starts and ends the substitutions of the day and moves open approvals.", "Requests without an answer end with their period."),
         "run_controls": ("Runs rule checks: order splitting, large approvals by substitutes, notice dates, payment terms, and compares the engine with the documents.", "The rules are listed in the controls section below."),
-        "verify_chain": ("Recalculates every fingerprint in the event log.", "The first altered entry is named."),
-        "anchor": ("Seals each closed day and requests a qualified timestamp.", "Proves that the log existed in this form on that day."),
+        "verify_chain": ("Recalculates every fingerprint in the event log and every seal.", "The first altered entry, or the first seal that no longer fits, is named and becomes a finding."),
+    },
+    "log_seal": {
+        "check_new": ("Recalculates the last seal and every entry after it.", "An altered log is never sealed. Supervision gets a finding."),
+        "anchor": ("Seals the entries of each closed hour with one fingerprint.", "Planned: a qualified timestamp for each seal ([issue 9](https://github.com/syrom/P2P-concept/issues/9)). Without it, a seal proves nothing against a person who can also change the seals."),
     },
     "finding_review": {
         "review_alert": ("Reviews a finding and writes a conclusion.", "Supervision reads everything but cannot approve, order or post."),
@@ -140,7 +143,7 @@ def er(tables):
     names = {t[0] for t in tables}
     lines, boxes = [], []
     for name, _, cols in tables:
-        keys = [f"    {'string' if 'VARCHAR' in t else 'date' if 'DATE' in t else 'int'} {n} {k}" for n, t, k, _, _ in cols if k]
+        keys = [f"    {'string' if 'VARCHAR' in t else 'date' if 'DATE' in t else 'timestamp' if 'TIME' in t else 'int'} {n} {k}" for n, t, k, _, _ in cols if k]
         boxes.append(f"  {name.upper()} {{\n" + "\n".join(keys) + "\n  }")
         for tgt in sorted({r for *_, r, _ in cols if r and r in names}):
             lines.append(f"  {tgt.upper()} ||--o{{ {name.upper()} : \"\"")
@@ -156,7 +159,7 @@ def data_model():
          "```mermaid\nerDiagram\n" + "\n".join(f"  {a} ||--o{{ {b} : \"{c}\"" for a, b, c in OVERVIEW) + "\n```", "",
          "## Design rules", "",
          "- **Append-only facts.** Event log, budget movements, receipts, taxes and postings are only added, never changed. PostgreSQL triggers block changes, even for the application.",
-         "- **Closed documents stay closed.** A posted or refused invoice is frozen. Corrections are new documents that point to the old one.",
+         "- **Closed documents stay closed.** A posted or refused invoice is frozen with its lines, taxes, exceptions and postings. A decided requisition, a decided approval and a sent order are frozen too, except for the state and the received and invoiced quantities. Corrections are new documents that point to the old one.",
          "- **Two accounts on every line.** `group_acct` and `local_acct` are stored together. One group account has one or more local accounts per ENT.",
          "- **Tax per line and component.** `invoice_tax` holds one row per invoice line and tax type, so one invoice can mix rates and mechanisms.",
          "- **Dated rules.** Tax rules, approval levels and substitutes have validity dates. Old documents keep the rule that applied then.",

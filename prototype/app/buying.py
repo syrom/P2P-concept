@@ -17,8 +17,8 @@ from .flow import BuiltIn
 from .substitutes import CONTROLLER, Substitutes
 from .tax import money
 
-R2O, RFQ, RCV, INV, PAY, SUP, FND = ("requisition_to_order", "sourcing_event", "receive_and_confirm", "invoice_to_voucher",
-                                     "post_and_hand_over", "supervision", "finding_review")
+R2O, RFQ, RCV, INV, PAY, SUP, SEAL, FND = ("requisition_to_order", "sourcing_event", "receive_and_confirm", "invoice_to_voucher",
+                                     "post_and_hand_over", "supervision", "log_seal", "finding_review")
 PAY_NODE = dict(STANDARD="pay_standard", RECURRING="pay_standard", DIRECT_DEBIT="pay_direct_debit", CARD="pay_card")
 GENESIS = "0" * 64
 
@@ -38,6 +38,13 @@ def event_hash(seq, at, *fields):
     """Same input format as event_hash() in db/postgres_hardening.sql."""
     body = json.dumps(["p2p.event.v1", seq, at.strftime("%Y-%m-%dT%H:%M:%S.%f"), *fields], ensure_ascii=False)
     return hashlib.sha256(body.encode()).hexdigest()
+
+
+def merkle(level):
+    """One fingerprint for many entries. The same as merkle_root() in db/postgres_hardening.sql."""
+    while len(level) > 1:
+        level = [hashlib.sha256((a + b).encode()).hexdigest() for a, b in zip(level[::2], level[1::2] + level[-1:] * (len(level) % 2))]
+    return level[0]
 
 
 class Buying(Contracts, Substitutes):
@@ -103,6 +110,9 @@ class Buying(Contracts, Substitutes):
     def pseudonym(self, pid):
         """The ID under which the log knows a person. SYSTEM and suppliers keep theirs."""
         return self.db.val("SELECT log_id FROM person WHERE person_id = ?", pid) or pid
+
+    def person_of(self, log_id):
+        return self.db.val("SELECT person_id FROM person WHERE log_id = ?", log_id) or log_id
 
     def named(self, text):
         """For the screen only: puts the names back in place of the pseudonyms."""

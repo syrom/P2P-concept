@@ -75,7 +75,7 @@ class Flowable(BuiltIn):
         db.ins("process_command", seq=(db.val("SELECT MAX(seq) FROM process_command") or 0) + 1, business_key=v.get("txnId") or v.get("alertId") or v.get("delegationId") or v.get("readingId") or process, action=action,
                process_id=process, node_id=node, assignee_id=assignee, variables=json.dumps(v), target_id=None, status="QUEUED", created_at=self.e.now)
         self.dirty = True
-        self.controls = self.controls or process == "supervision"
+        self.controls = self.controls or process in ("supervision", "log_seal")
 
     def start(self, process, **v):
         self.queue("START", process, None, v)
@@ -104,7 +104,7 @@ class Flowable(BuiltIn):
             with self.e.db.lock:
                 busy = self.e.db.one("SELECT 1 FROM process_command WHERE status = 'QUEUED'") or self.e.db.one(IN_MOTION)
             # A control run belongs to no purchase and consists of automatic steps only.
-            if not busy and self.controls and self.rest("GET", "/service/runtime/process-instances?size=1&processDefinitionKey=supervision")["total"]:
+            if not busy and self.controls and any(self.rest("GET", f"/service/runtime/process-instances?size=1&processDefinitionKey={k}")["total"] for k in ("supervision", "log_seal")):
                 busy = True
             if not busy:
                 self.dirty = self.controls = False

@@ -6,7 +6,7 @@ from datetime import timedelta
 from decimal import Decimal
 
 from . import einvoice, tax
-from .buying import FND, GENESIS, INV, PAY, PAY_NODE, R2O, RCV, RFQ, SUP, Buying, event_hash, jdump, text_hash
+from .buying import FND, GENESIS, INV, PAY, PAY_NODE, R2O, RCV, RFQ, SEAL, SUP, Buying, event_hash, jdump, merkle, text_hash
 from .contracts import D0, LTC, number
 from .errors import Denied, Invalid
 from .pagewriter import page, scan
@@ -692,22 +692,38 @@ class Engine(Paper, Buying):
 
     def denied(self, actor, txn, action, reason):
         """Called after the rollback, so that the attempt itself stays on record."""
-        self.log(actor, "NONE", "Blocked attempt", txn, attempted=action, reason=reason)
+        self.log(actor, "NONE", "Blocked attempt", txn, attempted=action, cause=reason)
         self.alert("Blocked attempt", "HIGH", txn, f"{self.pseudonym(actor)} tried '{action}'. {reason}")
 
-    def verify_chain(self):
-        prev, n, texts = GENESIS, 0, {(t["seq"], t["field"]): t for t in self.db.q("SELECT * FROM event_text")}
-        for e in self.db.q("SELECT * FROM event_log ORDER BY seq"):
+    def verify_chain(self, new_only=False):
+        """Every entry against its fingerprint and the entry before, every seal against the entries it covers.
+        new_only: the last seal and what came after it, for the hourly run."""
+        q = self.db.q
+        seals = q("SELECT * FROM ledger_anchor ORDER BY first_seq")[-1 if new_only else 0:]
+        start = seals[0]["first_seq"] if seals and new_only else 1
+        prev = self.db.val("SELECT hash FROM event_log WHERE seq = ?", start - 1) or GENESIS
+        n, hashes, texts = 0, {}, {(t["seq"], t["field"]): t for t in q("SELECT * FROM event_text WHERE seq >= ?", start)}
+
+        def broken(seq, reason):
+            return dict(ok=False, broken_seq=seq, reason=reason, checked=n, seals=0)
+        for e in q("SELECT * FROM event_log WHERE seq >= ? ORDER BY seq", start):
             fields = [e[k] for k in ("actor_id", "actor_role", "action", "txn_id", "doc_id", "process_id", "node_id", "detail", "prev_hash")]
             if e["prev_hash"] != prev or e["hash"] != event_hash(e["seq"], e["occurred_at"], *fields):
-                return dict(ok=False, broken_seq=e["seq"], checked=n)
+                return broken(e["seq"], "ENTRY")
             for k, v in json.loads(e["detail"]).items():
                 if isinstance(v, dict) and "sha256" in v:  # a typed text: unchanged, or deleted after its period and not before
                     t = texts.get((e["seq"], k))
                     if text_hash(t["salt"], t["text"]) != v["sha256"] if t else not self.expired(e["occurred_at"]):
-                        return dict(ok=False, broken_seq=e["seq"], checked=n)
+                        return broken(e["seq"], "TEXT")
             prev, n = e["hash"], n + 1
-        return dict(ok=True, broken_seq=None, checked=n)
+            hashes[e["seq"]] = prev
+        # A chain that was rewritten from some entry on fits again. The seals tell.
+        for s in seals:
+            covered = [hashes.get(x) for x in range(s["first_seq"], s["last_seq"] + 1)]
+            if s["first_seq"] != start or None in covered or merkle(covered) != s["root_hash"]:
+                return broken(s["first_seq"], "SEAL")
+            start = s["last_seq"] + 1
+        return dict(ok=True, broken_seq=None, reason=None, checked=n, seals=len(seals))
 
     def expired(self, at):
         return at.year + int(self.policy("TEXT_RETENTION_YEARS")) < self.now.year
@@ -723,7 +739,8 @@ class Engine(Paper, Buying):
         """Log entries for the screen: names for pseudonyms, and the typed texts where they still exist."""
         texts = {(t["seq"], t["field"]): t["text"] for e in events for t in self.db.q("SELECT * FROM event_text WHERE seq = ?", e["seq"])}
         for e in events:
-            d = json.loads(e["detail"])
+            e["actor_id"] = self.person_of(e["actor_id"])
+            d = json.loads(e.get("detail") or "{}")
             for k, v in d.items():
                 if isinstance(v, dict) and "sha256" in v:
                     v = texts.get((e["seq"], k), "Deleted after the retention period")
@@ -731,18 +748,12 @@ class Engine(Paper, Buying):
             e["detail"] = jdump(d)
         return events
 
-    def merkle(self, day):
-        level = [r["hash"] for r in self.db.q("SELECT hash FROM event_log WHERE CAST(occurred_at AS DATE) = ? ORDER BY seq", day)]
-        while len(level) > 1:
-            pairs = [(level[i], level[i + 1] if i + 1 < len(level) else level[i]) for i in range(0, len(level), 2)]
-            level = [hashlib.sha256((a + b).encode()).hexdigest() for a, b in pairs]
-        return level[0]
-
     def run_controls(self, actor="SYSTEM"):
-        """Starts the supervision run: rule checks, chain check and sealing of all closed days."""
+        """Starts the daily supervision run and the hourly sealing. In operation a scheduler starts each of them."""
         if actor != "SYSTEM":
             self.supervisor(actor)
         self.flow.start(SUP, actor=actor)
+        self.flow.start(SEAL, actor=actor)
         return self.verify_chain()
 
     def open_steps(self):
@@ -806,24 +817,31 @@ class Engine(Paper, Buying):
         self.delete_expired_texts()
         self.log(actor, role, "Automatic controls run", proc=SUP, node="run_controls", open_findings=self.db.val("SELECT COUNT(*) FROM control_alert WHERE status = 'OPEN'"))
 
-    def step_verify_chain(self, v):
-        actor = v.get("actor") or "SYSTEM"
-        chain = self.verify_chain()
-        self.log(actor, "SYSTEM" if actor == "SYSTEM" else "SUPERVISOR", "Event log verified", proc=SUP, node="verify_chain", **chain)
+    def check_log(self, v, proc, node, new_only):
+        actor, chain = v.get("actor") or "SYSTEM", self.verify_chain(new_only)
+        self.log(actor, "SYSTEM" if actor == "SYSTEM" else "SUPERVISOR", "Event log verified", proc=proc, node=node, **chain)
         if not chain["ok"]:
-            self.alert("Event log altered", "HIGH", None, f"Entry {chain['broken_seq']} does not match its fingerprint")
+            self.alert("Event log altered", "HIGH", None, f"The entries from {chain['broken_seq']} on do not match their seal" if chain["reason"] == "SEAL" else f"Entry {chain['broken_seq']} does not match its fingerprint")
         return dict(chainOk=chain["ok"])
 
+    def step_verify_chain(self, v):
+        """The whole log with all seals, once a day."""
+        return self.check_log(v, SUP, "verify_chain", False)
+
+    def step_check_new(self, v):
+        """The entries since the last seal, every hour."""
+        return self.check_log(v, SEAL, "check_new", True)
+
     def step_anchor(self, v):
-        """Seals closed days. An altered log is never sealed."""
+        """Seals the closed hours. An altered log is never sealed."""
         if not v["chainOk"]:
             return
-        actor, today = v.get("actor") or "SYSTEM", self.now.date()
-        days = self.db.q("""SELECT CAST(occurred_at AS DATE) AS d, MAX(seq) AS s FROM event_log WHERE CAST(occurred_at AS DATE) < ?
-                            AND CAST(occurred_at AS DATE) NOT IN (SELECT anchor_date FROM ledger_anchor) GROUP BY 1 ORDER BY 1""", today)
-        for r in days:
-            self.db.ins("ledger_anchor", anchor_date=r["d"], last_seq=r["s"], root_hash=self.merkle(r["d"]), timestamp_token=None, provider="None in the prototype")
-        self.log(actor, "SYSTEM" if actor == "SYSTEM" else "SUPERVISOR", "Closed days sealed", proc=SUP, node="anchor", days=len(days))
+        actor, first, n = v.get("actor") or "SYSTEM", (self.db.val("SELECT MAX(last_seq) FROM ledger_anchor") or 0) + 1, 0
+        for r in self.db.q("SELECT date_trunc('hour', occurred_at) AS h, MAX(seq) AS s FROM event_log WHERE seq >= ? AND occurred_at < date_trunc('hour', CAST(? AS TIMESTAMP)) GROUP BY 1 ORDER BY 1", first, self.now):
+            root = merkle([x["hash"] for x in self.db.q("SELECT hash FROM event_log WHERE seq BETWEEN ? AND ? ORDER BY seq", first, r["s"])])
+            self.db.ins("ledger_anchor", anchor_hour=r["h"], first_seq=first, last_seq=r["s"], root_hash=root, sealed_at=self.now, timestamp_token=None, provider="None in the prototype")
+            first, n = r["s"] + 1, n + 1
+        self.log(actor, "SYSTEM" if actor == "SYSTEM" else "SUPERVISOR", "Closed hours sealed", proc=SEAL, node="anchor", hours=n)
 
     def review_alert(self, actor, alert_id, confirmed, conclusion):
         self.supervisor(actor)

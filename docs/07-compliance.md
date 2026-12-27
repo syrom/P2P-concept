@@ -7,8 +7,8 @@ As of 26 December 2026. This is a working basis for legal, tax and internal audi
 | Goal | How the system reaches it |
 | --- | --- |
 | Traceable | One number per purchase connects request, approval, order, receipt, invoice, posting and voucher |
-| Unchangeable | Originals under object lock, log entries linked by fingerprints, closed documents frozen |
-| Provable | A qualified timestamp per day proves that the log existed in this form |
+| Unchangeable | Originals under object lock, log entries linked by fingerprints, closed documents frozen with their lines |
+| Provable | A seal per hour. A qualified timestamp for each seal will prove from outside that the log existed in this form (not built yet) |
 | Separated duties | The system blocks forbidden combinations and logs the attempt |
 | Reproducible | Tax rules, limits and process versions carry dates |
 
@@ -104,7 +104,7 @@ Further rates in the demo data: Germany 19 % and 7 % ([Finanzamt Nürnberg](http
 
 | What | In the log | Elsewhere | After the retention period |
 | --- | --- | --- | --- |
-| Person | Pseudonym from HRTB, for example `HR-7F3K2Q` | Table `person` connects it with the name | HRTB and this system delete the connection. How far the entry can then still be traced depends on how HRTB forms the pseudonym |
+| Person | Pseudonym from HRTB, for example `HR-7F3K2Q` | Table `person` connects it with the name. The screens show names only. Database users of the application cannot list pseudonyms, only ask for the name behind one they have met | HRTB and this system delete the connection. How far the entry can then still be traced depends on how HRTB forms the pseudonym |
 | Comment, reason, note, conclusion | A fingerprint, mixed with a random value | Table `event_text` | The daily supervision run deletes the text and the random value, and logs how many |
 | Amounts, documents, steps | In clear text | | Stay with the log |
 

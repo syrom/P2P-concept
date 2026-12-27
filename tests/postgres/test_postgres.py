@@ -145,7 +145,7 @@ KEYS = dict(txn="txn_id", requisition="pr_id", requisition_line="pr_id", approva
             receipt="receipt_id", receipt_line="receipt_id", contract="contract_id", contract_schedule="contract_id", invoice="invoice_id", invoice_line="invoice_id",
             invoice_tax="invoice_id", invoice_exception="exception_id", posting_line="invoice_id", asset_candidate="asset_id", deferral="invoice_id",
             advance_settlement="final_invoice_id", budget="budget_id", commitment="commitment_id", outbound_message="message_id", event_log="seq", event_text="seq",
-            ledger_anchor="anchor_date", control_alert="alert_id", ai_suggestion="suggestion_id", invoice_reading="reading_id")
+            ledger_anchor="anchor_hour", control_alert="alert_id", ai_suggestion="suggestion_id", invoice_reading="reading_id")
 
 
 def expected(src, who):
@@ -174,7 +174,7 @@ def expected(src, who):
     see["rfq_bid"] = {r["rfq_id"] for r in T["rfq"] if pr[r["pr_id"]]["ent_code"] in wide}
     see["outbound_message"] = {r["message_id"] for r in T["outbound_message"] if ent[r["txn_id"]] in wide}
     see["event_log"] = {r["seq"] for r in T["event_log"] if r["actor_id"] == alias or r["txn_id"] in own_txn or ent.get(r["txn_id"]) in wide or boss and not r["txn_id"]}
-    see["ledger_anchor"] = {r["anchor_date"] for r in T["ledger_anchor"] if boss}
+    see["ledger_anchor"] = {r["anchor_hour"] for r in T["ledger_anchor"] if boss}
     see["control_alert"] = {r["alert_id"] for r in T["control_alert"] if boss}
     see["ai_suggestion"] = {r["suggestion_id"] for r in T["ai_suggestion"] if boss or r["person_id"] == who}
     see["invoice_reading"] = {r["reading_id"] for r in T["invoice_reading"] if (r["ent_code"] in has("ACCOUNTANT", "SUPERVISOR") if r["ent_code"] else has("ACCOUNTANT", "SUPERVISOR"))}
@@ -231,7 +231,13 @@ def test_approver_from_another_ent_sees_only_the_requisition(demo):
         for t, n in dict(requisition=1, requisition_line=None, approval_step=None, purchase_order=0, invoice=0).items():
             found = pg.execute(f"SELECT count(*) FROM {t} WHERE {'txn_id' if t == 'invoice' else 'pr_id'} = %s", (r["txn_id"] if t == "invoice" else r["pr_id"],)).fetchone()[0]
             assert found == n if n is not None else found > 0, t
-        assert me.changed("UPDATE approval_step SET comment = 'x' WHERE pr_id = %s", r["pr_id"])
+        assert me.changed("UPDATE approval_step SET comment = 'x' WHERE pr_id = %s", r["pr_id"]) is None, "decided"
+    with pg.transaction(force_rollback=True):
+        pg.execute("ALTER TABLE approval_step DISABLE TRIGGER freeze_row")
+        pg.execute("UPDATE approval_step SET status = 'PENDING', decided_at = NULL WHERE pr_id = %s", (r["pr_id"],))
+        pg.execute("ALTER TABLE approval_step ENABLE TRIGGER freeze_row")
+        with As(pg, r["acting_id"]) as me:
+            assert me.changed("UPDATE approval_step SET comment = 'x' WHERE pr_id = %s", r["pr_id"])
 
 
 def test_no_person_no_rows_and_other_roles_see_all(demo):
@@ -276,6 +282,7 @@ def test_substitute_never_approves_twice(demo):
     pg, src = demo
     pid = src.val("SELECT pr_id FROM requisition JOIN txn USING (txn_id) WHERE scenario = 'S27'")
     with pg.transaction(force_rollback=True), pytest.raises(psycopg.errors.RaiseException, match="twice"), pg.transaction():
+        pg.execute("ALTER TABLE approval_step DISABLE TRIGGER freeze_row")
         pg.execute("UPDATE approval_step SET acting_id = 'karen' WHERE pr_id = %s AND acting_id = 'philippe'", (pid,))
 
 
@@ -369,6 +376,7 @@ def test_cancelled_step_gives_no_access(demo):
     pg, src = demo
     r = src.one("SELECT s.pr_id, s.acting_id FROM approval_step s JOIN person p ON p.person_id = s.acting_id WHERE p.person_id = 'karen' LIMIT 1")
     with pg.transaction(force_rollback=True):
+        pg.execute("ALTER TABLE approval_step DISABLE TRIGGER freeze_row")
         pg.execute("UPDATE approval_step SET status = 'CANCELLED' WHERE pr_id = %s", (r["pr_id"],))
         with As(pg, r["acting_id"]) as me:
             assert r["pr_id"] not in me.keys("requisition")
@@ -405,3 +413,80 @@ def test_a_pseudonym_never_changes(demo):
     with As(pg, "", "p2p_worker") as me:
         assert me.changed("UPDATE person SET job_title = job_title WHERE person_id = 'marc'") == 1
         assert me.changed("UPDATE person SET log_id = 'HR-NEW' WHERE person_id = 'marc'") is None
+
+
+def test_seals_tell_when_the_whole_chain_was_rewritten(demo):
+    pg, src = demo
+    seals = pg.execute("SELECT first_seq, last_seq, root_hash FROM ledger_anchor ORDER BY 1").fetchall()
+    assert len(seals) > 1 and pg.execute("SELECT * FROM verify_seals()").fetchall() == []
+    assert all(pg.execute("SELECT merkle_root(%s, %s)", s[:2]).fetchone()[0] == s[2] for s in seals), "same root in Python and in the database"
+    first = seals[1][0]
+    with pg.transaction(force_rollback=True):  # somebody with full rights changes one entry and recalculates everything after it
+        pg.execute("ALTER TABLE event_log DISABLE TRIGGER USER")
+        pg.execute("UPDATE event_log SET detail = '{\"forged\":1}' WHERE seq = %s", (first,))
+        pg.execute("""DO $$ DECLARE r record; h text := (SELECT hash FROM event_log WHERE seq = %s - 1); BEGIN
+          FOR r IN SELECT * FROM event_log WHERE seq >= %s ORDER BY seq LOOP
+            r.prev_hash := h; h := event_hash(r.seq, r.occurred_at, r.actor_id, r.actor_role, r.action, r.txn_id, r.doc_id, r.process_id, r.node_id, r.detail, h);
+            UPDATE event_log SET prev_hash = r.prev_hash, hash = h WHERE seq = r.seq;
+          END LOOP; END $$""".replace("%s", str(first)))
+        assert pg.execute("SELECT * FROM verify_event_log()").fetchall() == [], "the chain fits again"
+        assert len(pg.execute("SELECT * FROM verify_seals() WHERE reason = 'content'").fetchall()) == len(seals) - 1
+    with pg.transaction(force_rollback=True):
+        pg.execute("ALTER TABLE ledger_anchor DISABLE TRIGGER USER")
+        pg.execute("DELETE FROM ledger_anchor WHERE first_seq = %s", (first,))
+        assert [r[1] for r in pg.execute("SELECT * FROM verify_seals()")][:1] == ["gap"] or len(seals) == 2
+
+
+MINE = "SELECT append_my_event(%s, 'TEST', NULL, NULL, NULL, NULL, '{}')"
+
+
+def test_the_database_names_the_actor(demo):
+    pg, src = demo
+    with As(pg, "camille") as me:
+        assert me.changed(MINE, "REQUESTER") == 1
+        assert me.changed("SELECT append_event('HR-FORGED', 'REQUESTER', 'TEST', NULL, NULL, NULL, NULL, '{}')") is None, "a free actor"
+        for role in ("SYSTEM", "SUPPLIER", "ACCOUNTANT", "SUPERVISOR"):
+            assert me.changed(MINE, role) is None, role
+    with pg.transaction(force_rollback=True):
+        with As(pg, "claire") as me:
+            assert me.changed(MINE, "ACCOUNTANT") == 1
+            assert pg.execute("SELECT actor_id FROM event_log ORDER BY seq DESC LIMIT 1").fetchone()[0] == src.val("SELECT log_id FROM person WHERE person_id = 'claire'")
+    with As(pg, "") as me:
+        assert me.changed(MINE, "REQUESTER") is None, "nobody is signed in"
+
+
+def test_persons_do_not_read_the_list_of_pseudonyms(demo):
+    pg, src = demo
+    alias = src.val("SELECT log_id FROM person WHERE person_id = 'hugo'")
+    with As(pg, "camille") as me:
+        assert me.changed("SELECT log_id FROM person") is None and me.changed("SELECT * FROM person") is None
+        assert me.changed("SELECT person_id, name FROM person") > 10
+        assert pg.execute("SELECT p2p_person(%s)", (alias,)).fetchone()[0] == "hugo"
+    with As(pg, "") as me:
+        assert pg.execute("SELECT p2p_person(%s)", (alias,)).fetchone()[0] is None
+
+
+@pytest.mark.parametrize("sql", [
+    "UPDATE requisition SET title = 'x' WHERE status = 'ORDERED'", "UPDATE requisition_line SET qty = 9 WHERE pr_id IN (SELECT pr_id FROM requisition WHERE status = 'ORDERED')",
+    "UPDATE approval_step SET comment = 'x' WHERE status = 'APPROVED'", "UPDATE purchase_order SET total_net = 1", "UPDATE po_line SET unit_price = 1", "DELETE FROM po_line",
+    "UPDATE contract SET supplier_id = 'x' WHERE status = 'ACTIVE'", "UPDATE contract SET ceiling_amount = 9999999 WHERE status = 'ACTIVE' AND ceiling_amount IS NOT NULL",
+    "UPDATE contract_schedule SET net_amount = 1 WHERE status = 'POSTED'", "UPDATE invoice_line SET net_amount = 1 WHERE invoice_id IN (SELECT invoice_id FROM invoice WHERE status = 'POSTED')",
+    "INSERT INTO invoice_exception SELECT 'E-X', invoice_id, 'AMOUNT', 'x', 'ACCOUNTANT', 'OPEN', NULL, NULL FROM invoice WHERE status = 'POSTED' LIMIT 1",
+    "INSERT INTO posting_line SELECT p.* FROM posting_line p LIMIT 1", "UPDATE invoice_tax SET charged_amount = 0"])
+def test_closed_documents_stay_closed(demo, sql):
+    pg, _ = demo
+    with As(pg, "", "p2p_worker") as me:
+        assert me.changed(sql) is None
+
+
+def test_whoever_bought_does_not_release_the_invoice(demo):
+    pg, src = demo
+    r = src.one("""SELECT i.*, q.requester_id, s.acting_id FROM invoice i JOIN requisition q USING (txn_id) JOIN approval_step s USING (pr_id)
+                   WHERE i.status = 'POSTED' AND s.status = 'APPROVED' AND q.requester_id <> s.acting_id LIMIT 1""")
+    cols = [c for c in r if c not in ("requester_id", "acting_id")]
+    copy = f"INSERT INTO invoice ({', '.join(cols)}) SELECT {', '.join(dict(invoice_id=chr(39) + 'INV-X' + chr(39), supplier_invoice_no=chr(39) + 'NEW-1' + chr(39), status=chr(39) + 'READY' + chr(39), posted_by='%s', source_sha256=chr(39) + 'n' + chr(39)).get(c, c) for c in cols)} FROM invoice WHERE invoice_id = %s"
+    for who in (r["requester_id"], r["acting_id"]):
+        with pg.transaction(force_rollback=True), pytest.raises(psycopg.errors.RaiseException, match="requester, approver or receiver"), pg.transaction():
+            pg.execute(copy, (who, r["invoice_id"]))
+    with pg.transaction(force_rollback=True):
+        pg.execute(copy, ("yves", r["invoice_id"]))

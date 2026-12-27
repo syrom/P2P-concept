@@ -37,7 +37,7 @@ erDiagram
 ## Design rules
 
 - **Append-only facts.** Event log, budget movements, receipts, taxes and postings are only added, never changed. PostgreSQL triggers block changes, even for the application.
-- **Closed documents stay closed.** A posted or refused invoice is frozen. Corrections are new documents that point to the old one.
+- **Closed documents stay closed.** A posted or refused invoice is frozen with its lines, taxes, exceptions and postings. A decided requisition, a decided approval and a sent order are frozen too, except for the state and the received and invoiced quantities. Corrections are new documents that point to the old one.
 - **Two accounts on every line.** `group_acct` and `local_acct` are stored together. One group account has one or more local accounts per ENT.
 - **Tax per line and component.** `invoice_tax` holds one row per invoice line and tax type, so one invoice can mix rates and mechanisms.
 - **Dated rules.** Tax rules, approval levels and substitutes have validity dates. Old documents keep the rule that applied then.
@@ -1080,7 +1080,7 @@ erDiagram
     string field PK
   }
   LEDGER_ANCHOR {
-    date anchor_date PK
+    timestamp anchor_hour PK
   }
   CONTROL_ALERT {
     string alert_id PK
@@ -1124,13 +1124,15 @@ Texts typed by people, kept beside the log so that they can be deleted without b
 
 ### `ledger_anchor`
 
-Daily proof that the event log existed in this form.
+Hourly seal: proof that the event log existed in this form.
 
 | Column | Type | Key | Meaning |
 | --- | --- | --- | --- |
-| `anchor_date` | DATE | PK | Day |
+| `anchor_hour` | TIMESTAMP | PK | Start of the sealed hour, UTC. Entries of earlier hours that were not yet sealed are included |
+| `first_seq` | BIGINT |  | First entry covered, the one after the previous seal |
 | `last_seq` | BIGINT |  | Last entry covered |
-| `root_hash` | VARCHAR |  | Merkle root of the day |
+| `root_hash` | VARCHAR |  | Merkle root of the covered entries |
+| `sealed_at` | TIMESTAMP |  | Time of sealing |
 | `timestamp_token` | VARCHAR, optional |  | RFC 3161 token from a qualified provider |
 | `provider` | VARCHAR, optional |  | Trust service provider |
 

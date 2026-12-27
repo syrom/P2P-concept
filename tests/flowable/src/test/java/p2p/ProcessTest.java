@@ -228,8 +228,11 @@ class ProcessTest {
     @Test
     void supervisionRunsWithoutPersons() {
         var pi = start("supervision", Map.of());
-        assertEquals(List.of("apply_substitutes", "run_controls", "verify_chain", "anchor"), run(Map.of()));
+        assertEquals(List.of("apply_substitutes", "run_controls", "verify_chain"), run(Map.of()));
         assertEnded(pi, "end_daily");
+        var hour = start("log_seal", Map.of());
+        assertEquals(List.of("check_new", "anchor"), run(Map.of("check_new", Map.of("chainOk", true))));
+        assertEnded(hour, "end_sealed");
     }
 
     @Test

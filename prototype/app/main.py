@@ -105,7 +105,7 @@ class Decision(BaseModel):
 @app.get("/api/meta")
 def meta():
     with unit() as e:
-        people = db.q("SELECT person_id, name, ent_code, dptmt_code, job_title AS title, manager_id, log_id FROM person ORDER BY ent_code, name")
+        people = db.q("SELECT person_id, name, ent_code, dptmt_code, job_title AS title, manager_id FROM person ORDER BY ent_code, name")
         roles = {}
         for r in db.q("SELECT person_id, role, ent_code FROM role_assignment"):
             roles.setdefault(r["person_id"], {}).setdefault(r["role"], []).append(r["ent_code"])
@@ -460,8 +460,8 @@ def controls():
         both = db.q("""SELECT p.name, a.ent_code, STRING_AGG(a.role, ', ' ORDER BY a.role) AS roles FROM role_assignment a JOIN person p USING (person_id)
                        WHERE a.role IN ('PURCHASER', 'ACCOUNTANT', 'SUPERVISOR') GROUP BY 1, 2 HAVING COUNT(DISTINCT a.role) > 1""")
         return out(dict(chain=e.verify_chain(), tampered=bool(db.state("tamper")), alerts=[a | dict(detail=e.named(a["detail"])) for a in db.q("SELECT * FROM control_alert ORDER BY status, alert_id DESC")],
-                        anchors=db.q("SELECT * FROM ledger_anchor ORDER BY anchor_date DESC"), role_conflicts=both, ai=db.q("SELECT * FROM ai_suggestion ORDER BY suggestion_id DESC"),
-                        events=db.q("SELECT seq, occurred_at, actor_id, actor_role, action, txn_id, doc_id, hash FROM event_log ORDER BY seq DESC LIMIT 60"), policies=db.q("SELECT * FROM policy ORDER BY policy_key"),
+                        anchors=db.q("SELECT * FROM ledger_anchor ORDER BY anchor_hour DESC LIMIT 100"), role_conflicts=both, ai=db.q("SELECT * FROM ai_suggestion ORDER BY suggestion_id DESC"),
+                        events=e.readable(db.q("SELECT seq, occurred_at, actor_id, actor_role, action, txn_id, doc_id, hash FROM event_log ORDER BY seq DESC LIMIT 60")), policies=db.q("SELECT * FROM policy ORDER BY policy_key"),
                         levels=db.q("SELECT level, above_eur, STRING_AGG(ent_code, ', ' ORDER BY ent_code) AS ents FROM approval_level WHERE valid_to IS NULL OR valid_to >= ? GROUP BY 1, 2 ORDER BY 1, 2", e.now.date())))
 
 
