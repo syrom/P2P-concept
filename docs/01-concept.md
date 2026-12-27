@@ -49,6 +49,7 @@ Every purchase is one numbered transaction. Requisition, approvals, order, recei
 | 08 | [AI and event log](08-ai-and-event-log.md) | Audit, data protection, developers |
 | 09 | [Test cases](09-test-cases.md) | Testers |
 | 10 | [Roadmap and open points](10-roadmap.md) | Project management |
+| | [Audit and approval](AUDIT_and_APPROVAL.md): approval by PROJ_CODE, proof and protection of the records, also in plain words | Decision makers, internal audit |
 
 ## Prototype and target
 
