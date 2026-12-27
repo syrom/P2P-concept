@@ -6,7 +6,7 @@ One entry per pull request, newest first. Details, tests and limits stand in the
 
 | Pull request | Change |
 | --- | --- |
-| PRNEW | Guide for evaluators, test cases can be played again months later, a project owner who buys is approved by the manager above and shown as such |
+| [#53](https://github.com/syrom/P2P-concept/pull/53) | Guide for evaluators, test cases can be played again months later, a project owner who buys is approved by the manager above and shown as such |
 | [#51](https://github.com/syrom/P2P-concept/pull/51) | New document on approval by PROJ_CODE and on auditability, traceability and immutability |
 
 ## Second wave: corrections after the second review
