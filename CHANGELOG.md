@@ -2,10 +2,11 @@
 
 One entry per pull request, newest first. Details, tests and limits stand in the pull requests, open points in [docs/10](docs/10-roadmap.md).
 
-## Second wave: corrections after the second review (not merged yet)
+## Second wave: corrections after the second review
 
 | Pull request | Change |
 | --- | --- |
+| [#50](https://github.com/syrom/P2P-concept/pull/50) | Changelog brought up to date, French texts without use removed |
 | [#47](https://github.com/syrom/P2P-concept/pull/47) | Send back, change and withdraw a requisition, close an order, terminate a contract, split the cost of a line, controller and second approver as roles, reminders after 3 and 5 working days, confirmation of services by use, budget by year of delivery |
 | [#46](https://github.com/syrom/P2P-concept/pull/46) | Linter, type check, package audit, search for secrets and coverage in CI. Versions fixed by fingerprint. Generated diagrams compared by a test. Row rules in words in docs/03. Licence, security policy, templates. All Python files in one format |
 | [#45](https://github.com/syrom/P2P-concept/pull/45) | Demo functions behind one switch, originals of invoices only for accountants and supervision, repeated requests change nothing, language model asked without holding the database, own font files |
