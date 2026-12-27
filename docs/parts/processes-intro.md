@@ -51,7 +51,7 @@ flowchart TD
 
 - **Levels:** they add up. The direct manager approves every purchase, also below EUR 5,000. Level 2 joins above EUR 25,000, level 3 above EUR 100,000. Exactly EUR 25,000 still needs level 1 only. The net total counts, converted to EUR. The amounts sit in `approval_level`, per ENT and with validity dates.
 - **DPTMT_CODE:** the route follows the reporting line in HRTB, starting with the manager of the department. If the requester is part of this line, it starts above the requester.
-- **PROJ_CODE:** the requester picks approvers for each requisition from the people allowed for that project. They may work in any ENT. The project owner is always included. Levels 2 and 3 are the managers above the owner.
+- **PROJ_CODE:** the requester picks approvers for each requisition from the people allowed for that project. They may work in any ENT. The project owner is always included and may be the only approver up to EUR 25,000. If the owner is the requester, the manager above the owner decides. Levels 2 and 3 are the managers above the owner.
 - **Short reporting line:** if there are fewer managers than levels, the top manager is the last approver.
 - **Top manager:** nobody stands above this person. The second approver of the ENT decides on their purchases, in the demo the chair of the audit committee. This person must not report to the requester. If nobody suitable is named, the requisition cannot be submitted.
 - **Over budget:** each ENT names one controller. If the controller, or a manager above the controller, is the requester, the next person up decides, at the top the second approver.

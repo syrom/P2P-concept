@@ -296,7 +296,8 @@ class Buying(Contracts, Substitutes, Costs):
         )
         ranks = list(zip(self.line_up(start, requester, ent), range(1, max(self.levels(ent, amount)) + 1)))
         if basis == "PROJ":
-            steps = [(ranks[0][0], "PROJECT_OWNER", 1)]
+            # an owner who buys is approved from above
+            steps = [(ranks[0][0], "PROJECT_OWNER" if ranks[0][0] == start else "PROJECT_LEVEL", 1)]
             allowed = {r["person_id"] for r in self.db.q("SELECT person_id FROM project_approver WHERE proj_code = ?", proj)}
             for p in runtime or []:
                 if p not in allowed:

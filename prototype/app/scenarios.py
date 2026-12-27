@@ -558,9 +558,9 @@ SCENARIOS: dict[str, dict[str, Any]] = {
         revises=True,
         need=dict(
             title="Helmets for visitors",
-            justification="Open day on 20 March, 60 visitors per group",
+            justification="Open day in spring, 60 visitors per group",
             supplier_id="S-SECUR",
-            needed_by=date(2027, 3, 1),
+            needed_in=90,
             lines=[line("Safety helmet, white", "SAFETY", 60, 18.5, local_acct="606330")],
         ),
         expect=dict(status="Complete", approvers=["hugo"], tax_codes=["FR-I20"], gross=1332),
@@ -639,10 +639,16 @@ DEFAULTS = dict(
 
 
 def need_of(e: Engine, need):
-    """Turns the short form of a long-term contract into lines and instalments."""
+    """Turns the short form of a test case into a request. Dates follow the demo clock, so that a case can be
+    played again months later: the delivery date in days from today, old first instalments from this month on."""
     d = dict(need)
+    if days := d.pop("needed_in", None):
+        d["needed_by"] = e.now.date() + timedelta(days=days)
     if d.get("plan"):
         start, months, count, amount = d.pop("plan")
+        indexed = (d.get("price") or {}).get("model") == "INDEXED"  # an index clause belongs to its dates
+        if e.now.date() > start + timedelta(days=90) and not indexed:
+            start = e.now.date().replace(day=1)
         d["schedule"] = e.schedule(start, months, count, amount)
         cat = d.pop("category_code")
         d["lines"] = [line(d["title"], cat, count, amount)]

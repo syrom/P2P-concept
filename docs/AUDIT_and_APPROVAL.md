@@ -7,7 +7,7 @@ As of 27 December 2026. This document answers two questions: how is a purchase a
 The approval route is built for each requisition. It does not follow the reporting line of the department.
 
 1. **Choice of the route:** every requisition carries a DPTMT_CODE. If a PROJ_CODE is added, the requester chooses who approves: the reporting line of the department or the project. In an ENT where PROJ_CODE is mandatory, the approval still follows the department unless the requester chooses the project.
-2. **Level 1:** the project owner always approves.
+2. **Level 1:** the project owner approves. If the owner is the requester, the manager above the owner takes this place.
 3. **Chosen approvers:** the requester adds people from the list of possible approvers of the project (`project_approver`). They may work in any ENT. The system refuses anybody else.
 4. **Levels 2 and 3:** the managers above the project owner join above EUR 25,000 and above EUR 100,000 net.
 5. **Budget:** the budget of the project is checked. If it is exceeded and the budget allows an overrun, the controller of the ENT approves too.
@@ -27,14 +27,14 @@ Jonas in Germany requests developer days for EUR 33,000 on project P-ATLAS.
 | 4 | Luc | Chosen, finance |
 | 5 | Philippe | Manager above the project owner, level 2 because of the amount |
 
-### To be confirmed by COMP
+### Decided by COMP
 
-The brief asks for flexible approvals per requisition. The [decisions by COMP](10-roadmap.md#decisions-by-comp) have no entry for PROJ_CODE. The prototype therefore contains two assumptions:
+| Rule | Consequence |
+| --- | --- |
+| Up to EUR 25,000 the project owner may be the only approver | The direct manager of the requester does not take part, and the requester may choose further approvers but need not. This is the exception to decision 4, "direct manager for every purchase" |
+| The requester must not be the project owner | If the owner buys, the manager above the owner decides at level 1. |
 
-| No. | Assumption | Consequence |
-| --- | --- | --- |
-| 1 | The requester chooses the route and may add no further approver | Up to EUR 25,000 the project owner can be the only approver |
-| 2 | The direct manager of the requester does not take part | This differs from decision 4, "direct manager for every purchase" |
+This is [decision 20](10-roadmap.md#decisions-by-comp) of 27 December 2026. Automated tests cover both rules.
 
 ## Auditability, traceability and immutability
 

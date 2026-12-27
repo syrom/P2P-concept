@@ -45,6 +45,9 @@ Answered on 26 December 2026.
 | 17 | Which process gaps are closed? | All recommended ones and split coding per line, see [issue 35](https://github.com/syrom/P2P-concept/issues/35). Central goods receipt is not built: the requester or a named substitute confirms |
 | 18 | Licence of the repository? | All rights reserved ([issue 39](https://github.com/syrom/P2P-concept/issues/39)) |
 | 19 | When does the system remind and escalate? | Reminder after 3 working days, information to the direct manager after 5. Decided on 27 December 2026 |
+| 20 | May the project owner be the only approver with PROJ_CODE? | Yes, up to EUR 25,000, unless the owner is the requester. Then the manager above the owner decides. Decided on 27 December 2026, built |
+| 21 | How does COMP evaluate the prototype? | Everybody runs an own copy on the own computer ([guide](11-evaluation-guide.md)). A server for many people is prepared only if COMP asks for it ([issue 52](https://github.com/syrom/P2P-concept/issues/52)) |
+| 22 | When do the list of entities, the final tax rules and the PSFT test follow? | After the evaluation. The prototype shows how the functions work, its tax rules are examples |
 
 ## Second wave: corrections after the review
 
@@ -77,8 +80,8 @@ These issues are open, in the recommended order:
 
 | Issue | Subject | Needed from COMP |
 | --- | --- | --- |
-| [11](https://github.com/syrom/P2P-concept/issues/11) | Tax rules for all countries | List of the 35 ENTs with country, and province or state for Canada and the USA |
-| [3](https://github.com/syrom/P2P-concept/issues/3) | Test load into PSFT | Access to a PSFT test system |
+| [11](https://github.com/syrom/P2P-concept/issues/11) | Tax rules for all countries | After the evaluation: list of the 35 ENTs with country, and province or state for Canada and the USA |
+| [3](https://github.com/syrom/P2P-concept/issues/3) | Test load into PSFT | After the evaluation: access to a PSFT test system |
 | [3](https://github.com/syrom/P2P-concept/issues/3) | Cash forecast | Does PSFT already send open vouchers to KYRIBA? Then only orders and instalments come from the P2P system |
 | [2](https://github.com/syrom/P2P-concept/issues/2) | Interface to GENERIX | Interface description and test access. On 27 December 2026 the official list still waited for its audit report |
 | [18](https://github.com/syrom/P2P-concept/issues/18) | Single sign-on | Name of the sign-in system, and a test connection |
@@ -119,7 +122,8 @@ These issues are open, in the recommended order:
 - Tax rules cover the demo cases, not all countries and exceptions. In Canada only Québec, Ontario and Nova Scotia have rules. Elsewhere an accountant decides.
 - Delivery outside the country of the entity leads to foreign tax. The prototype has no refund procedure for it. An accountant has to refuse the invoice or clear it by hand.
 - A page without embedded data has one tax amount and one rate. It is split between GST and QST by rule, so an error in only one of them is not noticed.
-- One framework contract ends on 31 January 2027. After that date, S04 and S10 only start again after the demo data is reset.
+- Every test case moves the demo clock on. After several rounds of all cases, budgets are used up and contracts end. A reset helps.
+- All users of one copy share the data and the clock, and lists get slower with the number of purchases ([issue 52](https://github.com/syrom/P2P-concept/issues/52)).
 - A return after full receipt is recorded, but has no process of its own yet.
 - With Flowable, demo data is reset only by emptying both databases.
 - Substitutions start and end with the daily control run or when somebody opens the purchase.

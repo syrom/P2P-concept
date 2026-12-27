@@ -8,6 +8,8 @@ A self-hosted purchase-to-pay system for about 15,000 employees and 35 entities,
 
 ## Start the prototype
 
+For colleagues who evaluate the prototype: [Guide for evaluators](docs/11-evaluation-guide.md).
+
 With Docker:
 
 ```
