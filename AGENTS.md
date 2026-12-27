@@ -12,6 +12,7 @@
 - Money is `Decimal`, never float. Every action writes an event with process and step.
 - The event log holds no names, personnel numbers or typed texts. Use `self.pseudonym(person_id)` in details, messages of `Denied` and findings. A new detail that people type goes into `TYPED` (`buying.py`).
 - COMP is an invented company. People, accounts and tax IDs are invented too. Do not add data of real companies or people.
+- Do not write test counts or numbers of test cases into documents. They are out of date with the next change. Link to the test runs instead.
 - Legal statements need an official source with a link and are confirmed by tax or legal.
 - Automatic steps are methods `step_<node>`. They run in both modes, built-in and Flowable, and must not call the engine themselves; what follows from them goes through `self.flow`.
 - A new table needs a line in section 6 of `db/postgres_hardening.sql`, or a place in the list of free tables in `tests/postgres/test_postgres.py`.

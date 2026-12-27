@@ -11,7 +11,7 @@
 | KYRIBA | Out | Expected payment: ENT, date, amount, currency, method, mandate | After the voucher number | File or API |
 | Approved e-invoicing platform | Both | Invoices in, status out | Continuous | Platform API |
 | Suppliers | Both | Orders, catalogue prices, offers | On event | API, PunchOut, Peppol, email with PDF |
-| Card provider | In | Card transactions | Daily | File |
+| Card provider | In | Card transactions | Daily | File, see [Card and rates](#card-and-rates) |
 | Rates | In | Daily currency rates | Daily | From PSFT, so both systems use the same rate |
 
 General rule: every message has a unique key. If a message is sent twice, the receiver recognises it.
@@ -109,6 +109,15 @@ Once a day the system compares all posted invoices with all vouchers PSFT shows 
 
 The payment status is OPEN until PSFT reports the payment date, then PAID. Card purchases have the status NONE.
 
+## Card and rates
+
+Both are specified in outline only. The prototype uses invented data for them.
+
+| File | Content per row | Use | Open |
+| --- | --- | --- | --- |
+| Card transactions | Card reference without the full number, cardholder, date, merchant, amount, currency, amount in the billing currency, provider's key | Compared with the approved card purchase. A payment without a purchase becomes a finding | Provider and format |
+| Currency rates | From, to, date, rate, rate type | Converts approval limits, budgets and postings into the entity's currency and EUR | Which PSFT rate type counts |
+
 ## KYRIBA
 
 One message per invoice, once PSFT has confirmed the voucher: ENT, due date, amount, currency, method and mandate. It improves the cash forecast. It is never an order to pay.
@@ -118,9 +127,9 @@ One message per invoice, once PSFT has confirmed the voucher: ENT, due date, amo
 ## HRTB
 
 - The nightly import brings people, managers and departments. The route is calculated when the requisition is submitted and is then fixed for that requisition.
-- If an approver leaves or moves, open steps go to the new manager and the change is logged.
+- Target, not in the prototype: if an approver leaves or moves, open steps go to the new manager and the change is logged.
 - HRTB also delivers a **pseudonym** per person for the event log, for example `HR-7F3K2Q`. HRTB alone creates it. It is not random. COMP decided this on 26 December 2026, and the project owner is responsible for it. It never changes and is never given to another person. The import refuses a missing, changed or doubly used pseudonym, and the database blocks a later change.
-- The import stops and raises a finding if a manager chain has a loop or ends early, or if more than 5 % of people changed. The 5 % is a proposal.
+- Target, not in the prototype: the import stops and raises a finding if a manager chain has a loop or ends early, or if more than 5 % of people changed. The 5 % is a proposal.
 - Approval levels are not HR data. They are maintained in this system with two-person release.
 
 ## Suppliers and catalogues
@@ -147,7 +156,7 @@ The internal format follows the European standard EN 16931. All channels lead in
 1. The system recognises the format from the file itself: UBL, CII, or a PDF with embedded XML. Factur-X and ZUGFeRD are the same format under a French and a German name.
 2. In a PDF, only the embedded XML counts. The German finance ministry says the structured part is the leading one ([BMF, 15 October 2024](https://www.bundesfinanzministerium.de/Content/DE/Downloads/BMF_Schreiben/Steuerarten/Umsatzsteuer/Umsatzsteuer-Anwendungserlass/2024-10-15-obligatorische-elektronische-rechnung.pdf?__blob=publicationFile)).
 3. The sums are checked: lines, allowances and charges against the net amount, tax per rate, total. Net plus tax may differ from the total by one cent: the system pays the stated total and books the cent as rounding. An invoice with a larger difference goes back to the supplier.
-4. The buyer's VAT ID must belong to the ENT that ordered. Otherwise the ENT could not deduct the tax.
+4. If the invoice names a VAT ID of the buyer, it must belong to the ENT that ordered. Otherwise the ENT could not deduct the tax. An invoice without this ID passes. EU rules ask for it when the buyer owes the tax, for example under reverse charge ([VAT Directive, article 226](https://eur-lex.europa.eu/eli/dir/2006/112/oj/eng)). This check is still missing.
 5. The original file is stored byte for byte with its SHA-256 fingerprint. **Download original** in the prototype returns exactly this file.
 
 | Refused | Reason |
