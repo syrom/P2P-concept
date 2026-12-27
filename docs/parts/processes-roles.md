@@ -3,10 +3,14 @@
 | Action | Requester | Approver | Purchaser | AP accountant | Supervision |
 | --- | --- | --- | --- | --- | --- |
 | Create a requisition | Yes | Yes, as an employee | Yes, as an employee | Yes, as an employee | Yes, as an employee |
-| Approve or reject | No | If named in the route, never own requests | No | No | No |
+| Approve, reject or send back | No | If named in the route, never own requests | No | No | No |
 | Run a sourcing event, award | No | No | Yes, never own requests | No | No |
 | Place an order | No | No | Yes, never own requests | No | No |
-| Create long-term contracts, request a higher maximum, release catalogue prices | No | No | Yes | No | No |
+| Create or terminate long-term contracts, request a higher maximum, release catalogue prices | No | No | Yes | No | No |
+| Confirm a service by use | No | No | Own contracts | No | No |
+| Withdraw or change a requisition | Own | No | No | No | No |
+| Close an order early | Own orders | No | Yes | No | No |
+| See late steps of direct staff | Yes, as a manager | Yes, as a manager | Yes, as a manager | Yes, as a manager | Yes |
 | Record published index values | No | No | No | Yes | No |
 | Confirm receipt, record a return | Own orders | As named substitute, never for a purchase they approved | As named substitute, never for an order they placed | As named substitute, never if they released the invoice | As named substitute |
 | Name a substitute for approvals | No | For themselves and direct staff | No | No | No |
@@ -17,6 +21,8 @@
 | Change the local account, release to PSFT | No | No | No | Yes, never for purchases they requested or approved | No |
 | Run controls, review findings, verify the log | No | No | No | No | Yes |
 | Read | Own purchases | Purchases to approve | Assigned ENTs | Assigned ENTs | All ENTs |
+
+Two more roles exist once per ENT. The **controller** decides on purchases above budget. The **second approver** decides where nobody stands above the requester. Both are assigned like every other role, not fixed in the software.
 
 In the prototype every role can read everything, so that testers can follow a purchase. The PostgreSQL target restricts reading by ENT.
 
@@ -29,6 +35,9 @@ In the prototype every role can read everything, so that testers can follow a pu
 | A substitute never approves twice in one purchase | Prevents | Approval route and database trigger | S27 |
 | An approver never confirms the receipt of the same purchase | Prevents | Application and database trigger | S28 |
 | Approval levels by amount, never by own staff | Prevents | Approval route | S01, S05, S26 |
+| Whoever confirmed a service by use never decides on or releases its invoice | Prevents | Application | Automated test |
+| Purchases of the top manager need the second approver | Prevents | Approval route | S43 |
+| Everybody who bears a part of the cost agrees | Prevents | Approval route | S41 |
 | Budget stop or extra approval | Prevents | Before approval | S14, S22 |
 | No order, no payment | Prevents | Invoice check | S25 |
 | No receipt, no payment | Prevents | Quantity match | S21 |
@@ -42,6 +51,8 @@ In the prototype every role can read everything, so that testers can follow a pu
 | Tax charged differs from the tax rule | Prevents | Tax check | Automated test |
 | Debits equal credits | Prevents | Database trigger at commit | All |
 | Possible order splitting below the sourcing threshold or an approval level | Detects | Daily control | Automated test |
+| Several colleagues buy from one supplier, together above the sourcing threshold | Detects | Daily control | Automated test |
+| Step waits for 3 or 5 working days | Detects | Daily control, reminder and escalation | Automated test |
 | Large approval by a substitute | Detects | Daily control | S27 |
 | Contract will exceed its maximum | Detects | After every posting and index value | Automated test |
 | Contract notice date is near, payment term too long | Detects | Daily control | Demo data |

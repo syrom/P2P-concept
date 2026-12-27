@@ -54,7 +54,7 @@ A second review (`FABLE_REVIEW.md`) found errors and gaps. They are corrected in
 | A | Posting and tax | [32](https://github.com/syrom/P2P-concept/issues/32) | Done |
 | B | PSFT and KYRIBA | [33](https://github.com/syrom/P2P-concept/issues/33) | Done |
 | C | Event log | [34](https://github.com/syrom/P2P-concept/issues/34) | Done |
-| D | Process gaps | [35](https://github.com/syrom/P2P-concept/issues/35) | Open, decided |
+| D | Process gaps | [35](https://github.com/syrom/P2P-concept/issues/35) | Done. Central goods receipt is not built (decision 17) |
 | E | Data model | [36](https://github.com/syrom/P2P-concept/issues/36) | Done. Larger changes are [proposals](03-data-model.md#proposed-changes) |
 | F | Documents | [37](https://github.com/syrom/P2P-concept/issues/37) | Done |
 | G | Prototype safety | [38](https://github.com/syrom/P2P-concept/issues/38) | Done |
@@ -107,7 +107,11 @@ These issues are open, in the recommended order:
 - An invoice under reverse charge without the buyer's VAT ID is not refused.
 - "45 days end of month" cannot be used as a payment term.
 - The import from HRTB checks pseudonyms only. It does not move open approvals to a new manager and does not look for loops or unusually many changes.
-- There is no e-mail or other message to anybody. People have to open **My work**.
+- There is no e-mail or other message to anybody. Reminders and escalations only appear in **My work**. Public holidays count as working days.
+- A sent order cannot be changed, only closed. A contract request can be withdrawn, but not sent back or changed, and its cost cannot be split.
+- A termination inside a paid period creates no amount to claim back. The supplier has to send a credit note.
+- The signed contract itself is not stored. Instalments always start on the first day of a month.
+- Prepaid cost carries the account of the plan but no department.
 - There is no supplier portal and no export for auditors. Auditors read the screens or the database.
 - Inputs to the AI draft are never deleted.
 - Budget is only committed for years that already have a budget.

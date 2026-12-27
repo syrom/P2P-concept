@@ -57,7 +57,7 @@ CREATE TABLE person (
 -- @table role_assignment | P2P roles held by a person, per entity
 CREATE TABLE role_assignment (
   person_id VARCHAR NOT NULL REFERENCES person(person_id), -- Person
-  role VARCHAR NOT NULL CHECK (role IN ('REQUESTER','PURCHASER','APPROVER','ACCOUNTANT','SUPERVISOR')), -- Role
+  role VARCHAR NOT NULL CHECK (role IN ('REQUESTER','PURCHASER','APPROVER','ACCOUNTANT','SUPERVISOR','CONTROLLER','SECOND_APPROVER')), -- Role. One CONTROLLER per entity decides on purchases above budget, one SECOND_APPROVER on those of the top manager
   ent_code VARCHAR NOT NULL REFERENCES ent(ent_code), -- Entity in which the role may be used
   PRIMARY KEY (person_id, role, ent_code)
 );
@@ -188,7 +188,7 @@ CREATE TABLE budget (
   fiscal_year INTEGER NOT NULL, -- Year
   amount_eur DECIMAL(18,2) NOT NULL, -- Approved budget
   overrun_policy VARCHAR NOT NULL CHECK (overrun_policy IN ('OVERRIDE','BLOCK')), -- Extra approval or hard stop
-  UNIQUE (dimension, code, fiscal_year)
+  UNIQUE (ent_code, dimension, code, fiscal_year)
 );
 -- @table commitment | Append-only budget movements; the balance per kind is the sum of its rows
 CREATE TABLE commitment (
@@ -244,7 +244,9 @@ CREATE TABLE contract (
   payment_type VARCHAR NOT NULL CHECK (payment_type IN ('STANDARD','RECURRING','DIRECT_DEBIT','CARD')), -- Payment type
   mandate_ref VARCHAR, -- Direct debit mandate
   ifrs16_scope BOOLEAN NOT NULL, -- Lease to be assessed under IFRS 16 by PSFT lease accounting
-  status VARCHAR NOT NULL CHECK (status IN ('DRAFT','ACTIVE','ENDED')) -- State
+  terminated_to DATE, -- Last day after an early termination
+  terminated_by VARCHAR REFERENCES person(person_id), -- Who terminated it
+  status VARCHAR NOT NULL CHECK (status IN ('DRAFT','ACTIVE','ENDED','TERMINATED')) -- State. A contract ends on its end date and never renews itself
 );
 -- @table contract_schedule | Expected instalments of a long-term contract
 CREATE TABLE contract_schedule (
@@ -254,7 +256,7 @@ CREATE TABLE contract_schedule (
   service_from DATE NOT NULL, -- Service period start
   service_to DATE NOT NULL, -- Service period end
   net_amount DECIMAL(18,2) NOT NULL, -- Expected net amount, recalculated when an index value is recorded
-  status VARCHAR NOT NULL CHECK (status IN ('PLANNED','POSTED')), -- State
+  status VARCHAR NOT NULL CHECK (status IN ('PLANNED','POSTED','CANCELLED')), -- State
   invoice_id VARCHAR, -- Matched invoice
   PRIMARY KEY (contract_id, seq)
 );
@@ -322,7 +324,9 @@ CREATE TABLE requisition (
   advance_pct DECIMAL(9,4) NOT NULL, -- Advance payment in percent
   budget_id VARCHAR REFERENCES budget(budget_id), -- Budget checked
   budget_result VARCHAR CHECK (budget_result IN ('OK','OVER','NO_BUDGET','BLOCKED')), -- Result of the budget check, empty until then
-  status VARCHAR NOT NULL CHECK (status IN ('SUBMITTED','PENDING_APPROVAL','SOURCING','AWARDED','APPROVED','ORDERING','ORDERED','REJECTED','BUDGET_BLOCKED')), -- State
+  needed_by DATE, -- Wanted delivery date, for contracts the first day of service. Its year decides on the budget. Empty: as soon as possible
+  replaces_pr_id VARCHAR REFERENCES requisition(pr_id), -- Earlier version that was sent back, withdrawn or rejected
+  status VARCHAR NOT NULL CHECK (status IN ('SUBMITTED','PENDING_APPROVAL','SOURCING','AWARDED','APPROVED','ORDERING','ORDERED','REJECTED','SENT_BACK','WITHDRAWN','BUDGET_BLOCKED')), -- State
   created_at TIMESTAMP NOT NULL -- Created
 );
 -- @table requisition_line | Requisition line with accounting coding
@@ -340,6 +344,17 @@ CREATE TABLE requisition_line (
   local_acct VARCHAR NOT NULL, -- Local account
   PRIMARY KEY (pr_id, line_no)
 );
+-- @table cost_share | Split of a line over several departments or projects
+CREATE TABLE cost_share (
+  pr_id VARCHAR NOT NULL REFERENCES requisition(pr_id), -- Requisition
+  line_no INTEGER NOT NULL, -- Line. A line without shares is charged to the requisition's own department and project
+  share_no INTEGER NOT NULL, -- Share
+  dptmt_code VARCHAR NOT NULL REFERENCES dptmt(dptmt_code), -- Department charged
+  proj_code VARCHAR REFERENCES project(proj_code), -- Project charged
+  pct DECIMAL(9,4) NOT NULL CHECK (pct > 0 AND pct <= 100), -- Share in percent. The shares of a line add up to 100
+  budget_id VARCHAR REFERENCES budget(budget_id), -- Budget charged
+  PRIMARY KEY (pr_id, line_no, share_no)
+);
 -- @table approval_step | One decision required in an approval route
 CREATE TABLE approval_step (
   step_id VARCHAR PRIMARY KEY, -- Step
@@ -348,7 +363,7 @@ CREATE TABLE approval_step (
   seq INTEGER NOT NULL, -- Order in the route
   approver_id VARCHAR NOT NULL REFERENCES person(person_id), -- Approver by rule
   acting_id VARCHAR NOT NULL REFERENCES person(person_id), -- Approver or active substitute
-  basis VARCHAR NOT NULL CHECK (basis IN ('DPTMT_HIERARCHY','PROJECT_OWNER','PROJECT_RUNTIME','PROJECT_LEVEL','BUDGET_OVERRIDE')), -- Why this person
+  basis VARCHAR NOT NULL CHECK (basis IN ('DPTMT_HIERARCHY','PROJECT_OWNER','PROJECT_RUNTIME','PROJECT_LEVEL','COST_SHARE','BUDGET_OVERRIDE')), -- Why this person
   level INTEGER, -- Approval level this person covers, empty for chosen and budget approvers
   status VARCHAR NOT NULL CHECK (status IN ('WAITING','PENDING','APPROVED','REJECTED','CANCELLED')), -- State
   decided_at TIMESTAMP, -- Decision time
@@ -360,7 +375,7 @@ CREATE TABLE rfq (
   pr_id VARCHAR NOT NULL REFERENCES requisition(pr_id), -- Requisition
   buyer_id VARCHAR NOT NULL REFERENCES person(person_id), -- Purchaser
   due_date DATE NOT NULL, -- Deadline
-  status VARCHAR NOT NULL CHECK (status IN ('PREPARED','OPEN','BIDS_IN','AWARDED')), -- State
+  status VARCHAR NOT NULL CHECK (status IN ('PREPARED','OPEN','BIDS_IN','AWARDED','CANCELLED')), -- State
   awarded_supplier_id VARCHAR REFERENCES supplier(supplier_id), -- Winner
   award_reason VARCHAR -- Justification kept for audit
 );
@@ -389,8 +404,10 @@ CREATE TABLE purchase_order (
   payment_type VARCHAR NOT NULL CHECK (payment_type IN ('STANDARD','RECURRING','DIRECT_DEBIT','CARD')), -- Payment type
   payment_terms_days INTEGER NOT NULL, -- Payment term
   advance_pct DECIMAL(9,4) NOT NULL, -- Agreed advance
-  status VARCHAR NOT NULL CHECK (status IN ('SENT','PARTLY_RECEIVED','RECEIVED')), -- State
-  sent_at TIMESTAMP NOT NULL -- Sent to supplier
+  status VARCHAR NOT NULL CHECK (status IN ('SENT','PARTLY_RECEIVED','RECEIVED','CLOSED')), -- State. CLOSED: ended before everything was delivered
+  sent_at TIMESTAMP NOT NULL, -- Sent to supplier
+  closed_by VARCHAR REFERENCES person(person_id), -- Who closed it early
+  closed_at TIMESTAMP -- Closed early
 );
 -- @table po_line | Order line with quantities used for matching
 CREATE TABLE po_line (
@@ -450,7 +467,10 @@ CREATE TABLE invoice (
   iban VARCHAR, -- Bank account printed on the invoice
   payment_type VARCHAR NOT NULL CHECK (payment_type IN ('STANDARD','RECURRING','DIRECT_DEBIT','CARD')), -- Payment type
   intake_channel VARCHAR NOT NULL CHECK (intake_channel IN ('APPROVED_PLATFORM','PEPPOL','EMAIL','CARD_FEED')), -- How it arrived
-  status VARCHAR NOT NULL CHECK (status IN ('RECEIVED','EXCEPTION','READY','RELEASED','POSTED','REFUSED')), -- State
+  status VARCHAR NOT NULL CHECK (status IN ('TO_CONFIRM','RECEIVED','EXCEPTION','READY','RELEASED','POSTED','REFUSED')), -- State
+  service_by VARCHAR REFERENCES person(person_id), -- Contract by use: who checked the service and the quantity
+  service_ok BOOLEAN, -- Contract by use: confirmed or not
+  service_note VARCHAR, -- Contract by use: meter reading or what is wrong
   posted_by VARCHAR, -- Accountant or SYSTEM for automatic posting
   received_at TIMESTAMP NOT NULL, -- Arrival
   source_format VARCHAR NOT NULL CHECK (source_format IN ('UBL','CII','HYBRID_PDF','PAGE')), -- XML language, a PDF with embedded XML, or PAGE for a PDF, scan or photo without data
@@ -511,7 +531,7 @@ CREATE TABLE invoice_tax (
 CREATE TABLE invoice_exception (
   exception_id VARCHAR PRIMARY KEY, -- Exception
   invoice_id VARCHAR NOT NULL REFERENCES invoice(invoice_id), -- Invoice
-  kind VARCHAR NOT NULL CHECK (kind IN ('PRICE','QUANTITY','DUPLICATE','BANK_MISMATCH','TAX_MISMATCH','TAX_REVIEW','AMOUNT','CEILING','SETTLEMENT','NO_APPROVAL')), -- Type
+  kind VARCHAR NOT NULL CHECK (kind IN ('PRICE','QUANTITY','DUPLICATE','BANK_MISMATCH','TAX_MISMATCH','TAX_REVIEW','AMOUNT','CEILING','SETTLEMENT','NO_APPROVAL','SERVICE')), -- Type
   detail VARCHAR NOT NULL, -- Explanation
   owner_role VARCHAR NOT NULL CHECK (owner_role IN ('PURCHASER','ACCOUNTANT')), -- Role that must act
   status VARCHAR NOT NULL CHECK (status IN ('OPEN','ACCEPTED','REFUSED')), -- State
@@ -626,6 +646,21 @@ CREATE TABLE ledger_timestamp (
   token BYTEA NOT NULL, -- RFC 3161 token over the Merkle root
   received_at TIMESTAMP NOT NULL -- Arrival of the token
 );
+-- @table reminder | Reminders for open steps and notice dates
+CREATE TABLE reminder (
+  reminder_id VARCHAR PRIMARY KEY, -- Reminder
+  txn_id VARCHAR REFERENCES txn(txn_id), -- Transaction with the open step
+  contract_id VARCHAR REFERENCES contract(contract_id), -- Contract, for NOTICE only
+  person_id VARCHAR NOT NULL REFERENCES person(person_id), -- Who is reminded or informed
+  kind VARCHAR NOT NULL CHECK (kind IN ('REMINDER','ESCALATION','NOTICE')), -- To the person who must act, to the manager, or before the notice date of a contract
+  process_id VARCHAR NOT NULL, -- BPMN process
+  node_id VARCHAR NOT NULL, -- BPMN step that waits
+  waiting_since TIMESTAMP NOT NULL, -- Since when the step is open, for NOTICE the last day for the notice
+  created_at TIMESTAMP NOT NULL, -- Created
+  UNIQUE (txn_id, person_id, kind, node_id, waiting_since),
+  UNIQUE (contract_id, person_id, waiting_since),
+  CHECK ((kind = 'NOTICE') = (contract_id IS NOT NULL) AND (txn_id IS NULL) = (contract_id IS NOT NULL))
+);
 -- @table control_alert | Finding of an automatic control, reviewed by supervision
 CREATE TABLE control_alert (
   alert_id VARCHAR PRIMARY KEY, -- Alert
@@ -665,7 +700,7 @@ CREATE TABLE request_key (
 CREATE TABLE process_command (
   seq BIGINT PRIMARY KEY, -- Order of sending
   business_key VARCHAR NOT NULL, -- Purchase, finding or run; sent one after the other per key
-  action VARCHAR NOT NULL CHECK (action IN ('START','COMPLETE','SIGNAL','ASSIGN')), -- Start a process, finish a person's step, report an outside event, hand a step to another person
+  action VARCHAR NOT NULL CHECK (action IN ('START','COMPLETE','SIGNAL','ASSIGN','CANCEL')), -- Start a process, finish a person's step, report an outside event, hand a step to another person, end a process early
   process_id VARCHAR NOT NULL, -- BPMN process
   node_id VARCHAR, -- BPMN step, empty for a start
   assignee_id VARCHAR, -- Approver whose step is finished

@@ -141,6 +141,10 @@ STEPS = {
             "Takes the invoice of this instalment.",
             "One instalment at a time. An early invoice brings the due date forward, a second one waits.",
         ),
+        "confirm_use": (
+            "Contracts by use only: confirms that the service was received and the quantity is right.",
+            "The contract owner or the substitute for receipts. A no becomes a deviation, which another purchaser decides.",
+        ),
         "invoice": (
             "Processes the instalment invoice.",
             "Compared with the plan, the agreed range or the index formula, and with the approved maximum. No separate order or receipt.",
@@ -184,6 +188,12 @@ STEPS = {
         "verify_chain": (
             "Recalculates every fingerprint in the event log and every seal.",
             "The first altered entry, or the first seal that no longer fits, is named and becomes a finding.",
+        ),
+    },
+    "early_end": {
+        "release_rest": (
+            "Gives the unused budget back, cancels open approvals, bids and later instalments, and informs the supplier.",
+            "Same reasoned step for a withdrawn requisition, a closed order and a terminated contract. What was delivered is still invoiced and paid.",
         ),
     },
     "log_seal": {
@@ -242,6 +252,11 @@ COVERAGE = [
     ("Substitute for receipts", "S28"),
     ("Fraud and error checks", "S16 S17 S25"),
     ("Partial delivery and accrual", "S21"),
+    ("Withdraw, send back, change and submit again", "S37 S38 S39"),
+    ("Order closed before the rest arrives", "S40"),
+    ("Cost of one line split between departments or projects", "S41"),
+    ("Contract terminated before its end", "S42"),
+    ("Purchase by the top manager", "S43"),
 ]
 PEOPLE = {"Absent person", "Substitute", "Requester", "Approver", "Purchaser", "AP accountant", "Supervision"}
 ENTS = {
@@ -261,6 +276,7 @@ OVERVIEW = [
     ("TXN", "REQUISITION", "starts with"),
     ("BUDGET", "COMMITMENT", "charged by"),
     ("REQUISITION", "APPROVAL_STEP", "needs"),
+    ("REQUISITION", "COST_SHARE", "may be split by"),
     ("REQUISITION", "RFQ", "may need"),
     ("CONTRACT", "CATALOGUE", "opens"),
     ("CONTRACT", "CONTRACT_SCHEDULE", "plans"),
@@ -484,6 +500,7 @@ def expected(x):
         invoices="invoices",
         formats="format",
         checked="pages",
+        split="cost per department",
     )
     return x["status"] + "".join(
         f"; {names[k]}: {', '.join(map(str, v)) if isinstance(v, list) else f'{v:,.2f}' if isinstance(v, float) or k in ('gross', 'payable_total') else v}"

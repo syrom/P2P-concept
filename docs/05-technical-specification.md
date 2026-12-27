@@ -59,6 +59,8 @@ stateDiagram-v2
     SUBMITTED --> PENDING_APPROVAL
     SUBMITTED --> BUDGET_BLOCKED
     PENDING_APPROVAL --> REJECTED
+    PENDING_APPROVAL --> SENT_BACK: approver asks for a change
+    PENDING_APPROVAL --> WITHDRAWN: also from SOURCING and APPROVED
     PENDING_APPROVAL --> SOURCING
     SOURCING --> AWARDED
     AWARDED --> SUBMITTED: award above approval
@@ -73,12 +75,15 @@ stateDiagram-v2
     DRAFT --> ACTIVE: approved
     ACTIVE --> ENDED: last instalment posted
     DRAFT --> ENDED: not approved, or a change taken over
+    ACTIVE --> TERMINATED: ended early, nothing left to pay
   }
   state Order {
     [*] --> SENT
     SENT --> PARTLY_RECEIVED
     SENT --> RECEIVED
     PARTLY_RECEIVED --> RECEIVED
+    SENT --> CLOSED: rest not needed
+    PARTLY_RECEIVED --> CLOSED: rest not needed
   }
   state Page {
     [*] --> RECEIVED
@@ -88,6 +93,8 @@ stateDiagram-v2
   }
   state Invoice {
     [*] --> RECEIVED
+    [*] --> TO_CONFIRM: contract by use
+    TO_CONFIRM --> RECEIVED: owner confirms or objects
     RECEIVED --> RELEASED: all checks passed, small amount
     RECEIVED --> READY: all checks passed
     RECEIVED --> EXCEPTION
@@ -104,6 +111,7 @@ stateDiagram-v2
 - **Commands wait in the database.** A decision and its message to Flowable (`process_command`) are stored in one transaction. The worker sends it afterwards. If Flowable is down, nothing is lost: the decision is saved and the next steps follow when it is back.
 - **Tasks can repeat.** A worker may receive a task twice. The result of every task is stored with its job number (`process_step`), so a repeat returns the stored result and has no second effect.
 - **Approvals can change hands.** When an absence starts or ends, the rules decide again who takes the open steps. The command `ASSIGN` gives the open task to that person and updates the approver list for the tasks that follow. The number of steps never changes.
+- **Ending early.** Withdrawing, closing and terminating cancel the waiting process and start the process `early_end`, which releases the budget. The command `CANCEL` waits in the database like every other command. A changed requisition is a new purchase with a process of its own that points to the old one.
 - **One instalment at a time.** A contract waits for the due date and then for the invoice. An early invoice brings the date forward. A second one, while the first is open, needs a decision by a purchaser. A correction of a past period never uses up an instalment.
 - **One set of files.** The prototype follows the same BPMN files in its built-in mode. A test plays all cases both ways and compares every step.
 - **Asynchronous executor must be on.** A finished external task only queues the next step. Without the executor, processes stand still.
@@ -119,9 +127,9 @@ FastAPI publishes the complete interface description under `/docs`. The paths of
 | --- | --- |
 | `POST /api/requisitions/preview`, `POST /api/requisitions` | Check and submit a requisition |
 | `GET /api/meta` | People to choose from and master data: entities, sites, projects, suppliers, categories, accounts, tax rules, policies |
-| `GET /api/work` | What waits for me |
+| `GET /api/work` | What waits for me, late steps of my staff, contracts whose notice date is near |
 | `GET /api/txns` | List of purchases |
-| `GET /api/txns/{txn}`, `POST /api/txns/{txn}/do` | One purchase with all documents; perform the next action |
+| `GET /api/txns/{txn}`, `POST /api/txns/{txn}/do` | One purchase with all documents; perform the next action, send back, withdraw, close an order, terminate a contract |
 | `GET` and `POST /api/delegations`, `POST /api/delegations/{id}/answer` and `/end` | See and name substitutes, accept or decline, end early |
 | `POST /api/invoices/import`, `GET /api/invoices/{inv}/original` | Read an e-invoice (UBL, CII, PDF with embedded XML) or take in a PDF, scan or photo (accountants only); return the original (accountants of the entity and supervision, the same rule as for pages) |
 | `GET /api/readings/{id}`, `/page/{n}.png`, `/original`, `POST /api/readings/{id}/check` | Proposed values of a page, its picture, the file; confirm or return |

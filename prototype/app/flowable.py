@@ -90,7 +90,7 @@ class Flowable(BuiltIn):
             created_at=self.e.now,
         )
         self.dirty = True
-        self.controls = self.controls or process in ("supervision", "log_seal")
+        self.controls = self.controls or process in ("supervision", "log_seal", "early_end")
 
     def start(self, process, **v):
         self.queue("START", process, None, v)
@@ -103,6 +103,9 @@ class Flowable(BuiltIn):
 
     def signal(self, process, node, **v):
         self.queue("SIGNAL", process, node, v)
+
+    def cancel(self, process, **v):
+        self.queue("CANCEL", process, None, v)
 
     def repeat(self, seq):
         self.missing.pop(seq, None)
@@ -122,13 +125,13 @@ class Flowable(BuiltIn):
                 continue
             with self.e.db.lock:
                 busy = self.e.db.one("SELECT 1 FROM process_command WHERE status = 'QUEUED'") or self.e.db.one(IN_MOTION)
-            # A control run belongs to no purchase and consists of automatic steps only.
+            # Control runs and early endings show in no document until their automatic step is done.
             if (
                 not busy
                 and self.controls
                 and any(
                     self.rest("GET", f"/service/runtime/process-instances?size=1&processDefinitionKey={k}")["total"]
-                    for k in ("supervision", "log_seal")
+                    for k in ("supervision", "log_seal", "early_end")
                 )
             ):
                 busy = True
@@ -245,6 +248,23 @@ class Flowable(BuiltIn):
             return False
         self.mark(c, target_id=place["id"])
         self.trigger(place["id"], v)
+        return True
+
+    def do_cancel(self, c, v):
+        """Deletes the process of the purchase. Processes it has called go with it."""
+        if c["target_id"]:
+            self.rest("DELETE", f"/service/runtime/process-instances/{c['target_id']}")  # None: already gone
+            return True
+        key = KEYS.get(c["process_id"], "txnId")
+        found = self.rest(
+            "POST",
+            "/service/query/process-instances",
+            dict(processDefinitionKey=c["process_id"], variables=[dict(name=key, value=v[key], operation="equals")]),
+        )["data"]
+        if not found:
+            return False
+        self.mark(c, target_id=found[0]["id"])
+        self.rest("DELETE", f"/service/runtime/process-instances/{found[0]['id']}")
         return True
 
     def waiting_place(self, process, node, v):

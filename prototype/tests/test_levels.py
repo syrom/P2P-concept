@@ -27,6 +27,8 @@ def test_short_reporting_line_ends_at_the_top(fresh):
 def test_own_staff_never_approve_for_their_manager(fresh):
     assert who(fresh, 900, "hugo") == [("isabelle", 1)]
     assert who(fresh, 30000, "isabelle") == [("philippe", 1)]
+    assert [a for a, _ in who(fresh, 900, "philippe")] == ["helene"]  # the second approver of the entity
+    fresh.db.con.execute("DELETE FROM role_assignment WHERE role = 'SECOND_APPROVER'")
     with pytest.raises(Invalid):
         who(fresh, 900, "philippe")
 

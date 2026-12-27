@@ -170,10 +170,11 @@ ACCTS = {
 # id, name, ent, dept, manager, title, roles beyond requester
 PEOPLE = [
     ("philippe", "Philippe Garnier", "FR01", "FR-FIN", None, "Group CFO", ["APPROVER"]),
+    ("helene", "Hélène Caron", "FR01", "FR-FIN", None, "Chair of the audit committee", ["APPROVER", "SECOND_APPROVER"]),
     ("isabelle", "Isabelle Roux", "FR01", "FR-OPS", "philippe", "Operations director", ["APPROVER"]),
     ("hugo", "Hugo Martin", "FR01", "FR-OPS", "isabelle", "Operations manager", ["APPROVER"]),
     ("camille", "Camille Laurent", "FR01", "FR-OPS", "hugo", "Site coordinator", []),
-    ("luc", "Luc Moreau", "FR01", "FR-FIN", "philippe", "Group controller", ["APPROVER"]),
+    ("luc", "Luc Moreau", "FR01", "FR-FIN", "philippe", "Group controller", ["APPROVER", "CONTROLLER"]),
     ("sofia", "Sofia Benali", "FR01", "FR-PUR", "philippe", "Senior purchaser", ["PURCHASER"]),
     ("marc", "Marc Petit", "FR01", "FR-PUR", "philippe", "Purchaser", ["PURCHASER"]),
     ("claire", "Claire Dubois", "FR01", "FR-FIN", "luc", "AP accountant EU and Asia", ["ACCOUNTANT"]),
@@ -197,6 +198,7 @@ PEOPLE = [
 # Pseudonyms from HRTB for the event log: they never change and are never used for another person.
 LOG_IDS = {
     "philippe": "HR-CD5B7D",
+    "helene": "HR-B3N8PS",
     "isabelle": "HR-MRVQPG",
     "hugo": "HR-AZ4TKF",
     "camille": "HR-4J9XQJ",
@@ -477,6 +479,8 @@ POLICIES = [
     ("SPLIT_WINDOW_DAYS", 30, "Window for the order-splitting control in days"),
     ("VARIABLE_MAX_PCT", 50, "Contracts by use: largest accepted difference from the expected amount that may be agreed, in percent"),
     ("INDEX_MAX_PCT", 10, "Contracts with an index: largest yearly increase an approval may cover, in percent"),
+    ("REMIND_DAYS", 3, "Working days without progress until the person who must act is reminded"),
+    ("ESCALATE_DAYS", 5, "Working days without progress until the direct manager is informed"),
     ("SUBSTITUTE_MAX_DAYS", 60, "Longest period for which a substitute can be named, in days"),
     ("TEXT_RETENTION_YEARS", 10, "Texts typed by people are deleted this many full years after the year of the log entry"),
 ]

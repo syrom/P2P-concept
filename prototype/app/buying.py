@@ -9,13 +9,14 @@ import hashlib
 import json
 import re
 import secrets
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 
 from .contracts import D0, LTC, Contracts
+from .costs import Costs, spread
 from .errors import Denied, Invalid
 from .flow import BuiltIn
-from .substitutes import CONTROLLER, Substitutes
+from .substitutes import Substitutes
 from .tax import money
 
 R2O, RFQ, RCV, INV, PAY, SUP, SEAL, FND = (
@@ -57,7 +58,7 @@ def merkle(level):
     return level[0]
 
 
-class Buying(Contracts, Substitutes):
+class Buying(Contracts, Substitutes, Costs):
     same_day = False  # True while the demo data is loaded: several transactions share one day
 
     def __init__(self, db, flow=None):
@@ -250,7 +251,8 @@ class Buying(Contracts, Substitutes):
     def budget_of_year(self, budget_id, year):
         """The same budget owner in another fiscal year, None when that budget is not open yet."""
         return self.db.val(
-            "SELECT n.budget_id FROM budget b JOIN budget n USING (dimension, code) WHERE b.budget_id = ? AND n.fiscal_year = ?",
+            """SELECT n.budget_id FROM budget b JOIN budget n USING (dimension, code) WHERE b.budget_id = ? AND n.fiscal_year = ?
+                              ORDER BY CASE WHEN n.ent_code = b.ent_code THEN 0 ELSE 1 END, n.budget_id LIMIT 1""",
             budget_id,
             year,
         )
@@ -276,24 +278,23 @@ class Buying(Contracts, Substitutes):
         )
         return sorted({1} | {r["level"] for r in rows})
 
-    def line_up(self, start, requester):
-        """Managers from start to the top. A requester in this line is approved by those above, never by own staff."""
+    def line_up(self, start, requester, ent):
+        """Managers from start to the top. A requester in this line is approved by those above, never by own staff.
+        For the person at the top the second approver of the entity decides."""
         out, p = [], start
         while p:
             out.append(p)
             p = self.person(p)["manager_id"]
         out = out[out.index(requester) + 1 :] if requester in out else out
-        if not out:
-            raise Invalid("Nobody stands above the requester. This purchase needs a decision outside the system")
-        return out
+        return out or [self.second_approver(ent, requester)]
 
-    def route(self, ent, basis, dptmt, proj, runtime, amount, requester, over_budget):
+    def route(self, ent, basis, dptmt, proj, runtime, amount, requester, over_budget, shares=()):
         """List of (approver, acting, basis, level), never with the requester. See seats() for substitutes.
         Levels add up. Where the reporting line is shorter than the levels, its top manager is the last approver."""
         start = (
             self.row("project", "proj_code", proj)["owner_id"] if basis == "PROJ" else self.row("dptmt", "dptmt_code", dptmt)["manager_id"]
         )
-        ranks = list(zip(self.line_up(start, requester), range(1, max(self.levels(ent, amount)) + 1)))
+        ranks = list(zip(self.line_up(start, requester, ent), range(1, max(self.levels(ent, amount)) + 1)))
         if basis == "PROJ":
             steps = [(ranks[0][0], "PROJECT_OWNER", 1)]
             allowed = {r["person_id"] for r in self.db.q("SELECT person_id FROM project_approver WHERE proj_code = ?", proj)}
@@ -304,8 +305,18 @@ class Buying(Contracts, Substitutes):
             steps += [(p, "PROJECT_LEVEL", n) for p, n in ranks[1:]]
         else:
             steps = [(p, "DPTMT_HIERARCHY", n) for p, n in ranks]
+        for s in shares:  # whoever else bears a part of the cost agrees to it
+            by_project = basis == "PROJ" and s["proj_code"]
+            if (s["proj_code"] == proj) if by_project else (basis == "DPTMT" and s["dptmt_code"] == dptmt):
+                continue
+            first = (
+                self.row("project", "proj_code", s["proj_code"])["owner_id"]
+                if by_project
+                else self.row("dptmt", "dptmt_code", s["dptmt_code"])["manager_id"]
+            )
+            steps.append((self.line_up(first, requester, ent)[0], "COST_SHARE", None))
         if over_budget:
-            steps.append((CONTROLLER if requester != CONTROLLER else self.person(CONTROLLER)["manager_id"], "BUDGET_OVERRIDE", None))
+            steps.append((self.controller(ent, requester), "BUDGET_OVERRIDE", None))
         return [tuple(s) for s in self.seats(steps, requester)]
 
     # ---- requisition -------------------------------------------------------
@@ -398,6 +409,7 @@ class Buying(Contracts, Substitutes):
         supplier = self.row("supplier", "supplier_id", d["supplier_id"]) if d.get("supplier_id") else None
         currency = d.get("currency") or (supplier or ent)["currency"]
         lines, framework = self.coded_lines(ent, currency, d["lines"])
+        needed, old = self.wanted_day(d.get("needed_by")), self.earlier_version(actor, d.get("replaces_pr_id"))
         contract_id = None
         terms = None
         if plan:
@@ -413,21 +425,21 @@ class Buying(Contracts, Substitutes):
             k = self.row("contract", "contract_id", contract_id)
             if not k["start_date"] <= self.now.date() <= k["end_date"]:
                 raise Invalid(f"Framework contract {contract_id} has expired")
-            used = self.db.val(
-                """SELECT COALESCE(SUM(total_net), 0) FROM requisition WHERE contract_id = ?
-                                  AND status NOT IN ('REJECTED', 'BUDGET_BLOCKED')""",
-                contract_id,
-            )
+            used = self.framework_used(contract_id)
             if used + total > k["ceiling_amount"]:
                 raise Invalid(f"Framework contract {contract_id} has only {k['ceiling_amount'] - used:,.2f} {currency} left")
         total_eur = self.eur(
             terms["ceiling_amount"] if plan else total, currency
         )  # approvers decide on the maximum, not on the expected amount
-        year = self.now.year
+        if plan:
+            needed = plan[0]["service_from"]
+        year = max(self.now.year, needed.year if needed else 0)  # the year of delivery bears the cost
         budget_eur = self.eur(sum((s["net_amount"] for s in plan if s["due_date"].year == year), D0), currency) if plan else total_eur
-        dim, code = ("PROJ", proj) if basis == "PROJ" else ("DPTMT", dptmt)
-        bid = self.db.val("SELECT budget_id FROM budget WHERE dimension = ? AND code = ? AND fiscal_year = ?", dim, code, year)
-        state, result = self.check_funds(bid, budget_eur)
+        bid = self.budget_for(ent["ent_code"], basis, dptmt, proj, year)
+        if plan and any(l.get("shares") for l in d["lines"]):
+            raise Invalid("Contracts are charged to one department. Split the cost of a purchase instead")
+        shares = self.coded_shares(ent, basis, dptmt, d["lines"], year)
+        tested, result = self.test_funds(spread(bid, shares, {l["line_no"]: l["net_amount"] for l in lines}, budget_eur))
         channel = "LONG_TERM" if plan else "CATALOGUE" if framework else "ONE_OFF"
         needs_rfq = channel == "ONE_OFF" and total_eur >= self.policy("RFQ_THRESHOLD_EUR")
         if not supplier and not needs_rfq:
@@ -444,7 +456,7 @@ class Buying(Contracts, Substitutes):
         steps = (
             []
             if result == "BLOCKED"
-            else self.route(ent["ent_code"], basis, dptmt, proj, d.get("approvers"), total_eur, actor, result != "OK")
+            else self.route(ent["ent_code"], basis, dptmt, proj, d.get("approvers"), total_eur, actor, result != "OK", shares)
         )
         head = dict(
             ent_code=ent["ent_code"],
@@ -465,16 +477,54 @@ class Buying(Contracts, Substitutes):
             advance_pct=advance,
             budget_id=bid,
             budget_result=result,
+            needed_by=needed,
+            replaces_pr_id=old,
         )
-        return dict(head=head, lines=lines, steps=steps, budget=state, budget_eur=budget_eur, needs_rfq=needs_rfq, terms=terms, plan=plan)
+        budgets = [dict(state=b, amount=amount, result=r) for b, r, amount in tested.values()]
+        return dict(
+            head=head,
+            lines=lines,
+            shares=shares,
+            steps=steps,
+            budgets=budgets,
+            budget_eur=budget_eur,
+            needs_rfq=needs_rfq,
+            terms=terms,
+            plan=plan,
+        )
+
+    def wanted_day(self, x):
+        """The wanted delivery date, or None for as soon as possible."""
+        try:
+            day = x if isinstance(x, date) or not x else date.fromisoformat(str(x))
+        except ValueError as e:
+            raise Invalid("Enter the wanted delivery date") from e
+        if not day:
+            return None
+        if not self.now.date() <= day or day.year > self.now.year + 1:
+            raise Invalid("The wanted delivery date lies between today and the end of next year")
+        return day
+
+    def earlier_version(self, actor, pr_id):
+        """The requisition this one replaces. It keeps its number, its content and its decisions."""
+        if not pr_id:
+            return None
+        old = self.row("requisition", "pr_id", pr_id)
+        if old["requester_id"] != actor:
+            raise Denied("Only the requester sends a changed requisition")
+        if old["status"] not in ("SENT_BACK", "WITHDRAWN", "REJECTED"):
+            raise Invalid("Withdraw the requisition first, then change it")
+        if self.db.one("SELECT 1 FROM requisition WHERE replaces_pr_id = ?", pr_id):
+            raise Invalid(f"{pr_id} already has a newer version")
+        return pr_id
 
     def submit(self, actor, d, scenario=None):
         p = self.prepare(actor, d)
         if p["plan"]:
             p["head"]["contract_id"] = self.new_contract(actor, d, p)
-        return self.file(actor, p["head"], p["lines"], d.get("approvers"), scenario)
+        return self.file(actor, p["head"], p["lines"], d.get("approvers"), scenario, p["shares"])
 
-    def file(self, actor, h, lines, chosen, scenario=None):
+    def file(self, actor, h, lines, chosen, scenario=None, shares=()):
         """Stores a checked requisition and starts its process."""
         long_term = h["channel"] == "LONG_TERM"
         txn, pr = self.db.next_id("T"), self.db.next_id("PR")
@@ -482,6 +532,8 @@ class Buying(Contracts, Substitutes):
         self.db.ins("requisition", pr_id=pr, txn_id=txn, **h, status="SUBMITTED", created_at=self.now)
         for l in lines:
             self.db.ins("requisition_line", pr_id=pr, **l)
+        for s in shares:
+            self.db.ins("cost_share", pr_id=pr, **s)
         if long_term:
             self.log(
                 actor,
@@ -496,7 +548,10 @@ class Buying(Contracts, Substitutes):
                 maximum_eur=h["total_eur"],
             )
         else:
-            self.log(actor, "REQUESTER", "Requisition submitted", txn, pr, R2O, "capture", total=h["total_net"], currency=h["currency"])
+            info = dict(replaces=h["replaces_pr_id"]) if h["replaces_pr_id"] else {}
+            self.log(
+                actor, "REQUESTER", "Requisition submitted", txn, pr, R2O, "capture", total=h["total_net"], currency=h["currency"], **info
+            )
         proc = LTC if long_term else R2O
         self.flow.start(proc, txnId=txn)
         self.flow.complete(proc, "draft_contract" if long_term else "capture", txnId=txn, chosen=chosen or [])
@@ -505,14 +560,17 @@ class Buying(Contracts, Substitutes):
     def reserve(self, v, proc, node, amount):
         """Second check at the moment of reservation: another requisition may have used the budget since the preview."""
         pr = self.row("requisition", "txn_id", v["txnId"])
-        budget, result = self.check_funds(pr["budget_id"], amount)
-        self.sys("Budget checked", v["txnId"], pr["pr_id"], proc, node, result=result, available_eur=budget and budget["available"])
+        parts = self.parts_of(pr, amount)
+        tested, result = self.test_funds(parts)
+        left = {b: s["available"] for b, (s, _, _) in tested.items() if s}
+        info = dict(budgets=left) if len(tested) > 1 else dict(available_eur=next(iter(left.values()), None))
+        self.sys("Budget checked", v["txnId"], pr["pr_id"], proc, node, result=result, **info)
         blocked = result == "BLOCKED"
         self.db.upd("requisition", dict(pr_id=pr["pr_id"]), budget_result=result, **(dict(status="BUDGET_BLOCKED") if blocked else {}))
         if blocked:
             self.sys("Stopped: budget exceeded", v["txnId"], pr["pr_id"], proc, "end_blocked")
         else:
-            self.move(pr["budget_id"], "PRE_ENCUMBRANCE", "PR", pr["pr_id"], amount)
+            self.move_all(parts, "PRE_ENCUMBRANCE", "PR", pr["pr_id"])
         return dict(pr, budget_result=result)
 
     def step_check_budget(self, v):
@@ -534,9 +592,17 @@ class Buying(Contracts, Substitutes):
                     "SELECT approver_id FROM approval_step WHERE pr_id = ? AND round = 1 AND basis = 'PROJECT_RUNTIME' ORDER BY seq", pid
                 )
             ]
-            over = bool(pr["budget_id"]) and self.budget_state(pr["budget_id"])["available"] < 0
+            over = any(self.budget_state(b)["available"] < 0 for b in self.balances("PRE_ENCUMBRANCE", pid))
         steps = self.route(
-            pr["ent_code"], pr["coding_basis"], pr["dptmt_code"], pr["proj_code"], chosen, pr["total_eur"], pr["requester_id"], over
+            pr["ent_code"],
+            pr["coding_basis"],
+            pr["dptmt_code"],
+            pr["proj_code"],
+            chosen,
+            pr["total_eur"],
+            pr["requester_id"],
+            over,
+            self.shares(pid),
         )
         for i, (who, act, basis, level) in enumerate(steps, 1):
             self.db.ins(
@@ -558,7 +624,9 @@ class Buying(Contracts, Substitutes):
         self.sys("Approval route built", pr["txn_id"], pid, proc, node, route=names, round=rnd)
         return dict(approvers=[dict(id=s[1]) for s in steps])
 
-    def decide(self, actor, txn, approve, comment=""):
+    def decide(self, actor, txn, approve, comment="", back=False):
+        """Approves, rejects, or sends a purchase back so that the requester can change it."""
+        approve = approve and not back
         pr = self.row("requisition", "txn_id", txn)
         pid, long_term = pr["pr_id"], pr["channel"] == "LONG_TERM"
         proc, node = (LTC, "approve_contract") if long_term else (R2O, "approve")
@@ -571,7 +639,9 @@ class Buying(Contracts, Substitutes):
         if actor != step["acting_id"]:
             raise Denied(f"This approval belongs to {self.pseudonym(step['acting_id'])}")
         if not approve and not (comment or "").strip():
-            raise Invalid("Give a reason for the rejection")
+            raise Invalid("Say what has to change" if back else "Give a reason for the rejection")
+        if back and long_term:
+            raise Invalid("Contract requests are approved or rejected. Send only purchases back")
         self.db.upd(
             "approval_step",
             dict(step_id=step["step_id"]),
@@ -582,14 +652,14 @@ class Buying(Contracts, Substitutes):
         info = dict(comment=comment or None, basis=step["basis"])
         if step["acting_id"] != step["approver_id"]:
             info["substitute_for"] = self.pseudonym(step["approver_id"])
-        self.log(actor, "APPROVER", "Approved" if approve else "Rejected", txn, pid, proc, node, **info)
+        self.log(actor, "APPROVER", "Approved" if approve else "Sent back" if back else "Rejected", txn, pid, proc, node, **info)
         nxt = approve and self.db.one("SELECT step_id FROM approval_step WHERE pr_id = ? AND status = 'WAITING' ORDER BY seq LIMIT 1", pid)
         if nxt:
             self.db.upd("approval_step", nxt, status="PENDING")
             return self.flow.complete(proc, node, more=True, actor=actor, txnId=txn, approved=True)
         if not approve:
             self.db.con.execute("UPDATE approval_step SET status = 'CANCELLED' WHERE pr_id = ? AND status = 'WAITING'", [pid])
-            self.db.upd("requisition", dict(pr_id=pid), status="REJECTED")
+            self.db.upd("requisition", dict(pr_id=pid), status="SENT_BACK" if back else "REJECTED")
             return self.flow.complete(proc, node, actor=actor, txnId=txn, approved=False)
         channel = self.buying_channel(pr)
         self.db.upd("requisition", dict(pr_id=pid), status=dict(SOURCING="SOURCING", BUYER="APPROVED").get(channel, "ORDERING"))
@@ -605,7 +675,8 @@ class Buying(Contracts, Substitutes):
         return "SOURCING" if needs else "BUYER"
 
     def release_budget(self, pr):
-        self.move(pr["budget_id"], "PRE_ENCUMBRANCE", "PR", pr["pr_id"], -self.balance("PRE_ENCUMBRANCE", pr["pr_id"]))
+        for b, open_ in self.balances("PRE_ENCUMBRANCE", pr["pr_id"]).items():
+            self.move(b, "PRE_ENCUMBRANCE", "PR", pr["pr_id"], -open_)
 
     def step_release(self, v):
         pr = self.row("requisition", "txn_id", v["txnId"])
@@ -671,10 +742,11 @@ class Buying(Contracts, Substitutes):
         """Weighted comparison: price 60, delivery 20, quality 20. A proposal only; the purchaser decides."""
         bids = self.db.q("SELECT b.*, s.name FROM rfq_bid b JOIN supplier s USING (supplier_id) WHERE rfq_id = ?", rfq_id)
         done = [b for b in bids if b["net_amount"]]
-        for b in done:
+        days = [max(b["delivery_days"], 1) for b in done if b["delivery_days"] is not None]
+        for b in done:  # what an offer leaves out gives no points. Delivery on the same day counts as one day
             price = float(min(x["net_amount"] for x in done) / b["net_amount"])
-            delivery = min(x["delivery_days"] for x in done) / b["delivery_days"]
-            b["score"] = round(60 * price + 20 * delivery + 0.2 * b["quality_score"], 1)
+            delivery = min(days) / max(b["delivery_days"], 1) if b["delivery_days"] is not None else 0
+            b["score"] = round(60 * price + 20 * delivery + 0.2 * float(b["quality_score"] or 0), 1)
         return sorted(bids, key=lambda b: -b.get("score", 0))
 
     def rfq_award(self, actor, txn, supplier_id, reason):
@@ -705,7 +777,7 @@ class Buying(Contracts, Substitutes):
             rest -= net
             self.db.upd("requisition_line", dict(pr_id=pid, line_no=l["line_no"]), net_amount=net, unit_price=money(net / l["qty"]))
         new_eur, approved_eur = self.eur(new, pr["currency"]), pr["total_eur"]
-        self.move(pr["budget_id"], "PRE_ENCUMBRANCE", "PR", pid, new_eur - approved_eur)
+        self.move_all(self.parts_of(pr, new_eur - approved_eur), "PRE_ENCUMBRANCE", "PR", pid)
         above = new_eur > approved_eur
         self.db.upd(
             "requisition",
@@ -753,7 +825,7 @@ class Buying(Contracts, Substitutes):
             self.db.ins("po_line", po_id=po, **{k: l[k] for k in copy}, qty_received=D0, qty_invoiced=D0)
         self.db.upd("requisition", dict(pr_id=pid), status="ORDERED")
         self.release_budget(pr)
-        self.move(pr["budget_id"], "ENCUMBRANCE", "PO", po, pr["total_eur"])
+        self.move_all(self.parts_of(pr, pr["total_eur"]), "ENCUMBRANCE", "PO", po)
         self.outbox(
             txn,
             "SUPPLIER",
@@ -765,6 +837,7 @@ class Buying(Contracts, Substitutes):
                 deliver_to=self.row("site", "site_id", pr["site_id"])["address"],
                 total=pr["total_net"],
                 currency=pr["currency"],
+                wanted=pr["needed_by"],
             ),
         )
         self.sys("Order created and sent", txn, po, R2O, "create_po", channel=s["order_channel"], automatic=buyer is None)
@@ -778,6 +851,8 @@ class Buying(Contracts, Substitutes):
         me = pr["requester_id"]
         if actor != me and (reason := self.no_receipt(actor, pr)):
             raise Denied(reason)
+        if po["status"] == "CLOSED" and not returned:
+            raise Invalid("The order is closed")
         if actor not in self.receivers(pr):
             raise Denied("Only the requester or the named substitute confirms the receipt")
         absent = dict(substitute_for=self.pseudonym(me)) if actor != me else {}
@@ -834,6 +909,8 @@ class Buying(Contracts, Substitutes):
     def step_update_order(self, v):
         txn = v["txnId"]
         po = self.row("purchase_order", "txn_id", txn)["po_id"]
+        if self.db.val("SELECT status FROM purchase_order WHERE po_id = ?", po) == "CLOSED":
+            return dict(complete=True)
         full = not self.db.one("SELECT 1 FROM po_line WHERE po_id = ? AND qty_received < qty", po)
         self.db.upd("purchase_order", dict(po_id=po), status="RECEIVED" if full else "PARTLY_RECEIVED")
         self.sys("Order and accrual updated", txn, po, RCV, "update_order", complete=full)

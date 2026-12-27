@@ -24,9 +24,12 @@
 <path data-flow="gw_change--end_changed" d="M1234 316 L1234 301 L1402 301 L1402 124" fill="none" stroke="#4A545C" stroke-width="1.4" marker-end="url(#arr)"/>
 <path data-flow="gw_change--wait_due" d="M1256 338 L1384 338" fill="none" stroke="#4A545C" stroke-width="1.4" marker-end="url(#arr)"/>
 <path data-flow="wait_due--await_invoice" d="M1420 338 L1505 338" fill="none" stroke="#4A545C" stroke-width="1.4" marker-end="url(#arr)"/>
-<path data-flow="await_invoice--invoice" d="M1635 338 L1673 338" fill="none" stroke="#4A545C" stroke-width="1.4" marker-end="url(#arr)"/>
+<path data-flow="await_invoice--gw_use" d="M1570 307 L1570 128" fill="none" stroke="#4A545C" stroke-width="1.4" marker-end="url(#arr)"/>
+<path data-flow="gw_use--confirm_use" d="M1592 106 L1673 106" fill="none" stroke="#4A545C" stroke-width="1.4" marker-end="url(#arr)"/>
+<path data-flow="gw_use--invoice" d="M1592 106 L1654 106 L1654 338 L1673 338" fill="none" stroke="#4A545C" stroke-width="1.4" marker-end="url(#arr)"/>
+<path data-flow="confirm_use--invoice" d="M1738 137 L1738 307" fill="none" stroke="#4A545C" stroke-width="1.4" marker-end="url(#arr)"/>
 <path data-flow="invoice--gw_more" d="M1803 338 L1884 338" fill="none" stroke="#4A545C" stroke-width="1.4" marker-end="url(#arr)"/>
-<path data-flow="gw_more--wait_due" d="M1906 316 L1906 301 L1402 301 L1402 320" fill="none" stroke="#4A545C" stroke-width="1.4" marker-end="url(#arr)"/>
+<path data-flow="gw_more--wait_due" d="M1906 360 L1906 375 L1402 375 L1402 356" fill="none" stroke="#4A545C" stroke-width="1.4" marker-end="url(#arr)"/>
 <path data-flow="gw_more--end_contract" d="M1928 338 L2056 338" fill="none" stroke="#4A545C" stroke-width="1.4" marker-end="url(#arr)"/>
 <g data-node="start_contract" class="n n-start">
 <circle class="shape" cx="226.0" cy="106.0" r="18" fill="#fff" stroke="#3C7044" stroke-width="2"/>
@@ -92,6 +95,17 @@
 <text x="1570.0" y="341.5" text-anchor="middle" fill="#1D252B">Recevoir la</text>
 <text x="1570.0" y="356.5" text-anchor="middle" fill="#1D252B">facture d'échéance</text>
 </g>
+<g data-node="gw_use" class="n n-gw">
+<path class="shape" d="M1570.0 84.0L1592.0 106.0L1570.0 128.0L1548.0 106.0z" fill="#fff" stroke="#3C7044" stroke-width="2"/>
+<path d="M1563.0 99.0L1577.0 113.0M1577.0 99.0L1563.0 113.0" stroke="#3C7044" stroke-width="2.4"/>
+</g>
+<g data-node="confirm_use" class="n n-user">
+<rect class="shape" x="1673.0" y="75.0" width="130" height="62" rx="6" fill="#fff" stroke="#3C7044" stroke-width="1.6"/>
+<text x="1738.0" y="88.0" text-anchor="middle" font-size="10" fill="#3C7044">Personne</text>
+<text x="1738.0" y="102.0" text-anchor="middle" fill="#1D252B">Confirmer le</text>
+<text x="1738.0" y="117.0" text-anchor="middle" fill="#1D252B">service et la</text>
+<text x="1738.0" y="132.0" text-anchor="middle" fill="#1D252B">quantité</text>
+</g>
 <g data-node="invoice" class="n n-call">
 <rect class="shape" x="1673.0" y="307.0" width="130" height="62" rx="6" fill="#fff" stroke="#55616B" stroke-width="3"/>
 <text x="1738.0" y="320.0" text-anchor="middle" font-size="10" fill="#55616B">Sous-processus</text>
@@ -112,16 +126,19 @@
 <text x="1234" y="375" text-anchor="middle" font-size="12" fill="#1D252B" stroke="#fff" stroke-width="3" paint-order="stroke">Nouveau contrat ?</text>
 <text x="1402" y="67" text-anchor="middle" font-size="12" fill="#1D252B" stroke="#fff" stroke-width="3" paint-order="stroke">Modification en</text>
 <text x="1402" y="81" text-anchor="middle" font-size="12" fill="#1D252B" stroke="#fff" stroke-width="3" paint-order="stroke">vigueur</text>
-<text x="1402" y="371" text-anchor="middle" font-size="12" fill="#1D252B" stroke="#fff" stroke-width="3" paint-order="stroke">Prochaine échéance</text>
-<text x="1402" y="385" text-anchor="middle" font-size="12" fill="#1D252B" stroke="#fff" stroke-width="3" paint-order="stroke">arrivée</text>
-<text x="1906" y="375" text-anchor="middle" font-size="12" fill="#1D252B" stroke="#fff" stroke-width="3" paint-order="stroke">D'autres à venir ?</text>
+<text x="1381" y="309" text-anchor="end" font-size="12" fill="#1D252B" stroke="#fff" stroke-width="3" paint-order="stroke">Prochaine échéance</text>
+<text x="1381" y="323" text-anchor="end" font-size="12" fill="#1D252B" stroke="#fff" stroke-width="3" paint-order="stroke">arrivée</text>
+<text x="1570" y="77" text-anchor="middle" font-size="12" fill="#1D252B" stroke="#fff" stroke-width="3" paint-order="stroke">À l’usage ?</text>
+<text x="1906" y="309" text-anchor="middle" font-size="12" fill="#1D252B" stroke="#fff" stroke-width="3" paint-order="stroke">D'autres à venir ?</text>
 <text x="2074" y="371" text-anchor="middle" font-size="12" fill="#1D252B" stroke="#fff" stroke-width="3" paint-order="stroke">Contrat terminé</text>
 <text x="568" y="301" text-anchor="start" font-size="12" fill="#1D252B" stroke="#fff" stroke-width="3" paint-order="stroke">Bloqué</text>
 <text x="589" y="332" text-anchor="start" font-size="12" fill="#1D252B" stroke="#fff" stroke-width="3" paint-order="stroke">Continuer</text>
 <text x="904" y="185" text-anchor="start" font-size="12" fill="#1D252B" stroke="#fff" stroke-width="3" paint-order="stroke">Non</text>
 <text x="904" y="267" text-anchor="start" font-size="12" fill="#1D252B" stroke="#fff" stroke-width="3" paint-order="stroke">Oui</text>
 <text x="1228" y="301" text-anchor="end" font-size="12" fill="#1D252B" stroke="#fff" stroke-width="3" paint-order="stroke">Non, modification</text>
-<text x="1261" y="332" text-anchor="start" font-size="12" fill="#1D252B" stroke="#fff" stroke-width="3" paint-order="stroke">Oui</text>
-<text x="1912" y="301" text-anchor="start" font-size="12" fill="#1D252B" stroke="#fff" stroke-width="3" paint-order="stroke">Oui</text>
+<text x="1261" y="353" text-anchor="start" font-size="12" fill="#1D252B" stroke="#fff" stroke-width="3" paint-order="stroke">Oui</text>
+<text x="1597" y="100" text-anchor="start" font-size="12" fill="#1D252B" stroke="#fff" stroke-width="3" paint-order="stroke">Oui</text>
+<text x="1597" y="121" text-anchor="start" font-size="12" fill="#1D252B" stroke="#fff" stroke-width="3" paint-order="stroke">Non</text>
+<text x="1912" y="383" text-anchor="start" font-size="12" fill="#1D252B" stroke="#fff" stroke-width="3" paint-order="stroke">Oui</text>
 <text x="1933" y="332" text-anchor="start" font-size="12" fill="#1D252B" stroke="#fff" stroke-width="3" paint-order="stroke">Non</text>
 </svg>

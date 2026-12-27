@@ -216,7 +216,7 @@ def summary(e, t):
     t["status"] = e.status(t["txn_id"], nxt)
     t["open"] = None
     if nxt and not nxt.get("later"):
-        t["open"] = dict(nxt, people=e.people_for(nxt, t["ent_code"], t["txn_id"]))
+        t["open"] = dict(nxt, people=e.people_for(nxt, t["ent_code"], t["txn_id"]), **e.late(t["txn_id"], nxt))
     elif nxt:
         t["next_due"] = nxt["due"]
     return t
@@ -264,6 +264,8 @@ def work(x_persona: str = Header()):
                 now=e.now,
                 mine=[t for t in rows if t["open"] and x_persona in t["open"]["people"]],
                 suppliers=[t for t in rows if t["open"] and t["open"]["role"] == "SUPPLIER"],
+                late=e.escalated(x_persona),
+                notices=e.notices(x_persona),
                 own=[t for t in rows if t["requester_id"] == x_persona],
                 findings=[
                     a | dict(detail=e.named(a["detail"]))
@@ -297,7 +299,12 @@ def one_txn(txn: str):
         pid = pr and pr["pr_id"]
         t["lines"] = db.q("SELECT * FROM requisition_line WHERE pr_id = ? ORDER BY line_no", pid)
         t["approvals"] = db.q("SELECT * FROM approval_step WHERE pr_id = ? ORDER BY round, seq", pid)
-        t["budget"] = e.budget_state(pr["budget_id"]) if pr and pr["budget_id"] else None
+        t["shares"] = e.shares(pid)
+        used = ({pr["budget_id"]} if pr and not t["shares"] else set()) | {s["budget_id"] for s in t["shares"]}
+        t["budgets"] = [e.budget_state(b) for b in sorted(b for b in used if b)]
+        t["replaced_by"] = db.one("SELECT txn_id, pr_id FROM requisition WHERE replaces_pr_id = ?", pid)
+        t["replaces"] = db.one("SELECT txn_id, pr_id FROM requisition WHERE pr_id = ?", pr and pr["replaces_pr_id"])
+        t["early"] = e.early(txn, e.next_action(txn))
         t["rfq"] = db.one("SELECT * FROM rfq WHERE pr_id = ?", pid)
         if t["rfq"]:
             t["rfq"]["bids"] = e.bid_scores(t["rfq"]["rfq_id"])
@@ -465,10 +472,7 @@ def contracts():
                 if k["contract_type"] == "AMENDMENT"
                 else e.used(k["contract_id"])
                 if k["contract_type"] == "LONG_TERM"
-                else db.val(
-                    "SELECT COALESCE(SUM(total_net), 0) FROM requisition WHERE contract_id = ? AND status NOT IN ('REJECTED', 'BUDGET_BLOCKED')",
-                    k["contract_id"],
-                )
+                else e.framework_used(k["contract_id"])
             )
             n = e.planned(k["contract_id"])
             k["next_due"] = n and n["due_date"]

@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 660 294" role="img" aria-label="Terminer un achat avant terme" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="13">
+<defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#4A545C"/></marker></defs>
+<rect width="660" height="294" fill="#FFFFFF"/>
+<text x="14" y="28" font-size="16" font-weight="600" fill="#1D252B">Terminer un achat avant terme</text>
+<rect x="14" y="48" width="632" height="116" fill="#2F6B8F" fill-opacity="0.05" stroke="#C9D0D5"/>
+<rect x="14" y="48" width="118" height="116" fill="#2F6B8F"/>
+<text x="73.0" y="111.0" text-anchor="middle" fill="#fff" font-weight="600">Demandeur</text>
+<rect x="14" y="164" width="632" height="116" fill="#55616B" fill-opacity="0.05" stroke="#C9D0D5"/>
+<rect x="14" y="164" width="118" height="116" fill="#55616B"/>
+<text x="73.0" y="227.0" text-anchor="middle" fill="#fff" font-weight="600">Système P2P</text>
+<path data-flow="start_early--release_rest" d="M226 124 L226 222 L329 222" fill="none" stroke="#4A545C" stroke-width="1.4" marker-end="url(#arr)"/>
+<path data-flow="release_rest--end_early" d="M459 222 L544 222" fill="none" stroke="#4A545C" stroke-width="1.4" marker-end="url(#arr)"/>
+<g data-node="start_early" class="n n-start">
+<circle class="shape" cx="226.0" cy="106.0" r="18" fill="#fff" stroke="#2F6B8F" stroke-width="2"/>
+</g>
+<g data-node="release_rest" class="n n-service">
+<rect class="shape" x="329.0" y="191.0" width="130" height="62" rx="6" fill="#fff" stroke="#55616B" stroke-width="1.6"/>
+<text x="394.0" y="204.0" text-anchor="middle" font-size="10" fill="#55616B">Automatique</text>
+<text x="394.0" y="218.0" text-anchor="middle" fill="#1D252B">Libérer le budget,</text>
+<text x="394.0" y="233.0" text-anchor="middle" fill="#1D252B">informer le</text>
+<text x="394.0" y="248.0" text-anchor="middle" fill="#1D252B">fournisseur</text>
+</g>
+<g data-node="end_early" class="n n-end">
+<circle class="shape" cx="562.0" cy="222.0" r="18" fill="#fff" stroke="#55616B" stroke-width="4"/>
+</g>
+<text x="226" y="67" text-anchor="middle" font-size="12" fill="#1D252B" stroke="#fff" stroke-width="3" paint-order="stroke">Retiré, clôturé ou</text>
+<text x="226" y="81" text-anchor="middle" font-size="12" fill="#1D252B" stroke="#fff" stroke-width="3" paint-order="stroke">résilié</text>
+<text x="562" y="255" text-anchor="middle" font-size="12" fill="#1D252B" stroke="#fff" stroke-width="3" paint-order="stroke">Terminé avant</text>
+<text x="562" y="269" text-anchor="middle" font-size="12" fill="#1D252B" stroke="#fff" stroke-width="3" paint-order="stroke">terme</text>
+</svg>

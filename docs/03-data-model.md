@@ -2,7 +2,7 @@
 
 Generated from [`db/core.sql`](../db/core.sql) by `tools/build_docs.py`. Change the SQL, not this file.
 
-The model has 56 tables in 8 domains. The same SQL runs on PostgreSQL (target) and DuckDB (prototype). An automated test loads all prototype data into PostgreSQL with every foreign key and check active.
+The model has 58 tables in 8 domains. The same SQL runs on PostgreSQL (target) and DuckDB (prototype). An automated test loads all prototype data into PostgreSQL with every foreign key and check active.
 
 ## The whole in one picture
 
@@ -15,6 +15,7 @@ erDiagram
   TXN ||--o{ REQUISITION : "starts with"
   BUDGET ||--o{ COMMITMENT : "charged by"
   REQUISITION ||--o{ APPROVAL_STEP : "needs"
+  REQUISITION ||--o{ COST_SHARE : "may be split by"
   REQUISITION ||--o{ RFQ : "may need"
   CONTRACT ||--o{ CATALOGUE : "opens"
   CONTRACT ||--o{ CONTRACT_SCHEDULE : "plans"
@@ -215,7 +216,7 @@ P2P roles held by a person, per entity.
 | Column | Type | Key | Meaning |
 | --- | --- | --- | --- |
 | `person_id` | VARCHAR | PK, FK to `person` | Person |
-| `role` | VARCHAR | PK | Role. Values: `REQUESTER`, `PURCHASER`, `APPROVER`, `ACCOUNTANT`, `SUPERVISOR` |
+| `role` | VARCHAR | PK | Role. One CONTROLLER per entity decides on purchases above budget, one SECOND_APPROVER on those of the top manager. Values: `REQUESTER`, `PURCHASER`, `APPROVER`, `ACCOUNTANT`, `SUPERVISOR`, `CONTROLLER`, `SECOND_APPROVER` |
 | `ent_code` | VARCHAR | PK, FK to `ent` | Entity in which the role may be used |
 
 ### `dptmt`
@@ -443,6 +444,7 @@ erDiagram
     string dptmt_code FK
     string index_code FK
     string amends_contract_id FK
+    string terminated_by FK
   }
   CONTRACT_SCHEDULE {
     string contract_id PK, FK
@@ -517,7 +519,9 @@ Framework contract, long-term contract or change to a long-term contract.
 | `payment_type` | VARCHAR |  | Payment type. Values: `STANDARD`, `RECURRING`, `DIRECT_DEBIT`, `CARD` |
 | `mandate_ref` | VARCHAR, optional |  | Direct debit mandate |
 | `ifrs16_scope` | BOOLEAN |  | Lease to be assessed under IFRS 16 by PSFT lease accounting |
-| `status` | VARCHAR |  | State. Values: `DRAFT`, `ACTIVE`, `ENDED` |
+| `terminated_to` | DATE, optional |  | Last day after an early termination |
+| `terminated_by` | VARCHAR, optional | FK to `person` | Who terminated it |
+| `status` | VARCHAR |  | State. A contract ends on its end date and never renews itself. Values: `DRAFT`, `ACTIVE`, `ENDED`, `TERMINATED` |
 
 ### `contract_schedule`
 
@@ -531,7 +535,7 @@ Expected instalments of a long-term contract.
 | `service_from` | DATE |  | Service period start |
 | `service_to` | DATE |  | Service period end |
 | `net_amount` | DECIMAL(18,2) |  | Expected net amount, recalculated when an index value is recorded |
-| `status` | VARCHAR |  | State. Values: `PLANNED`, `POSTED` |
+| `status` | VARCHAR |  | State. Values: `PLANNED`, `POSTED`, `CANCELLED` |
 | `invoice_id` | VARCHAR, optional |  | Matched invoice |
 
 ### `catalogue`
@@ -582,8 +586,10 @@ Price or range change received from a supplier, released by a purchaser.
 
 ```mermaid
 erDiagram
+  REQUISITION ||--o{ REQUISITION : ""
   TXN ||--o{ REQUISITION : ""
   REQUISITION ||--o{ REQUISITION_LINE : ""
+  REQUISITION ||--o{ COST_SHARE : ""
   REQUISITION ||--o{ APPROVAL_STEP : ""
   REQUISITION ||--o{ RFQ : ""
   RFQ ||--o{ RFQ_BID : ""
@@ -602,6 +608,7 @@ erDiagram
     string supplier_id FK
     string contract_id FK
     string budget_id FK
+    string replaces_pr_id FK
   }
   REQUISITION_LINE {
     string pr_id PK, FK
@@ -609,6 +616,14 @@ erDiagram
     string category_code FK
     string item_id FK
     string group_acct FK
+  }
+  COST_SHARE {
+    string pr_id PK, FK
+    int line_no PK
+    int share_no PK
+    string dptmt_code FK
+    string proj_code FK
+    string budget_id FK
   }
   APPROVAL_STEP {
     string step_id PK
@@ -666,7 +681,9 @@ Purchase requisition.
 | `advance_pct` | DECIMAL(9,4) |  | Advance payment in percent |
 | `budget_id` | VARCHAR, optional | FK to `budget` | Budget checked |
 | `budget_result` | VARCHAR, optional |  | Result of the budget check, empty until then. Values: `OK`, `OVER`, `NO_BUDGET`, `BLOCKED` |
-| `status` | VARCHAR |  | State. Values: `SUBMITTED`, `PENDING_APPROVAL`, `SOURCING`, `AWARDED`, `APPROVED`, `ORDERING`, `ORDERED`, `REJECTED`, `BUDGET_BLOCKED` |
+| `needed_by` | DATE, optional |  | Wanted delivery date, for contracts the first day of service. Its year decides on the budget. Empty: as soon as possible |
+| `replaces_pr_id` | VARCHAR, optional | FK to `requisition` | Earlier version that was sent back, withdrawn or rejected |
+| `status` | VARCHAR |  | State. Values: `SUBMITTED`, `PENDING_APPROVAL`, `SOURCING`, `AWARDED`, `APPROVED`, `ORDERING`, `ORDERED`, `REJECTED`, `SENT_BACK`, `WITHDRAWN`, `BUDGET_BLOCKED` |
 | `created_at` | TIMESTAMP |  | Created |
 
 ### `requisition_line`
@@ -687,6 +704,20 @@ Requisition line with accounting coding.
 | `group_acct` | VARCHAR | FK to `group_acct` | Group account |
 | `local_acct` | VARCHAR |  | Local account |
 
+### `cost_share`
+
+Split of a line over several departments or projects.
+
+| Column | Type | Key | Meaning |
+| --- | --- | --- | --- |
+| `pr_id` | VARCHAR | PK, FK to `requisition` | Requisition |
+| `line_no` | INTEGER | PK | Line. A line without shares is charged to the requisition's own department and project |
+| `share_no` | INTEGER | PK | Share |
+| `dptmt_code` | VARCHAR | FK to `dptmt` | Department charged |
+| `proj_code` | VARCHAR, optional | FK to `project` | Project charged |
+| `pct` | DECIMAL(9,4) |  | Share in percent. The shares of a line add up to 100 |
+| `budget_id` | VARCHAR, optional | FK to `budget` | Budget charged |
+
 ### `approval_step`
 
 One decision required in an approval route.
@@ -699,7 +730,7 @@ One decision required in an approval route.
 | `seq` | INTEGER |  | Order in the route |
 | `approver_id` | VARCHAR | FK to `person` | Approver by rule |
 | `acting_id` | VARCHAR | FK to `person` | Approver or active substitute |
-| `basis` | VARCHAR |  | Why this person. Values: `DPTMT_HIERARCHY`, `PROJECT_OWNER`, `PROJECT_RUNTIME`, `PROJECT_LEVEL`, `BUDGET_OVERRIDE` |
+| `basis` | VARCHAR |  | Why this person. Values: `DPTMT_HIERARCHY`, `PROJECT_OWNER`, `PROJECT_RUNTIME`, `PROJECT_LEVEL`, `COST_SHARE`, `BUDGET_OVERRIDE` |
 | `level` | INTEGER, optional |  | Approval level this person covers, empty for chosen and budget approvers |
 | `status` | VARCHAR |  | State. Values: `WAITING`, `PENDING`, `APPROVED`, `REJECTED`, `CANCELLED` |
 | `decided_at` | TIMESTAMP, optional |  | Decision time |
@@ -715,7 +746,7 @@ Sourcing event.
 | `pr_id` | VARCHAR | FK to `requisition` | Requisition |
 | `buyer_id` | VARCHAR | FK to `person` | Purchaser |
 | `due_date` | DATE |  | Deadline |
-| `status` | VARCHAR |  | State. Values: `PREPARED`, `OPEN`, `BIDS_IN`, `AWARDED` |
+| `status` | VARCHAR |  | State. Values: `PREPARED`, `OPEN`, `BIDS_IN`, `AWARDED`, `CANCELLED` |
 | `awarded_supplier_id` | VARCHAR, optional | FK to `supplier` | Winner |
 | `award_reason` | VARCHAR, optional |  | Justification kept for audit |
 
@@ -746,6 +777,7 @@ erDiagram
     string supplier_id FK
     string site_id FK
     string buyer_id FK
+    string closed_by FK
   }
   PO_LINE {
     string po_id PK, FK
@@ -783,8 +815,10 @@ Purchase order.
 | `payment_type` | VARCHAR |  | Payment type. Values: `STANDARD`, `RECURRING`, `DIRECT_DEBIT`, `CARD` |
 | `payment_terms_days` | INTEGER |  | Payment term |
 | `advance_pct` | DECIMAL(9,4) |  | Agreed advance |
-| `status` | VARCHAR |  | State. Values: `SENT`, `PARTLY_RECEIVED`, `RECEIVED` |
+| `status` | VARCHAR |  | State. CLOSED: ended before everything was delivered. Values: `SENT`, `PARTLY_RECEIVED`, `RECEIVED`, `CLOSED` |
 | `sent_at` | TIMESTAMP |  | Sent to supplier |
+| `closed_by` | VARCHAR, optional | FK to `person` | Who closed it early |
+| `closed_at` | TIMESTAMP, optional |  | Closed early |
 
 ### `po_line`
 
@@ -852,6 +886,7 @@ erDiagram
     string po_id FK
     string contract_id FK
     string corrects_invoice_id FK
+    string service_by FK
   }
   INVOICE_READING {
     string reading_id PK
@@ -933,7 +968,10 @@ Supplier invoice, advance invoice, credit note or card charge.
 | `iban` | VARCHAR, optional |  | Bank account printed on the invoice |
 | `payment_type` | VARCHAR |  | Payment type. Values: `STANDARD`, `RECURRING`, `DIRECT_DEBIT`, `CARD` |
 | `intake_channel` | VARCHAR |  | How it arrived. Values: `APPROVED_PLATFORM`, `PEPPOL`, `EMAIL`, `CARD_FEED` |
-| `status` | VARCHAR |  | State. Values: `RECEIVED`, `EXCEPTION`, `READY`, `RELEASED`, `POSTED`, `REFUSED` |
+| `status` | VARCHAR |  | State. Values: `TO_CONFIRM`, `RECEIVED`, `EXCEPTION`, `READY`, `RELEASED`, `POSTED`, `REFUSED` |
+| `service_by` | VARCHAR, optional | FK to `person` | Contract by use: who checked the service and the quantity |
+| `service_ok` | BOOLEAN, optional |  | Contract by use: confirmed or not |
+| `service_note` | VARCHAR, optional |  | Contract by use: meter reading or what is wrong |
 | `posted_by` | VARCHAR, optional |  | Accountant or SYSTEM for automatic posting |
 | `received_at` | TIMESTAMP |  | Arrival |
 | `source_format` | VARCHAR |  | XML language, a PDF with embedded XML, or PAGE for a PDF, scan or photo without data. Values: `UBL`, `CII`, `HYBRID_PDF`, `PAGE` |
@@ -1008,7 +1046,7 @@ Reason why an invoice cannot be posted yet.
 | --- | --- | --- | --- |
 | `exception_id` | VARCHAR | PK | Exception |
 | `invoice_id` | VARCHAR | FK to `invoice` | Invoice |
-| `kind` | VARCHAR |  | Type. Values: `PRICE`, `QUANTITY`, `DUPLICATE`, `BANK_MISMATCH`, `TAX_MISMATCH`, `TAX_REVIEW`, `AMOUNT`, `CEILING`, `SETTLEMENT`, `NO_APPROVAL` |
+| `kind` | VARCHAR |  | Type. Values: `PRICE`, `QUANTITY`, `DUPLICATE`, `BANK_MISMATCH`, `TAX_MISMATCH`, `TAX_REVIEW`, `AMOUNT`, `CEILING`, `SETTLEMENT`, `NO_APPROVAL`, `SERVICE` |
 | `detail` | VARCHAR |  | Explanation |
 | `owner_role` | VARCHAR |  | Role that must act. Values: `PURCHASER`, `ACCOUNTANT` |
 | `status` | VARCHAR |  | State. Values: `OPEN`, `ACCEPTED`, `REFUSED` |
@@ -1106,6 +1144,7 @@ What PSFT reported back about a posted invoice.
 
 ```mermaid
 erDiagram
+  direction LR
   LEDGER_ANCHOR ||--o{ LEDGER_TIMESTAMP : ""
   EVENT_LOG {
     int seq PK
@@ -1119,6 +1158,12 @@ erDiagram
   }
   LEDGER_TIMESTAMP {
     timestamp anchor_hour PK, FK
+  }
+  REMINDER {
+    string reminder_id PK
+    string txn_id FK
+    string contract_id FK
+    string person_id FK
   }
   CONTROL_ALERT {
     string alert_id PK
@@ -1187,6 +1232,22 @@ Outside proof of the time of a seal. A row of its own, because the token arrives
 | `token` | BYTEA |  | RFC 3161 token over the Merkle root |
 | `received_at` | TIMESTAMP |  | Arrival of the token |
 
+### `reminder`
+
+Reminders for open steps and notice dates.
+
+| Column | Type | Key | Meaning |
+| --- | --- | --- | --- |
+| `reminder_id` | VARCHAR | PK | Reminder |
+| `txn_id` | VARCHAR, optional | FK to `txn` | Transaction with the open step |
+| `contract_id` | VARCHAR, optional | FK to `contract` | Contract, for NOTICE only |
+| `person_id` | VARCHAR | FK to `person` | Who is reminded or informed |
+| `kind` | VARCHAR |  | To the person who must act, to the manager, or before the notice date of a contract. Values: `REMINDER`, `ESCALATION`, `NOTICE` |
+| `process_id` | VARCHAR |  | BPMN process |
+| `node_id` | VARCHAR |  | BPMN step that waits |
+| `waiting_since` | TIMESTAMP |  | Since when the step is open, for NOTICE the last day for the notice |
+| `created_at` | TIMESTAMP |  | Created |
+
 ### `control_alert`
 
 Finding of an automatic control, reviewed by supervision.
@@ -1251,7 +1312,7 @@ Order to the process engine, written in the same transaction as the business cha
 | --- | --- | --- | --- |
 | `seq` | BIGINT | PK | Order of sending |
 | `business_key` | VARCHAR |  | Purchase, finding or run; sent one after the other per key |
-| `action` | VARCHAR |  | Start a process, finish a person's step, report an outside event, hand a step to another person. Values: `START`, `COMPLETE`, `SIGNAL`, `ASSIGN` |
+| `action` | VARCHAR |  | Start a process, finish a person's step, report an outside event, hand a step to another person, end a process early. Values: `START`, `COMPLETE`, `SIGNAL`, `ASSIGN`, `CANCEL` |
 | `process_id` | VARCHAR |  | BPMN process |
 | `node_id` | VARCHAR, optional |  | BPMN step, empty for a start |
 | `assignee_id` | VARCHAR, optional |  | Approver whose step is finished |
@@ -1278,9 +1339,10 @@ In PostgreSQL every person sees and changes only the rows of this list. It is ge
 
 | Table | Who sees a row | Who adds one | Who changes one |
 | --- | --- | --- | --- |
-| `txn` | Purchasers, accountants and supervision of the entity; requester, approvers and the substitute for the receipt | Purchasers and accountants of the entity; requesters of the entity | Purchasers and accountants of the entity |
-| `requisition` | Purchasers, accountants and supervision of the entity; the requester; its approvers; the substitute for the receipt | The requester, in an entity where he or she may buy | Purchasers and accountants of the entity; the requester; its approvers |
+| `txn` | Purchasers, accountants and supervision of the entity; requester, approvers, the substitute for the receipt and the manager of a person with a late step | Purchasers and accountants of the entity; requesters of the entity | Purchasers and accountants of the entity |
+| `requisition` | Purchasers, accountants and supervision of the entity; the requester; its approvers; the substitute for the receipt; the manager of a person with a late step | The requester, in an entity where he or she may buy | Purchasers and accountants of the entity; the requester; its approvers |
 | `requisition_line` | Whoever sees the requisition | Purchasers and accountants of the entity; the requester | Purchasers and accountants of the entity; the requester |
+| `cost_share` | Whoever sees the requisition | Purchasers and accountants of the entity; the requester | Purchasers and accountants of the entity; the requester |
 | `approval_step` | Whoever sees the requisition | Purchasers and accountants of the entity; the requester; its approvers | Purchasers and accountants of the entity; its approvers |
 | `rfq` | Whoever sees the requisition | Purchasers and accountants of the entity | Purchasers and accountants of the entity |
 | `rfq_bid` | Purchasers, accountants and supervision of the entity | Purchasers and accountants of the entity | Purchasers and accountants of the entity |
@@ -1308,6 +1370,7 @@ In PostgreSQL every person sees and changes only the rows of this list. It is ge
 | `event_text` | Whoever sees the log entry | The person who acted | Nobody |
 | `ledger_anchor` | Supervision | Nobody | Nobody |
 | `ledger_timestamp` | Supervision | Nobody | Nobody |
+| `reminder` | The person; supervision | Nobody | Nobody |
 | `control_alert` | Supervision | Every known person, only as an open finding | Supervision |
 | `ai_suggestion` | The person; supervision | The person | The person |
 | `delegation` | Everybody | The absent person or the direct manager, in the own name | The absent person; the substitute; the manager of the absent person |

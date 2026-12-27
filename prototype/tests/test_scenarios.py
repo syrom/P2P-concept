@@ -42,6 +42,9 @@ def test_scenario(full, code):
         formats=col("SELECT DISTINCT source_format AS v FROM invoice WHERE txn_id = ? ORDER BY 1"),
         checked=col("SELECT status AS v FROM invoice_reading WHERE txn_id = ? ORDER BY reading_id"),
         attempts=max(col("SELECT attempts AS v FROM outbound_message WHERE message_type = 'VOUCHER' AND txn_id = ?"), default=0),
+        split=col(
+            "SELECT dptmt_code || ' ' || CAST(CAST(SUM(amount) AS INTEGER) AS VARCHAR) AS v FROM posting_line WHERE dptmt_code IS NOT NULL AND invoice_id IN $I GROUP BY dptmt_code ORDER BY 1"
+        ),
         blocked=len(col("SELECT alert_id AS v FROM control_alert WHERE rule = 'Blocked attempt' AND txn_id = ?")),
     )
     accounts = set(col("SELECT group_acct AS v FROM posting_line WHERE invoice_id IN $I"))

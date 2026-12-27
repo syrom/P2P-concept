@@ -524,9 +524,110 @@ SCENARIOS: dict[str, dict[str, Any]] = {
         script=dict(resend=dict(reason="Payment address added to the supplier in PSFT")),
         expect=dict(status="Complete", approvers=["hugo"], tax_codes=["FR-I20"], posted_by="SYSTEM", attempts=2),
     ),
+    "S37": dict(
+        name="Withdrawn before the last approval",
+        shows=["One-off", "Withdrawn by the requester", "Budget released"],
+        who="camille",
+        need=dict(
+            title="Mobile lifting platform",
+            justification="Work at height in hall 2",
+            supplier_id="S-LOGI",
+            lines=[line("Lifting platform, electric", "MACHINE", 1, 31000)],
+        ),
+        early=dict(at="approve:2", action="withdraw", reason="We can borrow one from the site in Lille"),
+        expect=dict(status="Withdrawn", approvers=["hugo"], invoices=0),
+    ),
+    "S38": dict(
+        name="Sent back by the approver",
+        shows=["One-off", "Goods", "Sent back with a reason", "Budget released"],
+        who="camille",
+        need=dict(
+            title="Helmets for visitors",
+            justification="Open day in spring",
+            supplier_id="S-SECUR",
+            lines=[line("Safety helmet, white", "SAFETY", 120, 18.5, local_acct="606330")],
+        ),
+        script=dict(approve=dict(back=True, comment="Please take 60 helmets and tell us the date of the open day")),
+        expect=dict(status="Sent back", approvers=["hugo"], invoices=0),
+    ),
+    "S39": dict(
+        name="Changed and submitted again",
+        shows=["One-off", "Goods", "New version of a requisition", "Wanted delivery date", "EU VAT"],
+        who="camille",
+        after="S38",
+        revises=True,
+        need=dict(
+            title="Helmets for visitors",
+            justification="Open day on 20 March, 60 visitors per group",
+            supplier_id="S-SECUR",
+            needed_by=date(2027, 3, 1),
+            lines=[line("Safety helmet, white", "SAFETY", 60, 18.5, local_acct="606330")],
+        ),
+        expect=dict(status="Complete", approvers=["hugo"], tax_codes=["FR-I20"], gross=1332),
+    ),
+    "S40": dict(
+        name="Order closed after a part delivery",
+        shows=["One-off", "Goods", "Part delivery", "Order closed early", "Budget released", "EU VAT"],
+        who="camille",
+        need=dict(
+            title="Shelves for the archive",
+            justification="Move of the archive to hall 3",
+            supplier_id="S-BUREAU",
+            lines=[line("Metal shelf 200 x 90", "OFFICE", 20, 85)],
+        ),
+        script=dict(receive=dict(share=0.6)),
+        early=dict(at="receive:2", action="close_order", reason="Twelve shelves are enough"),
+        expect=dict(status="Complete", approvers=["hugo"], invoices=1, gross=1224),
+    ),
+    "S41": dict(
+        name="Cost split between two departments",
+        shows=["One-off", "Service", "Split coding", "Approval by the second department", "Reverse charge"],
+        who="camille",
+        need=dict(
+            title="Study on energy use of the site",
+            justification="Joint project of operations and finance",
+            supplier_id="S-BERATER",
+            lines=[
+                dict(line("Expert days", "CONSULT", 8, 1150), shares=[dict(dptmt_code="FR-OPS", pct=70), dict(dptmt_code="FR-FIN", pct=30)])
+            ],
+        ),
+        expect=dict(
+            status="Complete", approvers=["hugo", "philippe"], tax_codes=["FR-RC20"], gross=9200, split=["FR-FIN 2760", "FR-OPS 6440"]
+        ),
+    ),
+    "S42": dict(
+        name="Contract terminated early",
+        shows=["Long-term contract", "Recurring invoice", "Terminated with notice", "Budget released", "EU VAT"],
+        who="sofia",
+        need=dict(
+            title="Storage hall Lyon east",
+            justification="Extra space during the rebuilding",
+            supplier_id="S-IMMO",
+            dptmt_code="FR-OPS",
+            payment_type="RECURRING",
+            notice_days=60,
+            plan=(date(2026, 11, 1), 1, 12, 1800),
+            category_code="RENT",
+        ),
+        early=dict(at="invoice:2", action="terminate", reason="The rebuilding ends earlier", days=60),
+        expect=dict(status="Running contract", approvers=["hugo"], invoices=1, gross=2160),
+    ),
+    "S43": dict(
+        name="Purchase by the top manager",
+        shows=["One-off", "Service", "Second approver", "Reverse charge"],
+        who="philippe",
+        need=dict(
+            title="Coaching for the finance management",
+            justification="New organisation from January",
+            supplier_id="S-BERATER",
+            lines=[line("Coaching day", "CONSULT", 4, 1400)],
+        ),
+        expect=dict(status="Complete", approvers=["helene"], levels=[1], tax_codes=["FR-RC20"], gross=5600),
+    ),
 }
 DEFAULTS = dict(
     check={},
+    confirm_use=dict(ok=True),
     approve=dict(approve=True, comment=""),
     resolve=dict(accept=True, reason="Checked"),
     receive={},
@@ -564,6 +665,15 @@ def start(e: Engine, code):
             raise Invalid(f"Play {s['raises']} first. This case changes its contract")
         up = {f: str(k[c] * Decimal(str(s["need"][f]))) for f, c in (("ceiling", "ceiling_amount"), ("amount", "base_amount"))}
         return e.raise_ceiling(s["who"], k["contract_id"], dict(up, reason=s["need"]["reason"]), code)
+    if s.get("revises"):  # the newest requisition of another scenario that was sent back
+        old = e.db.val(
+            """SELECT pr_id FROM requisition r JOIN txn USING (txn_id) WHERE scenario = ? AND status = 'SENT_BACK'
+               AND NOT EXISTS (SELECT 1 FROM requisition n WHERE n.replaces_pr_id = r.pr_id) ORDER BY pr_id DESC LIMIT 1""",
+            s["after"],
+        )
+        if not old:
+            raise Invalid(f"Play {s['after']} first. This case changes its requisition")
+        return e.submit(s["who"], dict(need_of(e, s["need"]), replaces_pr_id=old), code)
     if s["who"]:
         return e.submit(s["who"], need_of(e, s["need"]), code)
     from . import einvoice
@@ -603,6 +713,10 @@ def next_step(e: Engine, txn):
     """Next step of the script: (action, params, open step or None). None when the scenario is complete."""
     s = SCENARIOS.get(e.db.val("SELECT scenario FROM txn WHERE txn_id = ?", txn)) or {}
     nxt = e.next_action(txn)
+    early = s.get("early")
+    if early and not counter(e, txn, early["action"]) and reached(e, txn, early["at"]):
+        p = dict(reason=early["reason"], **(dict(to=e.now.date() + timedelta(days=early["days"])) if early.get("days") else {}))
+        return early["action"], p, nxt
     done = counter(e, txn, "extra")
     extra = s.get("extra", [])
     if nxt and nxt.get("later") and not (s and done < len(extra)):
@@ -653,6 +767,8 @@ def advance(e: Engine, txn):
     ent = e.db.val("SELECT ent_code FROM txn WHERE txn_id = ?", txn)
     if action == "return":
         actor = e.db.val("SELECT requester_id FROM requisition WHERE txn_id = ?", txn)
+    elif action in ("withdraw", "close_order", "terminate"):
+        actor = s["who"]
     elif action in ("duplicate", "settlement") or nxt["role"] == "SUPPLIER":
         actor = "SUPPLIER"
     else:
@@ -708,7 +824,7 @@ def load_demo(e: Engine, full=False):
             e.tick(days=1)
             e.same_day = True
             busy = {e.db.val("SELECT scenario FROM txn WHERE txn_id = ?", t) for t in running}
-            for code in [c for c in waiting if SCENARIOS[c].get("raises") not in {*busy, *waiting}][
+            for code in [c for c in waiting if (SCENARIOS[c].get("raises") or SCENARIOS[c].get("after")) not in {*busy, *waiting}][
                 :5
             ]:  # a contract change waits for the first invoice
                 running[one(e, start, code)] = None if full else SCENARIOS[code].get("stop")
