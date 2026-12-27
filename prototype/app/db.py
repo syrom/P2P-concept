@@ -6,6 +6,8 @@ from pathlib import Path
 
 import duckdb
 
+from . import psft
+
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -37,6 +39,7 @@ class DB:
     def create(self):
         self.con.execute(portable_schema())
         self.con.execute("CREATE TABLE demo_state (k VARCHAR PRIMARY KEY, v VARCHAR)")
+        self.con.execute(psft.TABLE)
 
     def wipe(self):
         for r in self.q("SELECT table_name FROM information_schema.tables WHERE table_schema = 'main'"):

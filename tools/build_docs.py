@@ -54,7 +54,9 @@ STEPS = {
         "pay_card": ("Posts against the card clearing account.", "No supplier payment. PSFT clears the monthly card statement."),
         "pay_advance": ("Books the advance as a receivable from the supplier.", "The final invoice deducts it. An advance is never an expense."),
         "pay_credit": ("Creates a negative voucher linked to the original invoice.", "PSFT nets it with the next payment."),
-        "send_psft": ("Loads voucher, accounting lines, prepaid schedule and asset data.", "Each message has a unique key, so a repeat has no effect."),
+        "send_psft": ("Loads voucher, accounting lines, payment data, tax per line and prepaid schedule.", "Each message has a unique key, so a repeat has no effect."),
+        "read_answer": ("Reads the voucher number or the error from PSFT. Asset data follows once the voucher exists.", "Without a voucher number the invoice stays open and nothing reaches KYRIBA."),
+        "correct_voucher": ("Removes the cause in PSFT, for example a missing payment address, and sends the voucher again.", "Needs a reason. The posting is closed: this step cannot change accounts or amounts."),
         "send_kyriba": ("Sends amount, currency and due date for the cash forecast.", "Information only. No payment order."),
     },
     "long_term_contract": {
@@ -80,6 +82,7 @@ STEPS = {
     "supervision": {
         "apply_substitutes": ("Starts and ends the substitutions of the day and moves open approvals.", "Requests without an answer end with their period."),
         "run_controls": ("Runs rule checks: order splitting, large approvals by substitutes, notice dates, payment terms, and compares the engine with the documents.", "The rules are listed in the controls section below."),
+        "compare_psft": ("Compares all posted invoices with the vouchers in PSFT, in both directions, and takes over the payment status.", "A missing, unknown or different voucher becomes a finding."),
         "verify_chain": ("Recalculates every fingerprint in the event log and every seal.", "The first altered entry, or the first seal that no longer fits, is named and becomes a finding."),
     },
     "log_seal": {
@@ -98,7 +101,7 @@ COVERAGE = [
     ("One-off purchase with a single order", "S01 S02 S13"), ("Framework contract with catalogue", "S03 S04 S10 S20 S26"), ("Long-term contract: rent, insurance, leasing", "S05 S06 S07"), ("Long-term contract by use: electricity, telephone", "S29 S30"), ("Long-term contract with an index clause", "S31"), ("Higher maximum for a running contract", "S32"),
     ("Service", "S02 S11 S12 S24"), ("Goods for immediate use, direct P&L", "S01 S04 S13 S21"), ("Asset, capitalised and depreciated", "S03 S09 S15 S26"),
     ("Standard invoice through the pay cycle", "S01 S02"), ("Recurring invoice", "S05"), ("Direct debit", "S07"), ("Credit card", "S08"), ("Advance, one-off", "S09"),
-    ("Advance for staggered service delivery", "S06"), ("Supplier credit note", "S10"), ("PDF, scan or photo without embedded data", "S33 S34 S35"), ("EU VAT, domestic", "S01 S09"), ("EU VAT, reverse charge", "S02 S24"), ("Import VAT", "S23"),
+    ("Advance for staggered service delivery", "S06"), ("Supplier credit note", "S10"), ("PDF, scan or photo without embedded data", "S33 S34 S35"), ("Voucher refused by PSFT and sent again", "S36"), ("EU VAT, domestic", "S01 S09"), ("EU VAT, reverse charge", "S02 S24"), ("Import VAT", "S23"),
     ("Several VAT treatments on one invoice", "S04"), ("Canadian GST and QST", "S12 S33 S35"), ("US sales tax and use tax", "S08 S20 S34"), ("Rest of the world", "S14"),
     ("DPTMT_CODE approval along the hierarchy", "S01 S02 S03"), ("Approval levels 1, 2 and 3 by amount", "S01 S05 S26"), ("PROJ_CODE approval chosen per requisition, across ENTs", "S11"), ("PROJ_CODE mandatory for one ENT", "S12"),
     ("Local account chosen below one group account", "S01 S08 S17"), ("Budget and commitment check", "S14 S19 S22"), ("Sourcing event", "S15"), ("Segregation of duties", "S18"),
@@ -202,7 +205,7 @@ def tests():
 
 def expected(x):
     names = dict(approvers="approvers", levels="approval levels", tax_codes="tax codes", gross="gross", tax="tax", assets="assets", payable_total="payable in total", exceptions="exceptions", refused="refused invoices", blocked="blocked attempts",
-                 accounts="group accounts", deferrals="months of prepaid release", self_assessed="self-assessed tax", posted_by="posted by", received_by="receipt confirmed by", invoices="invoices", formats="format", checked="pages")
+                 accounts="group accounts", deferrals="months of prepaid release", self_assessed="self-assessed tax", attempts="attempts at PSFT", posted_by="posted by", received_by="receipt confirmed by", invoices="invoices", formats="format", checked="pages")
     return x["status"] + "".join(f"; {names[k]}: {', '.join(map(str, v)) if isinstance(v, list) else f'{v:,.2f}' if isinstance(v, float) or k in ('gross', 'payable_total') else v}" for k, v in x.items() if k != "status")
 
 

@@ -20,7 +20,7 @@ The business logic is one Python service, not many small ones. This keeps a purc
 | AI | Gateway with an OpenAI-compatible interface, vLLM on own GPUs or cloud | Drafts and suggestions | See [AI and event log](08-ai-and-event-log.md) |
 | Monitoring | OpenTelemetry, Prometheus, Grafana | Metrics, traces, alerts | Replaces the missing Flowable dashboard |
 
-**No message broker.** Outgoing messages are written to the table `outbound_message` in the same transaction as the document. A worker sends them and repeats until confirmed. The expected volume does not need Kafka.
+**No message broker.** Outgoing messages are written to the table `outbound_message` in the same transaction as the document. A worker sends them and reads the answer: confirmed with a voucher number, or refused with an error text. A refused message waits for an accountant ([Integrations](06-integrations.md#errors)). The expected volume does not need Kafka.
 
 ## How one invoice runs through the system
 
@@ -87,7 +87,7 @@ stateDiagram-v2
 - **Tasks can repeat.** A worker may receive a task twice. The result of every task is stored with its job number (`process_step`), so a repeat returns the stored result and has no second effect.
 - **Approvals can change hands.** When an absence starts or ends, the rules decide again who takes the open steps. The command `ASSIGN` gives the open task to that person and updates the approver list for the tasks that follow. The number of steps never changes.
 - **One instalment at a time.** A contract waits for the due date and then for the invoice. An early invoice brings the date forward. A second one, while the first is open, needs a decision by a purchaser. A correction of a past period never uses up an instalment.
-- **One set of files.** The prototype follows the same BPMN files in its built-in mode. A test plays all 35 cases both ways and compares every step.
+- **One set of files.** The prototype follows the same BPMN files in its built-in mode. A test plays all 36 cases both ways and compares every step.
 - **Asynchronous executor must be on.** A finished external task only queues the next step. Without the executor, processes stand still.
 - **Versions.** A new process version applies to new purchases. Running ones finish on their old version, except when a legal change requires migration.
 - **Drift check.** The daily control run compares the open steps in Flowable with those of the documents and raises the finding "Process out of step" when they differ. It waits one second before it reads Flowable and leaves purchases that moved in the meantime for the next run, so that a step in progress does not look lost.
@@ -108,6 +108,7 @@ FastAPI publishes the complete interface description under `/docs`. The main gro
 | `POST /api/catalogues/{cat}/sync`, `POST /api/changes/{change}` | Fetch vendor prices, decide on changes |
 | `GET /api/budgets`, `/api/contracts`, `/api/finance`, `/api/controls` | Overviews |
 | `POST /api/contracts/{contract}/ceiling`, `POST /api/index-values` | Request a higher maximum, record a published index value |
+| `POST /api/controls/commands/{seq}/retry` | Send a failed message to Flowable again |
 | `POST /api/ai/intake` | Turn a sentence into a draft |
 
 Target rules: version in the path, token from Keycloak, an idempotency key on every writing call, errors as `application/problem+json`. The prototype sends the person in the header `X-Persona`. This is not a security feature.
@@ -143,7 +144,7 @@ The service tells the database only who is signed in. The database derives the r
 | --- | --- | --- |
 | Requester | Own purchases with order, receipt, invoice and history | Own requisitions and receipts |
 | Approver, from any ENT | Only the requisition to approve with its lines, route and sourcing status. For a long-term contract also its terms and instalments. Not the order, the invoice, the offers or other purchases | The approval |
-| Purchaser, accountant | Everything in the ENTs of the role | Documents in these ENTs. Accountants also add index values |
+| Purchaser, accountant | Everything in the ENTs of the role | Documents in these ENTs. Messages to PSFT and KYRIBA can only be queued or queued again, voucher numbers and payment status only be read. Accountants also add index values |
 | Supervision | Everything in its ENTs, all findings and hourly seals | Only findings |
 | Department manager, project owner | The own budget and its movements | |
 | Substitute for receipts | The purchases of the absent requester during the period, except those they approve. Afterwards only purchases whose receipt they confirmed | Receipts |
@@ -216,7 +217,7 @@ All ENTs share one installation. For the group's data volume, one cluster is eno
 | Test | Result |
 | --- | --- |
 | BPMN and DMN files on the Flowable 8.0.0 engine | 14 of 14 passed |
-| Business rules driven by a Flowable 8.0.0 server: all 35 cases equal to the built-in mode, early and second contract invoice, substitutes for running approvals, lost process, broken connections | 5 of 5 passed |
+| Business rules driven by a Flowable 8.0.0 server: all 36 cases equal to the built-in mode, early and second contract invoice, substitutes for running approvals, lost process, broken connections | 5 of 5 passed |
 | SQL model, triggers, reading and writing rights of every person, full demo data on PostgreSQL 19 | 21 of 21 passed |
 | Prototype functions | All passed, see [Test cases](09-test-cases.md) |
 | Load, failover, penetration, real PSFT load | Not done. They need COMP's environment |

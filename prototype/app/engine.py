@@ -5,7 +5,7 @@ import re
 from datetime import timedelta
 from decimal import Decimal
 
-from . import einvoice, tax
+from . import einvoice, psft, tax
 from .buying import FND, GENESIS, INV, PAY, PAY_NODE, R2O, RCV, RFQ, SEAL, SUP, Buying, event_hash, jdump, merkle, text_hash
 from .contracts import D0, LTC, number
 from .errors import Denied, Invalid
@@ -19,7 +19,7 @@ NEVER_ACCEPT = {"DUPLICATE", "BANK_MISMATCH", "NO_APPROVAL"}
 PAY_TEXT = {"pay_standard": "Voucher prepared for the pay cycle", "pay_direct_debit": "Voucher marked as direct debit",
             "pay_card": "Cleared against card account", "pay_advance": "Advance booked for later deduction", "pay_credit": "Credit note offset against payables"}
 STATUS = {"approve": "In approval", "rfq_open": "Sourcing", "rfq_bids": "Sourcing", "rfq_award": "Sourcing", "order": "To order",
-          "receive": "Awaiting receipt", "invoice": "Awaiting invoice", "check": "Invoice to check", "resolve": "Invoice exception", "post": "Invoice to release", "system": "Being processed"}
+          "receive": "Awaiting receipt", "invoice": "Awaiting invoice", "check": "Invoice to check", "resolve": "Invoice exception", "post": "Invoice to release", "system": "Being processed", "resend": "Voucher refused by PSFT"}
 
 
 def plain(number):
@@ -484,22 +484,63 @@ class Engine(Paper, Buying):
             self.move(budget, "ENCUMBRANCE", "INVOICE", doc, -(open_ if done else min(open_, self.eur(planned, i["currency"], i["issue_date"]))))
         self.move(budget, "ACTUAL", "INVOICE", i["invoice_id"], self.eur(cost, i["currency"], i["issue_date"]))
 
+    def voucher(self, i):
+        """What PSFT needs for one invoice. Upper case: staging tables of Voucher Build. p2p: facts of this system without a staging field known to us."""
+        q, inv, card = self.db.q, i["invoice_id"], i["payment_type"] == "CARD"
+        k = self.db.one("SELECT mandate_ref, ifrs16_scope FROM contract WHERE contract_id = ?", i["contract_id"]) or {}
+        unit = self.db.val("SELECT psft_business_unit FROM ent WHERE ent_code = ?", i["ent_code"])
+        key = dict(BUSINESS_UNIT=unit, VCHR_BLD_KEY=inv)
+        return {
+            "VCHR_HDR_STG": dict(key, INVOICE_ID=i["supplier_invoice_no"], INVOICE_DT=i["issue_date"], VENDOR_ID=i["supplier_id"], GROSS_AMT=i["gross_amount"], TXN_CURRENCY_CD=i["currency"]),
+            "VCHR_LINE_STG": [dict(key, VOUCHER_LINE_NUM=l["line_no"], DESCR=l["description"], MERCHANDISE_AMT=l["net_amount"], PO_ID=i["po_id"]) for l in self.invoice_lines(inv)],
+            "VCHR_DIST_STG": [dict(key, DISTRIB_LINE_NUM=p["seq"], ACCOUNT=p["local_acct"], ALTACCT=p["group_acct"], DEPTID=p["dptmt_code"], PROJECT_ID=p["proj_code"],
+                                   MONETARY_AMOUNT=p["amount"] if p["side"] == "D" else -p["amount"]) for p in q("SELECT * FROM posting_line WHERE invoice_id = ? ORDER BY seq", inv)],
+            "VCHR_PYMNT_STG": [] if card else [dict(key, PYMNT_CNT=1, SCHEDULED_PAY_DT=i["due_date"], PYMNT_GROSS_AMT=i["payable_amount"], PYMNT_METHOD=i["payment_type"], PYMNT_HOLD="N")],
+            "p2p": dict(payable_amount=i["payable_amount"], mandate=k.get("mandate_ref"), lease_accounting_review=bool(k.get("ifrs16_scope")),
+                        tax=q("SELECT line_no, component, tax_code, treatment, rate, base_amount, tax_amount, charged_amount, recoverable_amount FROM invoice_tax WHERE invoice_id = ? ORDER BY line_no, component", inv),
+                        prepaid_schedule=q("SELECT period, amount, group_acct FROM deferral WHERE invoice_id = ? ORDER BY period", inv))}
+
+    def voucher_message(self, inv):
+        return self.db.one("SELECT * FROM outbound_message WHERE ref_id = ? AND message_type = 'VOUCHER'", inv)
+
     def step_send_psft(self, v):
-        """Payload in the shape of the PSFT voucher staging tables."""
+        """Loads the voucher into the staging tables. After a refusal the same message goes out again under the same key."""
         i = self.row("invoice", "invoice_id", v["invoiceId"])
-        inv, txn, ent = i["invoice_id"], i["txn_id"], i["ent_code"]
-        k = self.db.one("SELECT ifrs16_scope FROM contract WHERE contract_id = ?", i["contract_id"])
-        self.outbox(txn, "PSFT", "VOUCHER", inv, {
-            "VCHR_HDR_STG": dict(BUSINESS_UNIT=ent, VCHR_BLD_KEY=inv, INVOICE_ID=i["supplier_invoice_no"], INVOICE_DT=i["issue_date"], VENDOR_ID=i["supplier_id"],
-                                 GROSS_AMT=i["gross_amount"], TXN_CURRENCY_CD=i["currency"], DUE_DT=i["due_date"], PYMNT_METHOD=i["payment_type"]),
-            "VCHR_LINE_STG": [dict(VOUCHER_LINE_NUM=l["line_no"], DESCR=l["description"], MERCHANDISE_AMT=l["net_amount"], PO_ID=i["po_id"]) for l in self.invoice_lines(inv)],
-            "VCHR_DIST_STG": [dict(DISTRIB_LINE_NUM=p["seq"], ACCOUNT=p["local_acct"], ALTACCT=p["group_acct"], DEPTID=p["dptmt_code"], PROJECT_ID=p["proj_code"],
-                                   MONETARY_AMOUNT=p["amount"] if p["side"] == "D" else -p["amount"]) for p in self.db.q("SELECT * FROM posting_line WHERE invoice_id = ? ORDER BY seq", inv)],
-            "lease_accounting_review": bool(k and k["ifrs16_scope"])})
+        inv, txn = i["invoice_id"], i["txn_id"]
+        if not self.voucher_message(inv):
+            self.outbox(txn, "PSFT", "VOUCHER", inv, self.voucher(i), "QUEUED")
+        m = self.voucher_message(inv)
+        self.db.upd("outbound_message", dict(message_id=m["message_id"]), status="SENT", attempts=m["attempts"] + 1, sent_at=self.now)
+        self.sys("Voucher data loaded", txn, inv, PAY, "send_psft", attempt=m["attempts"] + 1)
+
+    def step_read_answer(self, v):
+        """PSFT returns a voucher number or an error. Asset data follows once the voucher exists."""
+        i = self.row("invoice", "invoice_id", v["invoiceId"])
+        inv, txn, m = i["invoice_id"], i["txn_id"], self.voucher_message(i["invoice_id"])
+        number, error = psft.voucher_build(self.db, m["payload"], m["attempts"])
+        self.db.upd("outbound_message", dict(message_id=m["message_id"]), status="FAILED" if error else "CONFIRMED", error=error, answered_at=self.now)
+        if error:
+            self.sys("Voucher refused by PSFT", txn, inv, PAY, "read_answer", error=error)
+            return dict(voucherOk=False)
+        unit = json.loads(m["payload"])["VCHR_HDR_STG"]["BUSINESS_UNIT"]
+        self.db.ins("psft_voucher", invoice_id=inv, message_id=m["message_id"], business_unit=unit, voucher_id=number, confirmed_at=self.now,
+                    payment_status="NONE" if i["payment_type"] == "CARD" else "OPEN", paid_on=None)
         assets = self.db.q("SELECT * FROM asset_candidate WHERE invoice_id = ? ORDER BY asset_id", inv)
         for a in assets:
-            self.outbox(txn, "PSFT", "ASSET", inv, dict(BUSINESS_UNIT=ent, DESCR=a["description"], COST=a["cost"], PROFILE_ID=a["asset_class"], LIFE=a["useful_life_months"], IN_SERVICE_DT=a["in_service_date"]))
-        self.sys("Voucher and asset data loaded", txn, inv, PAY, "send_psft", assets=len(assets))
+            self.outbox(txn, "PSFT", "ASSET", inv, dict(BUSINESS_UNIT=unit, VOUCHER_ID=number, DESCR=a["description"], COST=a["cost"], PROFILE_ID=a["asset_class"], LIFE=a["useful_life_months"], IN_SERVICE_DT=a["in_service_date"]))
+        self.sys("Voucher confirmed by PSFT", txn, inv, PAY, "read_answer", business_unit=unit, voucher=number, assets=len(assets))
+        return dict(voucherOk=True)
+
+    def resend(self, actor, inv, reason):
+        """The cause has been removed in PSFT. The posting itself is closed and stays as it is."""
+        i = self.row("invoice", "invoice_id", inv)
+        self.need_role(actor, "ACCOUNTANT", i["ent_code"])
+        self.not_involved(i["txn_id"], actor)
+        if not (reason or "").strip():
+            raise Invalid("Write what was corrected in PSFT")
+        self.db.upd("outbound_message", dict(message_id=self.voucher_message(inv)["message_id"]), status="QUEUED")
+        self.log(actor, "ACCOUNTANT", "Voucher sent again", i["txn_id"], inv, PAY, "correct_voucher", reason=reason.strip())
+        self.flow.complete(PAY, "correct_voucher", txnId=i["txn_id"], invoiceId=inv, **self.instalments(i["contract_seq"] and i["contract_id"]))
 
     def step_send_kyriba(self, v):
         """KYRIBA gets a forecast, never a payment order."""
@@ -509,9 +550,28 @@ class Engine(Paper, Buying):
         self.outbox(txn, "KYRIBA", "PAYMENT_FORECAST", inv, dict(entity=i["ent_code"], value_date=i["due_date"], amount=-i["payable_amount"], currency=i["currency"], method=i["payment_type"], mandate=mandate))
         self.sys("Payment forecast sent", txn, inv, PAY, "send_kyriba", value_date=i["due_date"])
         self.sys("Hand-over complete", txn, inv, PAY, "end_handed")
-        self.sys("Voucher confirmed by PSFT", txn, inv, INV, "end_posted", automatic=i["posted_by"] == "SYSTEM")
+        self.sys("Invoice completed", txn, inv, INV, "end_posted", automatic=i["posted_by"] == "SYSTEM")
         if i["contract_seq"] and not self.planned(i["contract_id"]):
             self.sys("Last instalment processed", txn, i["contract_id"], LTC, "end_contract")
+
+    def step_compare_psft(self, v):
+        """Once a day: every posted invoice against the vouchers PSFT shows for this source, in both directions. Takes over the payment status."""
+        ours = {r["invoice_id"]: r for r in self.db.q("SELECT i.invoice_id, txn_id, supplier_id, gross_amount, currency, voucher_id, payment_status FROM invoice i LEFT JOIN psft_voucher USING (invoice_id) WHERE i.status = 'POSTED'")}
+        theirs, paid = {r["build_key"]: r for r in psft.vouchers(self.db, self.now.date())}, 0
+        for inv, p in sorted(theirs.items()):
+            i, name = ours.get(inv), f"{p['business_unit']} {p['voucher_id']}"
+            if not i or not i["voucher_id"]:
+                self.alert("Voucher without invoice", "HIGH", i and i["txn_id"], f"PSFT shows voucher {name} for {inv}. This system knows no such voucher")
+            elif (i["voucher_id"], i["supplier_id"], i["gross_amount"], i["currency"]) != (p["voucher_id"], p["supplier_id"], p["gross"], p["currency"]):
+                self.alert("Voucher differs from invoice", "HIGH", i["txn_id"], f"{inv}: {i['supplier_id']}, {i['gross_amount']} {i['currency']}. PSFT voucher {name}: {p['supplier_id']}, {p['gross']} {p['currency']}")
+            elif p["paid_on"] and i["payment_status"] == "OPEN":
+                self.db.upd("psft_voucher", dict(invoice_id=inv), payment_status="PAID", paid_on=p["paid_on"])
+                paid += 1
+        for inv in sorted(ours.keys() - theirs.keys()):
+            i = ours[inv]
+            if i["voucher_id"] or self.db.val("SELECT MAX(occurred_at) FROM event_log WHERE doc_id = ?", inv) < self.now - timedelta(days=1):  # a day without progress
+                self.alert("Voucher missing in PSFT", "HIGH", i["txn_id"], f"{inv} is posted here, but PSFT shows no voucher")
+        self.sys("Vouchers compared with PSFT", None, None, SUP, "compare_psft", invoices=len(ours), vouchers=len(theirs), newly_paid=paid)
 
     # ---- what is open --------------------------------------------------------
     def next_action(self, txn):
@@ -531,6 +591,9 @@ class Engine(Paper, Buying):
         if inv:
             owner = self.db.val("SELECT owner_role FROM invoice_exception WHERE invoice_id = ? AND status = 'OPEN' ORDER BY exception_id LIMIT 1", inv["invoice_id"])
             return a("resolve", owner, "Decide on invoice exception", INV, "resolve_ap" if owner == "ACCOUNTANT" else "resolve_buyer", doc=inv["invoice_id"])
+        if m := self.db.one("""SELECT i.invoice_id, m.status FROM invoice i LEFT JOIN outbound_message m ON m.ref_id = i.invoice_id AND m.message_type = 'VOUCHER'
+                               WHERE i.txn_id = ? AND i.status = 'POSTED' AND NOT EXISTS (SELECT 1 FROM psft_voucher p WHERE p.invoice_id = i.invoice_id) ORDER BY 1 LIMIT 1""", txn):
+            return a("resend", "ACCOUNTANT", "Correct in PSFT and send again", PAY, "correct_voucher", doc=m["invoice_id"]) if m["status"] == "FAILED" else system(PAY, "send_psft", m["invoice_id"])
         if r := self.db.one("SELECT reading_id, status FROM invoice_reading WHERE txn_id = ? AND status IN ('RECEIVED', 'OPEN') ORDER BY reading_id LIMIT 1", txn):
             return a("check", "ACCOUNTANT", "Compare with the page", PAP, "check_reading", doc=r["reading_id"]) if r["status"] == "OPEN" else system(PAP, "recognise", r["reading_id"])
         if not pr or pr["status"] in ("REJECTED", "BUDGET_BLOCKED"):
@@ -627,6 +690,7 @@ class Engine(Paper, Buying):
             "check": lambda: self.check_page(actor, nxt["doc"], p),
             "resolve": lambda: self.resolve(actor, nxt["doc"], bool(p.get("accept")), p.get("reason", ""), p.get("rule_id")),
             "post": lambda: self.post(actor, nxt["doc"]),
+            "resend": lambda: self.resend(actor, nxt["doc"], p.get("reason")),
         }
         return steps[action]()
 
@@ -766,13 +830,25 @@ class Engine(Paper, Buying):
                 out.add((*node, r["txn_id"]))
         out |= {(RCV, "deliver", r["txn_id"]) for r in q("SELECT txn_id FROM purchase_order WHERE status <> 'RECEIVED'")}
         out |= {(LTC, "wait_due", r["txn_id"]) for r in q("""SELECT txn_id FROM requisition JOIN contract k USING (contract_id) WHERE channel = 'LONG_TERM' AND k.status = 'ACTIVE'
-                    AND NOT EXISTS (SELECT 1 FROM invoice i WHERE i.contract_id = k.contract_id AND contract_seq IS NOT NULL AND i.status NOT IN ('POSTED', 'REFUSED'))""")}
+                    AND NOT EXISTS (SELECT 1 FROM invoice i WHERE i.contract_id = k.contract_id AND contract_seq IS NOT NULL AND i.status <> 'REFUSED'
+                                    AND NOT EXISTS (SELECT 1 FROM psft_voucher p WHERE p.invoice_id = i.invoice_id))""")}
+        out |= {(PAY, "correct_voucher", r["ref_id"]) for r in q("SELECT ref_id FROM outbound_message WHERE message_type = 'VOUCHER' AND status = 'FAILED'")}
         for r in q("SELECT invoice_id, status FROM invoice WHERE status IN ('READY', 'EXCEPTION')"):
             node = "review" if r["status"] == "READY" else "resolve_ap" if self.open_exceptions(r["invoice_id"])[0]["owner_role"] == "ACCOUNTANT" else "resolve_buyer"
             out.add((INV, node, r["invoice_id"]))
         out |= {(PAP, "check_reading", r["reading_id"]) for r in q("SELECT reading_id FROM invoice_reading WHERE status = 'OPEN'")}
         out |= {(SUB, "accept_substitute", r["delegation_id"]) for r in q("SELECT delegation_id FROM delegation WHERE status = 'PROPOSED'")}
         return out | {(FND, "review_alert", r["alert_id"]) for r in q("SELECT alert_id FROM control_alert WHERE status = 'OPEN'")}
+
+    def retry_command(self, actor, seq):
+        """Gives a command that the process engine did not take another try, after its cause has been removed."""
+        self.supervisor(actor)
+        c = self.db.one("SELECT * FROM process_command WHERE seq = ? AND status = 'FAILED'", seq)
+        if not c:
+            raise Invalid("This command has not failed")
+        self.db.upd("process_command", dict(seq=seq), status="QUEUED")
+        self.log(actor, "SUPERVISOR", "Command repeated", c["business_key"] if c["business_key"].startswith("T-") else None, None, c["process_id"], c["node_id"], command=seq)
+        self.flow.repeat(seq)
 
     def compare_with_engine(self):
         """Raises a finding for each step that is open in only one of the two. Purchases that just moved are left for the next run."""

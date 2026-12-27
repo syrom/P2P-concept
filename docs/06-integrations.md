@@ -7,8 +7,8 @@
 | HRTB | In | People, DPTMT_CODE, manager, ENT, absence | Every night and on change | API or file |
 | PSFT | In | Suppliers with bank account and terms, accounts, projects, budgets, rates | Every night, suppliers hourly | Read-only view or API |
 | PSFT | Out | Voucher, accounting lines, payment data, assets, prepaid schedule | After posting | Staging tables |
-| PSFT | In | Voucher number, errors, payment status | Hourly | Read-only view |
-| KYRIBA | Out | Expected payment: ENT, date, amount, currency, method | After posting | File or API |
+| PSFT | In | Voucher number, errors, payment status | Number and errors hourly, comparison and payment status daily | Read-only view |
+| KYRIBA | Out | Expected payment: ENT, date, amount, currency, method, mandate | After the voucher number | File or API |
 | Approved e-invoicing platform | Both | Invoices in, status out | Continuous | Platform API |
 | Suppliers | Both | Orders, catalogue prices, offers | On event | API, PunchOut, Peppol, email with PDF |
 | Card provider | In | Card transactions | Daily | File |
@@ -32,16 +32,21 @@ General rule: every message has a unique key. If a message is sent twice, the re
 
 PeopleSoft's Voucher Build reads vouchers from staging tables and turns them into real vouchers ([Oracle](https://docs.oracle.com/cd/F46511_01/fscm92pbr41/eng/fscm/fapy/UnderstandingVoucherBuildProcessing-9f7138.html)). The P2P system fills these tables. It never writes to the final voucher tables.
 
-| Staging table | Filled from | Main fields |
+| Staging table | Filled from | Fields sent |
 | --- | --- | --- |
-| `VCHR_HDR_STG` | `invoice` | `BUSINESS_UNIT`, `VCHR_BLD_KEY` = invoice key, `INVOICE_ID`, `INVOICE_DT`, `VENDOR_ID`, `GROSS_AMT`, `TXN_CURRENCY_CD` |
-| `VCHR_LINE_STG` | `invoice_line` | `VOUCHER_LINE_NUM`, `DESCR`, `MERCHANDISE_AMT` |
-| `VCHR_DIST_STG` | `posting_line` | `ACCOUNT` = LOCAL_ACCT, `ALTACCT` = GROUP_ACCT, `DEPTID`, `PROJECT_ID`, amount |
-| `VCHR_PYMNT_STG` | `invoice`, `contract` | Due date, payment method, amount, hold |
+| all four | `ent`, `invoice` | `BUSINESS_UNIT` of the entity, `VCHR_BLD_KEY` = invoice key |
+| `VCHR_HDR_STG` | `invoice` | `INVOICE_ID`, `INVOICE_DT`, `VENDOR_ID`, `GROSS_AMT`, `TXN_CURRENCY_CD` |
+| `VCHR_LINE_STG` | `invoice_line` | `VOUCHER_LINE_NUM`, `DESCR`, `MERCHANDISE_AMT`, `PO_ID` as information |
+| `VCHR_DIST_STG` | `posting_line` | `DISTRIB_LINE_NUM`, `ACCOUNT` = LOCAL_ACCT, `ALTACCT` = GROUP_ACCT, `DEPTID`, `PROJECT_ID`, `MONETARY_AMOUNT`, credit negative |
+| `VCHR_PYMNT_STG` | `invoice` | `PYMNT_CNT`, `SCHEDULED_PAY_DT`, `PYMNT_GROSS_AMT` = amount payable, `PYMNT_METHOD`, `PYMNT_HOLD`. No row for card purchases, they are already paid |
 
-The field list is a proposal. It must be checked against COMP's PSFT version and configuration. Two points need a decision by the PSFT team:
+The message also has a section `p2p` with facts for which we know no staging field: amount payable, mandate of a direct debit, the mark for a lease review, tax per line and component with rate and deductible part, and the monthly release schedule of a prepaid expense. The PSFT team maps them to fields or to a second interface.
 
-- **Which account is which.** The proposal uses the local account as `ACCOUNT` and the group account as `ALTACCT`. If COMP has set this up the other way round, only the mapping changes.
+Amounts travel as text with two decimals, for example `"1200.00"`, so that no program rounds them on the way. The voucher carries the currency of the invoice. PSFT converts it with its own rate.
+
+The field list is a proposal. It must be checked against COMP's PSFT version and configuration. The local account is the main account (`ACCOUNT`), the group account the alternative one, as COMP decided. Three points need an answer from the PSFT team:
+
+- **Who books the payable.** The lines sent here are complete: expense, tax and payable, in balance. If Voucher Build creates the payable line itself, that line must be left out.
 - **Who calculates tax.** The P2P system sends finished tax amounts per line. PSFT must accept them and not calculate again.
 - **Which accounts.** The table `posting_rule` holds the accounts for tax, payables, advances, prepaid expenses and rounding, per entity, tax code and payment type. A change is a data change, not a software release. The local tax accounts must agree with the tax codes in PSFT.
 
@@ -59,7 +64,7 @@ The field list is a proposal. It must be checked against COMP's PSFT version and
 
 ### Assets
 
-An item to be capitalised leaves as an asset record with class, cost and useful life. PSFT loads it with the Transaction Loader ([Oracle](https://docs.oracle.com/en/applications/peoplesoft/financials-and-supply-chain-management/9.2.057/asset-lifecycle-management-fundamentals/running-transaction-loader.html)). Its tables are `INTFC_FIN` and `INTFC_PHY_A` ([State of Minnesota training guide](https://mn.gov/mmb-stat/documents/swift/training/trainingguides/swift-am-inter9-load-assets-into-am.pdf)). PSFT calculates depreciation.
+An item to be capitalised leaves as an asset record with class, cost and useful life, as soon as the voucher number is known. The record names that number. PSFT loads it with the Transaction Loader ([Oracle](https://docs.oracle.com/en/applications/peoplesoft/financials-and-supply-chain-management/9.2.057/asset-lifecycle-management-fundamentals/running-transaction-loader.html)). Its tables are `INTFC_FIN` and `INTFC_PHY_A` ([State of Minnesota training guide](https://mn.gov/mmb-stat/documents/swift/training/trainingguides/swift-am-inter9-load-assets-into-am.pdf)). PSFT calculates depreciation.
 
 ### Leases
 
@@ -68,7 +73,7 @@ Contracts marked for IFRS 16 send `LEASE_CHANGE` with contract, start date and n
 ### Orders and budgets
 
 - **Orders stay in the P2P system.** An Oracle support answer quoted in the user forum calls the usual load of external orders unsupported ([Oracle community](https://community.oracle.com/mosc/discussion/4501371/peoplesoft-purchasing-loading-purchase-orders-from-third-party)). The voucher carries the order number as information.
-- **One system checks the budget.** PSFT offers Commitment Control for the same purpose ([Oracle](https://docs.oracle.com/en/applications/peoplesoft/financials-and-supply-chain-management/9.2.056/peoplesoft-commitment-control/commitment-accounting.html)). If COMP already uses it, both must not reserve the same amount. This is an open point.
+- **One system checks the budget.** PSFT offers Commitment Control for the same purpose ([Oracle](https://docs.oracle.com/en/applications/peoplesoft/financials-and-supply-chain-management/9.2.056/peoplesoft-commitment-control/commitment-accounting.html)). Both must not reserve the same amount. COMP decided that only the P2P system reserves. PSFT receives results.
 
 ### Errors
 
@@ -81,11 +86,34 @@ stateDiagram-v2
   FAILED --> QUEUED: corrected and sent again
 ```
 
-Every day a comparison lists all posted invoices without a voucher number and all vouchers from this source without an invoice.
+| State | Meaning | Who moves on |
+| --- | --- | --- |
+| QUEUED | Stored together with the posting, not sent yet | Worker |
+| SENT | Loaded into staging, no answer yet | PSFT |
+| CONFIRMED | PSFT returned a voucher number. It is stored in `psft_voucher` | Nobody, final |
+| FAILED | PSFT returned an error. Its text is stored with the message | Accountant |
+
+After an error the process waits at the step **Correct in PSFT and send again**. An accountant who took no part in the purchase corrects the cause in PSFT, for example a missing payment address, writes down what was done and sends again. The message keeps its key and content, so PSFT can never create two vouchers. Test case S36 shows this.
+
+Only the cause in PSFT can be corrected this way. If the posted data itself is wrong, there is no way back yet: a posted invoice is frozen, and a reversal does not exist in the prototype.
+
+### Daily comparison
+
+Once a day the system compares all posted invoices with all vouchers PSFT shows for this source. It also takes over what has been paid. Three findings are possible:
+
+| Finding | When |
+| --- | --- |
+| Voucher missing in PSFT | Posted here for more than a day or already confirmed, but PSFT shows no voucher |
+| Voucher without invoice | PSFT shows a voucher this system does not know |
+| Voucher differs from invoice | Number, supplier, amount or currency are not the same |
+
+The payment status is OPEN until PSFT reports the payment date, then PAID. Card purchases have the status NONE.
 
 ## KYRIBA
 
-One message per invoice after posting: ENT, due date, amount, currency, method and mandate. It improves the cash forecast. It is never an order to pay. If PSFT already sends open vouchers to KYRIBA, only orders and contract instalments should come from here. Otherwise the same payment appears twice.
+One message per invoice, once PSFT has confirmed the voucher: ENT, due date, amount, currency, method and mandate. It improves the cash forecast. It is never an order to pay.
+
+**To be decided with treasury:** does PSFT already send open vouchers to KYRIBA? Then only orders and contract instalments should come from here. Otherwise the same payment appears twice. The prototype sends invoices.
 
 ## HRTB
 

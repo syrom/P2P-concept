@@ -24,7 +24,8 @@ GENESIS = "0" * 64
 
 
 def jdump(x):
-    return json.dumps(x, ensure_ascii=False, default=lambda v: float(v) if isinstance(v, Decimal) else str(v))
+    """Amounts and dates as text: a JSON number would become a binary fraction."""
+    return json.dumps(x, ensure_ascii=False, default=str)
 
 
 TYPED = ("comment", "note", "reason", "conclusion")  # details that people write themselves
@@ -135,9 +136,11 @@ class Buying(Contracts, Substitutes):
         if not self.db.one("SELECT 1 FROM role_assignment WHERE person_id = ? AND role = ? AND ent_code = ?", actor, role, ent):
             raise Denied(f"{self.pseudonym(actor)} does not hold the role {role.lower()} for {ent}")
 
-    def outbox(self, txn, target, typ, ref, payload):
+    def outbox(self, txn, target, typ, ref, payload, status="SENT"):
+        """Writes a message together with the business change. In the prototype it is sent at once. QUEUED: a later step sends it and reads the answer."""
+        sent = status == "SENT"
         self.db.ins("outbound_message", message_id=self.db.next_id("MSG"), txn_id=txn, target=target, message_type=typ, ref_id=ref,
-                    payload=jdump(payload), status="CONFIRMED", created_at=self.now)
+                    payload=jdump(payload), status=status, attempts=int(sent), error=None, created_at=self.now, sent_at=self.now if sent else None, answered_at=None)
 
     def account(self, purpose, ent, **case):
         """Group and local account from the table posting_rule. case: line_kind, tax_code, treatment, payment_type."""

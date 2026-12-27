@@ -27,6 +27,9 @@ class BuiltIn:
         """Something arrived from outside: an offer, a delivery or an invoice."""
         self.walk(process, node, v)
 
+    def repeat(self, seq):
+        """A command that failed is queued again. Here no command can fail."""
+
     def settle(self, txn=None):
         """Waits until all automatic steps are done. Here they already are."""
 

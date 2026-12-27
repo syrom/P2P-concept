@@ -94,6 +94,7 @@ SUPPLIERS = [
     ("S-ITPLUS", "ITplus France SA", "FR", None, "FR11000000003", "FR76 0000 1000 0100 0000 0000 003", "EUR", 60, "CXML", False),
     ("S-IMMO", "Immo Gestion SA", "FR", None, "FR11000000004", "FR76 0000 1000 0100 0000 0000 004", "EUR", 30, "EMAIL", False),
     ("S-ASSUR", "Assurance Centrale SA", "FR", None, "FR11000000005", "FR76 0000 1000 0100 0000 0000 005", "EUR", 30, "EMAIL", False),
+    ("S-ETIQ", "Étiquettes du Rhône SAS", "FR", None, "FR11000000010", "FR76 0000 1000 0100 0000 0000 010", "EUR", 30, "EMAIL", False),
     ("S-CONV", "Convoyeurs du Nord SAS", "FR", None, "FR11000000006", "FR76 0000 1000 0100 0000 0000 006", "EUR", 45, "PEPPOL", False),
     ("S-LOGI", "LogiTech Manutention SA", "FR", None, "FR11000000007", "FR76 0000 1000 0100 0000 0000 007", "EUR", 60, "PEPPOL", False),
     ("S-ENERGIE", "Énergie du Midi SA", "FR", None, "FR11000000008", "FR76 0000 1000 0100 0000 0000 008", "EUR", 30, "EMAIL", False),
@@ -188,7 +189,7 @@ FRAMEWORKS = [("K-IT", "IT equipment framework", "FR01", "S-ITPLUS", "marc", 400
 
 def load(db):
     for e in ENTS:
-        db.ins("ent", **dict(zip("ent_code name is_mother country state_province tax_regime currency proj_code_mandatory tax_id".split(), e)), psft_business_unit=e[0])
+        db.ins("ent", **dict(zip("ent_code name is_mother country state_province tax_regime currency proj_code_mandatory tax_id".split(), e)), psft_business_unit=e[0][:2] + "0" + e[0][2:])
     for ga, (name, typ, local) in ACCTS.items():
         db.ins("group_acct", group_acct=ga, name=name, acct_type=typ)
         for e in ENTS:

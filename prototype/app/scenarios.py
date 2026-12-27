@@ -145,8 +145,12 @@ SCENARIOS = {
                 need=dict(title="Photo shoot for the brand launch", justification="Pictures for the regional press", supplier_id="S-AGENCE", proj_code="P-NORTH", lines=[line("Photo shoot, two days", "MARKETING", 1, 3600)]),
                 script=dict(invoice=[dict(sends="PDF", leaves_out=["tax_id", "number"]), dict(sends="PDF")], check=[dict(accept=False, reason="The invoice number and your GST and QST numbers are missing"), {}]),
                 expect=dict(status="Complete", tax_codes=["CA-GST5", "QC-QST"], invoices=1, formats=["PAGE"], checked=["RETURNED", "CONFIRMED"])),
+    "S36": dict(name="PSFT refuses the voucher", shows=["One-off", "Goods", "PSFT refuses the voucher", "Voucher sent again", "Automatic posting", "EU VAT"], who="camille",
+                need=dict(title="Labels for the high rack", justification="The new racks have no bar codes yet", supplier_id="S-ETIQ", lines=[line("Magnetic label, 500 pieces", "SAFETY", 3, 118, local_acct="606330")]),
+                script=dict(resend=dict(reason="Payment address added to the supplier in PSFT")),
+                expect=dict(status="Complete", approvers=["hugo"], tax_codes=["FR-I20"], posted_by="SYSTEM", attempts=2)),
 }
-DEFAULTS = dict(check={}, approve=dict(approve=True, comment=""), resolve=dict(accept=True, reason="Checked"), receive={}, invoice={}, order={}, post={})
+DEFAULTS = dict(check={}, approve=dict(approve=True, comment=""), resolve=dict(accept=True, reason="Checked"), receive={}, invoice={}, order={}, post={}, resend=dict(reason="Corrected in PSFT"))
 
 
 def need_of(e: Engine, need):

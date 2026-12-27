@@ -41,10 +41,10 @@ Things to try that should fail: approve your own requisition, confirm the receip
 
 | Suite | What it proves | Command |
 | --- | --- | --- |
-| Prototype | All 35 cases end as expected, postings balance, budgets are released, blocked actions stay blocked | `cd prototype && python -m pytest tests` |
+| Prototype | All 36 cases end as expected, postings balance, budgets are released, blocked actions stay blocked | `cd prototype && python -m pytest tests` |
 | PostgreSQL | Triggers, segregation of duties, visible and changeable rows for every person, parallel log writers, full prototype data load | `P2P_PG_URL=... python -m pytest tests/postgres` |
 | Flowable engine | The BPMN and DMN files run on the engine with run-time approvers | `cd tests/flowable && mvn test` |
-| Flowable server | All 35 cases give the same steps, postings and budgets as in the built-in mode, also when connections break | `cd prototype && FLOWABLE_TEST_URL=http://localhost:8090/flowable-rest python -m pytest tests/test_flowable.py` |
+| Flowable server | All 36 cases give the same steps, postings and budgets as in the built-in mode, also when connections break | `cd prototype && FLOWABLE_TEST_URL=http://localhost:8090/flowable-rest python -m pytest tests/test_flowable.py` |
 | Container | The image starts and one purchase runs to its posting, with and without Flowable | `python tools/smoke.py http://localhost:8000` |
 
 The Flowable server test empties the engine it is pointed at. Use one that holds nothing else. GitHub runs all suites for every pull request ([workflow](../.github/workflows/tests.yml)).
@@ -89,6 +89,7 @@ The Flowable server test empties the engine it is pointed at. Use one that holds
 | S33 | Scanned invoice from Québec | CA01 | Invoice without embedded data, Text recognition, Compared by an accountant, GST and QST, Service | Complete; tax codes: CA-GST5, QC-QST; gross: 6,070.68; format: PAGE; pages: CONFIRMED |
 | S34 | US invoice as a plain PDF | US01 | Invoice without embedded data, Compared by an accountant, US sales tax, Goods | Complete; tax codes: TX-825; gross: 2,792.85; format: PAGE; pages: CONFIRMED |
 | S35 | Incomplete page goes back | CA01 | Invoice without embedded data, Page returned to supplier, Correct invoice follows, GST and QST | Complete; tax codes: CA-GST5, QC-QST; invoices: 1; format: PAGE; pages: RETURNED, CONFIRMED |
+| S36 | PSFT refuses the voucher | FR01 | One-off, Goods, PSFT refuses the voucher, Voucher sent again, Automatic posting, EU VAT | Complete; approvers: hugo; tax codes: FR-I20; posted by: SYSTEM; attempts at PSFT: 2 |
 
 ## Coverage of the brief
 
@@ -111,6 +112,7 @@ The Flowable server test empties the engine it is pointed at. Use one that holds
 | Advance for staggered service delivery | S06 |
 | Supplier credit note | S10 |
 | PDF, scan or photo without embedded data | S33, S34, S35 |
+| Voucher refused by PSFT and sent again | S36 |
 | EU VAT, domestic | S01, S09 |
 | EU VAT, reverse charge | S02, S24 |
 | Import VAT | S23 |

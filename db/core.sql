@@ -566,8 +566,24 @@ CREATE TABLE outbound_message (
   message_type VARCHAR NOT NULL, -- Message type
   ref_id VARCHAR NOT NULL, -- Source document
   payload VARCHAR NOT NULL, -- JSON payload
-  status VARCHAR NOT NULL, -- QUEUED, SENT, CONFIRMED or FAILED
-  created_at TIMESTAMP NOT NULL -- Created
+  status VARCHAR NOT NULL CHECK (status IN ('QUEUED','SENT','CONFIRMED','FAILED')), -- SENT is final where the receiver does not answer
+  attempts INTEGER NOT NULL DEFAULT 0, -- How often it was sent
+  error VARCHAR, -- Last refusal by the receiver, in its words
+  created_at TIMESTAMP NOT NULL, -- Created
+  sent_at TIMESTAMP, -- Last sent
+  answered_at TIMESTAMP -- Last answer
+);
+-- @table psft_voucher | What PSFT reported back about a posted invoice
+CREATE TABLE psft_voucher (
+  invoice_id VARCHAR PRIMARY KEY REFERENCES invoice(invoice_id), -- Invoice
+  message_id VARCHAR NOT NULL REFERENCES outbound_message(message_id), -- Message that PSFT accepted
+  business_unit VARCHAR NOT NULL, -- PSFT business unit
+  voucher_id VARCHAR NOT NULL, -- Voucher number in PSFT
+  confirmed_at TIMESTAMP NOT NULL, -- Received
+  payment_status VARCHAR NOT NULL CHECK (payment_status IN ('NONE','OPEN','PAID')), -- As reported by PSFT; NONE for a card purchase, which the card statement settles
+  paid_on DATE, -- Payment date reported by PSFT
+  UNIQUE (business_unit, voucher_id),
+  CHECK ((payment_status = 'PAID') = (paid_on IS NOT NULL))
 );
 
 -- @domain Audit, control and AI

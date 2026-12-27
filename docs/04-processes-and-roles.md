@@ -170,7 +170,9 @@ Executable file: [`post_and_hand_over.bpmn`](../processes/post_and_hand_over.bpm
 | Clear against card account | P2P system | Automatic | Posts against the card clearing account. | No supplier payment. PSFT clears the monthly card statement. |
 | Book advance, deduct later | P2P system | Automatic | Books the advance as a receivable from the supplier. | The final invoice deducts it. An advance is never an expense. |
 | Offset credit note | P2P system | Automatic | Creates a negative voucher linked to the original invoice. | PSFT nets it with the next payment. |
-| Load voucher and asset data | PSFT and KYRIBA | Automatic | Loads voucher, accounting lines, prepaid schedule and asset data. | Each message has a unique key, so a repeat has no effect. |
+| Load voucher data | PSFT and KYRIBA | Automatic | Loads voucher, accounting lines, payment data, tax per line and prepaid schedule. | Each message has a unique key, so a repeat has no effect. |
+| Read answer of PSFT | PSFT and KYRIBA | Automatic | Reads the voucher number or the error from PSFT. Asset data follows once the voucher exists. | Without a voucher number the invoice stays open and nothing reaches KYRIBA. |
+| Correct in PSFT, send again | AP accountant | Person | Removes the cause in PSFT, for example a missing payment address, and sends the voucher again. | Needs a reason. The posting is closed: this step cannot change accounts or amounts. |
 | Send payment forecast | PSFT and KYRIBA | Automatic | Sends amount, currency and due date for the cash forecast. | Information only. No payment order. |
 
 ## Long-term contract
@@ -224,6 +226,7 @@ Executable file: [`supervision.bpmn`](../processes/supervision.bpmn)
 | --- | --- | --- | --- | --- |
 | Start and end substitutions | P2P system | Automatic | Starts and ends the substitutions of the day and moves open approvals. | Requests without an answer end with their period. |
 | Run automatic controls | P2P system | Automatic | Runs rule checks: order splitting, large approvals by substitutes, notice dates, payment terms, and compares the engine with the documents. | The rules are listed in the controls section below. |
+| Compare with PSFT | P2P system | Automatic | Compares all posted invoices with the vouchers in PSFT, in both directions, and takes over the payment status. | A missing, unknown or different voucher becomes a finding. |
 | Verify event log | P2P system | Automatic | Recalculates every fingerprint in the event log and every seal. | The first altered entry, or the first seal that no longer fits, is named and becomes a finding. |
 
 ## Hourly seal of the event log
