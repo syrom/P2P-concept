@@ -73,3 +73,23 @@ def split(e, count, amount):
 )
 def test_splitting_is_found(fresh, count, amount, want):
     assert split(fresh, count, amount) == want
+
+
+@pytest.mark.parametrize(
+    "requester,amount,want",
+    [
+        ("camille", 25000, [("isabelle", "PROJECT_OWNER", 1)]),  # COMP: the owner alone, without the manager of the requester
+        ("camille", 25001, [("isabelle", "PROJECT_OWNER", 1), ("philippe", "PROJECT_LEVEL", 2)]),
+        ("isabelle", 900, [("philippe", "PROJECT_LEVEL", 1)]),  # the owner buys: the manager above decides
+    ],
+)
+def test_project_owner_decides_alone_but_never_for_himself(fresh, requester, amount, want):
+    got = fresh.route("FR01", "PROJ", "FR-OPS", "P-ATLAS", [], D(amount), requester, False)
+    assert [(acting, basis, level) for _, acting, basis, level in got] == want
+
+
+@pytest.mark.parametrize("requester", ["philippe", "isabelle"])
+def test_nobody_above_or_equal_to_the_owner_approves_the_own_purchase(fresh, requester):
+    got = fresh.route("FR01", "PROJ", "FR-OPS", "P-ATLAS", ["luc"], D(120000), requester, True)
+    assert got and all(requester not in s[:2] for s in got)
+    assert not any(requester in fresh.managers(s[1]) for s in got if s[2] in ("PROJECT_OWNER", "PROJECT_LEVEL"))

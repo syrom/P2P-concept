@@ -4,6 +4,7 @@ import re
 from pathlib import Path
 
 import pytest
+from app import scenarios
 from app.scenarios import SCENARIOS
 
 REPO = Path(__file__).parents[2]
@@ -124,3 +125,13 @@ def test_open_work_for_every_role():
             assert n["role"] == "SUPPLIER" or e.people_for(n, r["ent_code"], r["txn_id"]), (r, n)
     assert {"APPROVER", "PURCHASER", "ACCOUNTANT", "SUPPLIER"} <= roles
     assert e.db.val("SELECT COUNT(*) FROM control_alert WHERE status = 'OPEN'") > 0
+
+
+@pytest.mark.parametrize("day", ["2027-04-05T09:00:00", "2027-12-06T09:00:00"])
+def test_cases_play_again_months_later(fresh, day):
+    """The demo clock runs ahead with every case. Cases with a date of their own must still start."""
+    fresh.db.set_state("now", day)
+    for code in ("S04", "S10", "S38", "S39", "S42"):
+        txn = scenarios.one(fresh, scenarios.start, code)
+        scenarios.play(fresh, txn)
+        assert fresh.status(txn, fresh.next_action(txn)) == SCENARIOS[code]["expect"]["status"], code
