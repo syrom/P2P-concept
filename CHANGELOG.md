@@ -6,7 +6,7 @@ One entry per pull request, newest first. Details, tests and limits stand in the
 
 | Pull request | Change |
 | --- | --- |
-| PRNEW | New document on approval by PROJ_CODE and on auditability, traceability and immutability |
+| [#51](https://github.com/syrom/P2P-concept/pull/51) | New document on approval by PROJ_CODE and on auditability, traceability and immutability |
 
 ## Second wave: corrections after the second review (not merged yet)
 
