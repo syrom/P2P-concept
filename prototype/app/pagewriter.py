@@ -1,4 +1,5 @@
 """Invoice pages of the simulated suppliers: a PDF with text only, or the same page as a crooked, noisy scan."""
+
 import io
 import random
 import re
@@ -10,10 +11,42 @@ from PIL import Image, ImageOps
 from pypdf import PdfWriter
 from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 
-FR = dict(INVOICE="Facture", ADVANCE="Facture d'acompte", CREDIT_NOTE="Note de crédit", number="Facture no", day="Date de facture", order="Votre commande", contract="Contrat", corrects="Corrige la facture", to="Facturé à",
-          cols=("Description", "Quantité", "Prix unitaire", "Montant"), net="Sous-total", taxes=("TPS", "TVQ"), tax="TVA", gross="Total", terms="Modalités : net {} jours", numbers=("No TPS", "No TVQ"))
-EN = dict(INVOICE="Invoice", ADVANCE="Advance invoice", CREDIT_NOTE="Credit note", number="Invoice no.", day="Invoice date", order="Your order", contract="Contract", corrects="Corrects invoice", to="Bill to",
-          cols=("Description", "Quantity", "Unit price", "Amount"), net="Subtotal", taxes=("GST", "QST"), tax="Tax", gross="Total", terms="Terms: net {} days", numbers=("GST no.", "QST no."))
+FR = dict(
+    INVOICE="Facture",
+    ADVANCE="Facture d'acompte",
+    CREDIT_NOTE="Note de crédit",
+    number="Facture no",
+    day="Date de facture",
+    order="Votre commande",
+    contract="Contrat",
+    corrects="Corrige la facture",
+    to="Facturé à",
+    cols=("Description", "Quantité", "Prix unitaire", "Montant"),
+    net="Sous-total",
+    taxes=("TPS", "TVQ"),
+    tax="TVA",
+    gross="Total",
+    terms="Modalités : net {} jours",
+    numbers=("No TPS", "No TVQ"),
+)
+EN = dict(
+    INVOICE="Invoice",
+    ADVANCE="Advance invoice",
+    CREDIT_NOTE="Credit note",
+    number="Invoice no.",
+    day="Invoice date",
+    order="Your order",
+    contract="Contract",
+    corrects="Corrects invoice",
+    to="Bill to",
+    cols=("Description", "Quantity", "Unit price", "Amount"),
+    net="Subtotal",
+    taxes=("GST", "QST"),
+    tax="Tax",
+    gross="Total",
+    terms="Terms: net {} days",
+    numbers=("GST no.", "QST no."),
+)
 CENT = Decimal("0.01")
 
 
@@ -42,7 +75,12 @@ def page(d, leaves_out=()):
     put(50, h - 60, d["supplier_name"], 15, True)
     y = h - 76
     if "tax_id" not in leaves_out:
-        ids = [f"{t['numbers'][0]} {d['supplier_tax_id'][2:11]} {d['supplier_tax_id'][11:]}"] + ([f"{t['numbers'][1]} 1{d['supplier_tax_id'][2:11]} TQ0001"] if d.get("state") == "QC" else []) if d["country"] == "CA" else [f"Tax ID {d['supplier_tax_id']}"]
+        ids = (
+            [f"{t['numbers'][0]} {d['supplier_tax_id'][2:11]} {d['supplier_tax_id'][11:]}"]
+            + ([f"{t['numbers'][1]} 1{d['supplier_tax_id'][2:11]} TQ0001"] if d.get("state") == "QC" else [])
+            if d["country"] == "CA"
+            else [f"Tax ID {d['supplier_tax_id']}"]
+        )
         for x in ids:
             put(50, y, x, 9)
             y -= 13
@@ -50,7 +88,13 @@ def page(d, leaves_out=()):
     put(50, h - 140, t["to"], 9)
     put(50, h - 155, d["buyer_name"], 11, True)
     y = h - 140
-    for k, x in (("number", d["number"]), ("day", day(d["issue_date"], d["country"])), ("order", d.get("order_ref")), ("contract", d.get("contract_ref")), ("corrects", d.get("corrects"))):
+    for k, x in (
+        ("number", d["number"]),
+        ("day", day(d["issue_date"], d["country"])),
+        ("order", d.get("order_ref")),
+        ("contract", d.get("contract_ref")),
+        ("corrects", d.get("corrects")),
+    ):
         if x and k not in leaves_out:
             put(330, y, t[k])
             put(440, y, x, 10, True)
@@ -63,7 +107,9 @@ def page(d, leaves_out=()):
     for l in d["lines"]:
         y -= 22
         price = l["unit_price"]
-        for n, (x, c) in enumerate(zip(cols, (l["description"][:60], f"{l['qty'].normalize():f}", money(price, french), money(l["net"], french)))):
+        for n, (x, c) in enumerate(
+            zip(cols, (l["description"][:60], f"{l['qty'].normalize():f}", money(price, french), money(l["net"], french)))
+        ):
             put(x, y, c, 10, False, n > 0)
     y -= 16
     ops.append(f"0.6 w 50 {y} m {right} {y} l S")
@@ -88,8 +134,25 @@ def page(d, leaves_out=()):
     p, stream = pdf.add_blank_page(w, h), DecodedStreamObject()
     stream.set_data("\n".join(ops).encode("cp1252", "replace"))
     p[name("/Contents")] = pdf._add_object(stream)
-    p[name("/Resources")] = DictionaryObject({name("/Font"): DictionaryObject({name(f"/F{n}"): pdf._add_object(DictionaryObject({
-        name("/Type"): name("/Font"), name("/Subtype"): name("/Type1"), name("/BaseFont"): name(f), name("/Encoding"): name("/WinAnsiEncoding")})) for n, f in ((1, "/Helvetica"), (2, "/Helvetica-Bold"))})})
+    p[name("/Resources")] = DictionaryObject(
+        {
+            name("/Font"): DictionaryObject(
+                {
+                    name(f"/F{n}"): pdf._add_object(
+                        DictionaryObject(
+                            {
+                                name("/Type"): name("/Font"),
+                                name("/Subtype"): name("/Type1"),
+                                name("/BaseFont"): name(f),
+                                name("/Encoding"): name("/WinAnsiEncoding"),
+                            }
+                        )
+                    )
+                    for n, f in ((1, "/Helvetica"), (2, "/Helvetica-Bold"))
+                }
+            )
+        }
+    )
     out = io.BytesIO()
     pdf.write(out)
     return out.getvalue()
@@ -97,7 +160,7 @@ def page(d, leaves_out=()):
 
 def scan(pdf, seed, dpi=200):
     """The page as it comes from an office scanner. The same seed always gives the same file."""
-    rnd, doc = random.Random(str(seed)), pdfium.PdfDocument(pdf)
+    rnd, doc = random.Random(str(seed)), pdfium.PdfDocument(pdf)  # noqa: S311  noise for a test picture
     im = doc[0].render(scale=dpi / 72, grayscale=True).to_pil().convert("L")
     im = im.rotate(rnd.choice((-1, 1)) * rnd.uniform(0.6, 1.4), resample=Image.Resampling.BICUBIC, fillcolor=255)
     noise = Image.frombytes("L", im.size, rnd.randbytes(im.width * im.height))

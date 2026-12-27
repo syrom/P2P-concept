@@ -1,0 +1,8 @@
+# Versions are fixed by number or fingerprint. Once a month GitHub proposes newer ones as pull requests
+version: 2
+updates:
+  - { package-ecosystem: pip, directory: /prototype, schedule: { interval: monthly }, groups: { python: { patterns: ["*"] } } }
+  - { package-ecosystem: maven, directory: /tests/flowable, schedule: { interval: monthly }, groups: { java: { patterns: ["*"] } } }
+  - { package-ecosystem: github-actions, directory: /, schedule: { interval: monthly }, groups: { actions: { patterns: ["*"] } } }
+  - { package-ecosystem: docker, directory: /prototype, schedule: { interval: monthly } }
+  - { package-ecosystem: docker-compose, directory: /, schedule: { interval: monthly } }

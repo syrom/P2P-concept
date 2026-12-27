@@ -1,4 +1,5 @@
 """HTTP API and static files of the prototype. One request is one database transaction."""
+
 import json
 import os
 import re
@@ -17,9 +18,9 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from . import ai, scenarios, seed
-from .errors import Denied, Invalid
 from .db import DB, ROOT
 from .engine import Engine
+from .errors import Denied, Invalid
 from .flow import BuiltIn
 from .flowable import Flowable, Rest
 from .paper import is_page, shown, words
@@ -35,7 +36,12 @@ db = DB(os.getenv("P2P_DB", ":memory:"))
 FLOWABLE_URL = os.getenv("FLOWABLE_URL")  # empty: the built-in mode follows the BPMN files itself
 if FLOWABLE_URL and not DEMO and os.getenv("FLOWABLE_PASSWORD", "test") == "test":
     raise SystemExit("Set FLOWABLE_PASSWORD. The well-known default password is accepted only with P2P_DEMO=1")
-engine = Engine(db, (lambda e: Flowable(e, Rest(FLOWABLE_URL, os.getenv("FLOWABLE_USER", "rest-admin"), os.getenv("FLOWABLE_PASSWORD", "test")))) if FLOWABLE_URL else BuiltIn)
+engine = Engine(
+    db,
+    (lambda e: Flowable(e, Rest(FLOWABLE_URL, os.getenv("FLOWABLE_USER", "rest-admin"), os.getenv("FLOWABLE_PASSWORD", "test"))))
+    if FLOWABLE_URL
+    else BuiltIn,
+)
 
 
 def tables():
@@ -66,6 +72,7 @@ KEY = ContextVar("key", default=None)  # Idempotency-Key and path of the current
 
 class RequestKey:
     """Makes the header Idempotency-Key known to unit()."""
+
     def __init__(self, inner):
         self.inner = inner
 
@@ -143,7 +150,14 @@ def on_invalid(_: Request, x: Invalid):
 
 
 def out(x):
-    return Response(json.dumps(x, ensure_ascii=False, default=lambda v: float(v) if isinstance(v, Decimal) else v.isoformat() if hasattr(v, "isoformat") else str(v)), media_type="application/json")
+    return Response(
+        json.dumps(
+            x,
+            ensure_ascii=False,
+            default=lambda v: float(v) if isinstance(v, Decimal) else v.isoformat() if hasattr(v, "isoformat") else str(v),
+        ),
+        media_type="application/json",
+    )
 
 
 class Do(BaseModel):
@@ -173,15 +187,28 @@ def meta():
         approvers = {}
         for r in db.q("SELECT * FROM project_approver"):
             approvers.setdefault(r["proj_code"], []).append(dict(person_id=r["person_id"], responsibility=r["responsibility"]))
-        return out(dict(
-            now=e.now, demo=DEMO, people=people, ents=db.q("SELECT * FROM ent ORDER BY ent_code"), sites=db.q("SELECT * FROM site WHERE active ORDER BY site_id"), dptmts=db.q("SELECT * FROM dptmt ORDER BY dptmt_code"),
-            projects=[dict(p, approvers=approvers.get(p["proj_code"], [])) for p in db.q("SELECT * FROM project ORDER BY proj_code")],
-            suppliers=db.q("SELECT supplier_id, name, country, currency, payment_terms_days FROM supplier ORDER BY name"),
-            categories=db.q("SELECT category_code, name, supply_type, treatment, group_acct FROM category ORDER BY name"),
-            group_accts=db.q("SELECT * FROM group_acct ORDER BY group_acct"), local_accts=db.q("SELECT * FROM local_acct ORDER BY ent_code, local_acct"),
-            tax_rules=db.q("SELECT rule_id, place_country, place_region, tax_code, treatment, rate, legal_ref, valid_from, valid_to FROM tax_rule ORDER BY place_country, tax_code, rule_id"),
-            policies=db.q("SELECT * FROM policy ORDER BY policy_key"), fx=db.q("SELECT currency, eur_per_unit FROM fx_rate"),
-            delegations=e.substitutions(), ai_model=os.getenv("AI_MODEL") if os.getenv("AI_BASE_URL") else None))
+        return out(
+            dict(
+                now=e.now,
+                demo=DEMO,
+                people=people,
+                ents=db.q("SELECT * FROM ent ORDER BY ent_code"),
+                sites=db.q("SELECT * FROM site WHERE active ORDER BY site_id"),
+                dptmts=db.q("SELECT * FROM dptmt ORDER BY dptmt_code"),
+                projects=[dict(p, approvers=approvers.get(p["proj_code"], [])) for p in db.q("SELECT * FROM project ORDER BY proj_code")],
+                suppliers=db.q("SELECT supplier_id, name, country, currency, payment_terms_days FROM supplier ORDER BY name"),
+                categories=db.q("SELECT category_code, name, supply_type, treatment, group_acct FROM category ORDER BY name"),
+                group_accts=db.q("SELECT * FROM group_acct ORDER BY group_acct"),
+                local_accts=db.q("SELECT * FROM local_acct ORDER BY ent_code, local_acct"),
+                tax_rules=db.q(
+                    "SELECT rule_id, place_country, place_region, tax_code, treatment, rate, legal_ref, valid_from, valid_to FROM tax_rule ORDER BY place_country, tax_code, rule_id"
+                ),
+                policies=db.q("SELECT * FROM policy ORDER BY policy_key"),
+                fx=db.q("SELECT currency, eur_per_unit FROM fx_rate"),
+                delegations=e.substitutions(),
+                ai_model=os.getenv("AI_MODEL") if os.getenv("AI_BASE_URL") else None,
+            )
+        )
 
 
 def summary(e, t):
@@ -196,10 +223,16 @@ def summary(e, t):
 
 
 def txn_rows(e, where="", *params):
-    return [summary(e, t) for t in db.q(f"""SELECT t.txn_id, t.title, t.ent_code, t.scenario, t.created_at, r.requester_id, r.channel, r.dptmt_code, r.proj_code, r.payment_type, s.name AS supplier,
+    return [
+        summary(e, t)
+        for t in db.q(
+            f"""SELECT t.txn_id, t.title, t.ent_code, t.scenario, t.created_at, r.requester_id, r.channel, r.dptmt_code, r.proj_code, r.payment_type, s.name AS supplier,
         COALESCE(r.currency, i.currency) AS currency, COALESCE(r.total_net, i.net_amount) AS net
         FROM txn t LEFT JOIN requisition r USING (txn_id) LEFT JOIN (SELECT txn_id, MIN(supplier_id) AS sid, MIN(currency) AS currency, MAX(net_amount) AS net_amount FROM invoice GROUP BY 1) i USING (txn_id)
-        LEFT JOIN supplier s ON s.supplier_id = COALESCE(r.supplier_id, i.sid) {where} ORDER BY t.txn_id DESC""", *params)]
+        LEFT JOIN supplier s ON s.supplier_id = COALESCE(r.supplier_id, i.sid) {where} ORDER BY t.txn_id DESC""",  # noqa: S608  fixed filters and table names of the database itself
+            *params,
+        )
+    ]
 
 
 @app.get("/api/txns")
@@ -215,17 +248,34 @@ def work(x_persona: str = Header()):
         rows = txn_rows(e)
         for t in rows:
             n = t["open"]
-            if n and open_steps is not None and n["role"] not in ("SUPPLIER", "SYSTEM") and n["action"] != "receive" and (n["process"], n["node"], n["doc"] if n["process"] in ("invoice_to_voucher", "paper_intake") else t["txn_id"]) not in open_steps:
+            if (
+                n
+                and open_steps is not None
+                and n["role"] not in ("SUPPLIER", "SYSTEM")
+                and n["action"] != "receive"
+                and (n["process"], n["node"], n["doc"] if n["process"] in ("invoice_to_voucher", "paper_intake") else t["txn_id"])
+                not in open_steps
+            ):
                 n["people"] = []  # the process engine has not reached this step
         boss = db.one("SELECT 1 FROM role_assignment WHERE person_id = ? AND role = 'SUPERVISOR'", x_persona)
         buyer = db.one("SELECT 1 FROM role_assignment WHERE person_id = ? AND role = 'PURCHASER'", x_persona)
-        return out(dict(now=e.now, mine=[t for t in rows if t["open"] and x_persona in t["open"]["people"]],
-                        suppliers=[t for t in rows if t["open"] and t["open"]["role"] == "SUPPLIER"],
-                        own=[t for t in rows if t["requester_id"] == x_persona],
-                        findings=[a | dict(detail=e.named(a["detail"])) for a in db.q("SELECT * FROM control_alert WHERE status = 'OPEN' ORDER BY alert_id DESC")] if boss else [],
-                        asked=[d for d in e.substitutions() if d["status"] == "PROPOSED" and d["delegate_id"] == x_persona],
-                        pages=e.free_pages(x_persona),
-                        price_changes=db.val("SELECT COUNT(*) FROM catalogue_change WHERE status = 'PROPOSED'") if buyer else 0))
+        return out(
+            dict(
+                now=e.now,
+                mine=[t for t in rows if t["open"] and x_persona in t["open"]["people"]],
+                suppliers=[t for t in rows if t["open"] and t["open"]["role"] == "SUPPLIER"],
+                own=[t for t in rows if t["requester_id"] == x_persona],
+                findings=[
+                    a | dict(detail=e.named(a["detail"]))
+                    for a in db.q("SELECT * FROM control_alert WHERE status = 'OPEN' ORDER BY alert_id DESC")
+                ]
+                if boss
+                else [],
+                asked=[d for d in e.substitutions() if d["status"] == "PROPOSED" and d["delegate_id"] == x_persona],
+                pages=e.free_pages(x_persona),
+                price_changes=db.val("SELECT COUNT(*) FROM catalogue_change WHERE status = 'PROPOSED'") if buyer else 0,
+            )
+        )
 
 
 @app.get("/api/txns/{txn}")
@@ -237,7 +287,12 @@ def one_txn(txn: str):
         t = rows[0]
         s = scenarios.SCENARIOS.get(t["scenario"])
         step = scenarios.next_step(e, txn)
-        t.update(scenario_name=s and s["name"], shows=s and s["shows"], can_advance=DEMO and bool(step), requisition=db.one("SELECT * FROM requisition WHERE txn_id = ?", txn))
+        t.update(
+            scenario_name=s and s["name"],
+            shows=s and s["shows"],
+            can_advance=DEMO and bool(step),
+            requisition=db.one("SELECT * FROM requisition WHERE txn_id = ?", txn),
+        )
         pr = t["requisition"]
         pid = pr and pr["pr_id"]
         t["lines"] = db.q("SELECT * FROM requisition_line WHERE pr_id = ? ORDER BY line_no", pid)
@@ -253,23 +308,41 @@ def one_txn(txn: str):
         t["contract"] = db.one("SELECT * FROM contract WHERE contract_id = ?", pr["contract_id"]) if pr else None
         if (k := t["contract"]) and k["contract_type"] == "LONG_TERM":
             k.update(used=e.used(k["contract_id"]), forecast=e.forecast(k["contract_id"]))
-            k["changes"] = db.q("SELECT c.contract_id, c.ceiling_amount, c.base_amount, r.txn_id, r.status FROM contract c JOIN requisition r USING (contract_id) WHERE c.amends_contract_id = ? ORDER BY c.contract_id", k["contract_id"])
+            k["changes"] = db.q(
+                "SELECT c.contract_id, c.ceiling_amount, c.base_amount, r.txn_id, r.status FROM contract c JOIN requisition r USING (contract_id) WHERE c.amends_contract_id = ? ORDER BY c.contract_id",
+                k["contract_id"],
+            )
         elif k and k["amends_contract_id"]:
             k["amends_txn"] = db.val("SELECT txn_id FROM requisition WHERE contract_id = ?", k["amends_contract_id"])
         t["schedule"] = db.q("SELECT * FROM contract_schedule WHERE contract_id = ? ORDER BY seq", pr["contract_id"]) if pr else []
-        t["invoices"] = db.q("SELECT i.* EXCLUDE (source_file), s.name AS supplier FROM invoice i JOIN supplier s USING (supplier_id) WHERE txn_id = ? ORDER BY invoice_id", txn)
+        t["invoices"] = db.q(
+            "SELECT i.* EXCLUDE (source_file), s.name AS supplier FROM invoice i JOIN supplier s USING (supplier_id) WHERE txn_id = ? ORDER BY invoice_id",
+            txn,
+        )
         for i in t["invoices"]:
             n = i["invoice_id"]
             i["lines"] = db.q("SELECT * FROM invoice_line WHERE invoice_id = ? ORDER BY line_no", n)
             i["taxes"] = e.taxes(n)
             i["exceptions"] = db.q("SELECT * FROM invoice_exception WHERE invoice_id = ? ORDER BY exception_id", n)
-            i["postings"] = db.q("SELECT p.*, l.name FROM posting_line p LEFT JOIN local_acct l ON l.local_acct = p.local_acct AND l.ent_code = ? WHERE invoice_id = ? ORDER BY seq", i["ent_code"], n)
+            i["postings"] = db.q(
+                "SELECT p.*, l.name FROM posting_line p LEFT JOIN local_acct l ON l.local_acct = p.local_acct AND l.ent_code = ? WHERE invoice_id = ? ORDER BY seq",
+                i["ent_code"],
+                n,
+            )
             i["assets"] = db.q("SELECT * FROM asset_candidate WHERE invoice_id = ?", n)
             i["psft"] = db.one("SELECT * FROM psft_voucher WHERE invoice_id = ?", n)
             i["deferrals"] = db.q("SELECT * FROM deferral WHERE invoice_id = ? ORDER BY period", n)
-        t["readings"] = db.q("SELECT reading_id, method, status, received_at, checked_by, checked_at, invoice_id, second_person FROM invoice_reading WHERE txn_id = ? ORDER BY reading_id", txn)
+        t["readings"] = db.q(
+            "SELECT reading_id, method, status, received_at, checked_by, checked_at, invoice_id, second_person FROM invoice_reading WHERE txn_id = ? ORDER BY reading_id",
+            txn,
+        )
         t["messages"] = db.q("SELECT * FROM outbound_message WHERE txn_id = ? ORDER BY message_id", txn)
-        t["events"] = e.readable(db.q("SELECT seq, occurred_at, actor_id, actor_role, action, doc_id, process_id, node_id, detail, hash FROM event_log WHERE txn_id = ? ORDER BY seq", txn))
+        t["events"] = e.readable(
+            db.q(
+                "SELECT seq, occurred_at, actor_id, actor_role, action, doc_id, process_id, node_id, detail, hash FROM event_log WHERE txn_id = ? ORDER BY seq",
+                txn,
+            )
+        )
         return out(t)
 
 
@@ -305,7 +378,7 @@ def requisition(body):
             months, count, amount = int(plan["months"]), int(plan["count"]), Decimal(str(plan["amount"]))
             start = date.fromisoformat(plan["start"])
             ok = months in (1, 3, 6, 12) and 1 <= count <= 240 and amount > 0
-        except (KeyError, ValueError, ArithmeticError, TypeError):
+        except KeyError, ValueError, ArithmeticError, TypeError:
             ok = False
         if not ok:
             raise Invalid("Instalments need a start date, a rhythm, a number and an amount")
@@ -383,21 +456,39 @@ def budgets():
 @app.get("/api/contracts")
 def contracts():
     with unit() as e:
-        rows = db.q("SELECT k.*, s.name AS supplier, (SELECT MIN(txn_id) FROM requisition r WHERE r.contract_id = k.contract_id AND k.contract_type <> 'FRAMEWORK') AS txn_id FROM contract k JOIN supplier s USING (supplier_id) ORDER BY contract_id")
+        rows = db.q(
+            "SELECT k.*, s.name AS supplier, (SELECT MIN(txn_id) FROM requisition r WHERE r.contract_id = k.contract_id AND k.contract_type <> 'FRAMEWORK') AS txn_id FROM contract k JOIN supplier s USING (supplier_id) ORDER BY contract_id"
+        )
         for k in rows:
-            k["used"] = None if k["contract_type"] == "AMENDMENT" else e.used(k["contract_id"]) if k["contract_type"] == "LONG_TERM" else \
-                db.val("SELECT COALESCE(SUM(total_net), 0) FROM requisition WHERE contract_id = ? AND status NOT IN ('REJECTED', 'BUDGET_BLOCKED')", k["contract_id"])
+            k["used"] = (
+                None
+                if k["contract_type"] == "AMENDMENT"
+                else e.used(k["contract_id"])
+                if k["contract_type"] == "LONG_TERM"
+                else db.val(
+                    "SELECT COALESCE(SUM(total_net), 0) FROM requisition WHERE contract_id = ? AND status NOT IN ('REJECTED', 'BUDGET_BLOCKED')",
+                    k["contract_id"],
+                )
+            )
             n = e.planned(k["contract_id"])
             k["next_due"] = n and n["due_date"]
-        cats = db.q("SELECT c.*, k.ent_code, k.currency, k.ceiling_amount, s.name AS supplier FROM catalogue c JOIN contract k USING (contract_id) JOIN supplier s USING (supplier_id) ORDER BY catalogue_id")
+        cats = db.q(
+            "SELECT c.*, k.ent_code, k.currency, k.ceiling_amount, s.name AS supplier FROM catalogue c JOIN contract k USING (contract_id) JOIN supplier s USING (supplier_id) ORDER BY catalogue_id"
+        )
         for c in cats:
             c["items"] = db.q("SELECT * FROM catalogue_item WHERE catalogue_id = ? ORDER BY item_id", c["catalogue_id"])
-            c["changes"] = db.q("SELECT h.*, i.name FROM catalogue_change h JOIN catalogue_item i USING (item_id) WHERE i.catalogue_id = ? ORDER BY change_id DESC", c["catalogue_id"])
+            c["changes"] = db.q(
+                "SELECT h.*, i.name FROM catalogue_change h JOIN catalogue_item i USING (item_id) WHERE i.catalogue_id = ? ORDER BY change_id DESC",
+                c["catalogue_id"],
+            )
         return out(dict(contracts=rows, catalogues=cats, indexes=indexes()))
 
 
 def indexes():
-    return [dict(x, values=db.q("SELECT * FROM index_value WHERE index_code = ? ORDER BY period DESC", x["index_code"])) for x in db.q("SELECT * FROM price_index ORDER BY index_code")]
+    return [
+        dict(x, values=db.q("SELECT * FROM index_value WHERE index_code = ? ORDER BY period DESC", x["index_code"]))
+        for x in db.q("SELECT * FROM price_index ORDER BY index_code")
+    ]
 
 
 @app.post("/api/contracts/{cid}/ceiling")
@@ -435,13 +526,19 @@ def change(change: str, body: Decision, x_persona: str = Header()):
 @app.get("/api/finance")
 def finance():
     with unit() as e:
-        return out(dict(
-            invoices=db.q("SELECT i.* EXCLUDE (source_file), s.name AS supplier FROM invoice i JOIN supplier s USING (supplier_id) ORDER BY invoice_id DESC"),
-            vouchers=db.q("SELECT * FROM psft_voucher ORDER BY invoice_id DESC"),
-            messages=db.q("SELECT * FROM outbound_message ORDER BY message_id DESC"), accruals=e.accruals(),
-            assets=db.q("SELECT a.*, i.txn_id FROM asset_candidate a JOIN invoice i USING (invoice_id) ORDER BY asset_id DESC"),
-            tax=db.q("""SELECT i.ent_code, i.currency, t.tax_code, t.treatment, t.rate, SUM(t.base_amount) AS base, SUM(t.tax_amount) AS tax, SUM(t.recoverable_amount) AS recoverable, MIN(t.legal_ref) AS legal_ref
-                        FROM invoice_tax t JOIN invoice i USING (invoice_id) WHERE i.status = 'POSTED' GROUP BY ALL ORDER BY 1, 3""")))
+        return out(
+            dict(
+                invoices=db.q(
+                    "SELECT i.* EXCLUDE (source_file), s.name AS supplier FROM invoice i JOIN supplier s USING (supplier_id) ORDER BY invoice_id DESC"
+                ),
+                vouchers=db.q("SELECT * FROM psft_voucher ORDER BY invoice_id DESC"),
+                messages=db.q("SELECT * FROM outbound_message ORDER BY message_id DESC"),
+                accruals=e.accruals(),
+                assets=db.q("SELECT a.*, i.txn_id FROM asset_candidate a JOIN invoice i USING (invoice_id) ORDER BY asset_id DESC"),
+                tax=db.q("""SELECT i.ent_code, i.currency, t.tax_code, t.treatment, t.rate, SUM(t.base_amount) AS base, SUM(t.tax_amount) AS tax, SUM(t.recoverable_amount) AS recoverable, MIN(t.legal_ref) AS legal_ref
+                        FROM invoice_tax t JOIN invoice i USING (invoice_id) WHERE i.status = 'POSTED' GROUP BY ALL ORDER BY 1, 3"""),
+            )
+        )
 
 
 @app.get("/api/invoices/{inv}/original")
@@ -457,8 +554,18 @@ def invoice_original(inv: str, x_persona: str = Header()):
 
 
 def original(raw, name):
-    kind = {b"%PDF": "application/pdf", b"\x89PNG": "image/png", b"\xff\xd8\xff\xe0": "image/jpeg", b"II*\0": "image/tiff", b"MM\0*": "image/tiff"}.get(raw.lstrip()[:4], "image/jpeg" if raw[:3] == b"\xff\xd8\xff" else "application/xml")
-    return Response(raw, media_type=kind, headers={"X-Content-Type-Options": "nosniff", "Content-Disposition": f'attachment; filename="{name}.{kind.split("/")[1]}"'})
+    kind = {
+        b"%PDF": "application/pdf",
+        b"\x89PNG": "image/png",
+        b"\xff\xd8\xff\xe0": "image/jpeg",
+        b"II*\0": "image/tiff",
+        b"MM\0*": "image/tiff",
+    }.get(raw.lstrip()[:4], "image/jpeg" if raw[:3] == b"\xff\xd8\xff" else "application/xml")
+    return Response(
+        raw,
+        media_type=kind,
+        headers={"X-Content-Type-Options": "nosniff", "Content-Disposition": f'attachment; filename="{name}.{kind.split("/")[1]}"'},
+    )
 
 
 @app.post("/api/invoices/import")
@@ -477,7 +584,9 @@ async def import_invoice(request: Request, x_persona: str = Header()):
         try:
             if plain:
                 rid = e.receive_page(raw)
-                return done(reading_id=rid, visible=e.sees_page(x_persona, db.val("SELECT ent_code FROM invoice_reading WHERE reading_id = ?", rid)))
+                return done(
+                    reading_id=rid, visible=e.sees_page(x_persona, db.val("SELECT ent_code FROM invoice_reading WHERE reading_id = ?", rid))
+                )
             inv = e.intake(raw, "EMAIL")
         except ValueError as x:
             raise Invalid(str(x)) from x
@@ -509,7 +618,9 @@ def page_image(rid: str, n: int, x_persona: str = Header()):
     kept = json.loads(r["proposal"]).get("pages", [])
     if not 1 <= n <= len(kept):
         raise HTTPException(404, "Page not found")
-    return Response(shown(r["source_file"], n - 1, kept[n - 1]["turn"]), media_type="image/png", headers={"Cache-Control": "private, no-store"})
+    return Response(
+        shown(r["source_file"], n - 1, kept[n - 1]["turn"]), media_type="image/png", headers={"Cache-Control": "private, no-store"}
+    )
 
 
 @app.get("/api/readings/{rid}/original")
@@ -537,11 +648,29 @@ def controls():
     with unit() as e:
         both = db.q("""SELECT p.name, a.ent_code, STRING_AGG(a.role, ', ' ORDER BY a.role) AS roles FROM role_assignment a JOIN person p USING (person_id)
                        WHERE a.role IN ('PURCHASER', 'ACCOUNTANT', 'SUPERVISOR') GROUP BY 1, 2 HAVING COUNT(DISTINCT a.role) > 1""")
-        return out(dict(chain=e.verify_chain(), tampered=bool(db.state("tamper")), alerts=[a | dict(detail=e.named(a["detail"])) for a in db.q("SELECT * FROM control_alert ORDER BY status, alert_id DESC")],
-                        anchors=db.q("SELECT * FROM ledger_anchor ORDER BY anchor_hour DESC LIMIT 100"), role_conflicts=both,
-                        failed=db.q("SELECT seq, business_key, action, process_id, node_id, created_at FROM process_command WHERE status = 'FAILED' ORDER BY seq"), ai=db.q("SELECT * FROM ai_suggestion ORDER BY suggestion_id DESC"),
-                        events=e.readable(db.q("SELECT seq, occurred_at, actor_id, actor_role, action, txn_id, doc_id, hash FROM event_log ORDER BY seq DESC LIMIT 60")), policies=db.q("SELECT * FROM policy ORDER BY policy_key"),
-                        levels=db.q("SELECT level, above_eur, STRING_AGG(ent_code, ', ' ORDER BY ent_code) AS ents FROM approval_level WHERE valid_to IS NULL OR valid_to >= ? GROUP BY 1, 2 ORDER BY 1, 2", e.now.date())))
+        return out(
+            dict(
+                chain=e.verify_chain(),
+                tampered=bool(db.state("tamper")),
+                alerts=[a | dict(detail=e.named(a["detail"])) for a in db.q("SELECT * FROM control_alert ORDER BY status, alert_id DESC")],
+                anchors=db.q("SELECT * FROM ledger_anchor ORDER BY anchor_hour DESC LIMIT 100"),
+                role_conflicts=both,
+                failed=db.q(
+                    "SELECT seq, business_key, action, process_id, node_id, created_at FROM process_command WHERE status = 'FAILED' ORDER BY seq"
+                ),
+                ai=db.q("SELECT * FROM ai_suggestion ORDER BY suggestion_id DESC"),
+                events=e.readable(
+                    db.q(
+                        "SELECT seq, occurred_at, actor_id, actor_role, action, txn_id, doc_id, hash FROM event_log ORDER BY seq DESC LIMIT 60"
+                    )
+                ),
+                policies=db.q("SELECT * FROM policy ORDER BY policy_key"),
+                levels=db.q(
+                    "SELECT level, above_eur, STRING_AGG(ent_code, ', ' ORDER BY ent_code) AS ents FROM approval_level WHERE valid_to IS NULL OR valid_to >= ? GROUP BY 1, 2 ORDER BY 1, 2",
+                    e.now.date(),
+                ),
+            )
+        )
 
 
 @app.post("/api/controls/run")
@@ -578,10 +707,20 @@ def list_scenarios():
         for t in db.q("SELECT txn_id, scenario FROM txn WHERE scenario IS NOT NULL ORDER BY txn_id"):
             runs.setdefault(t["scenario"], []).append(dict(txn_id=t["txn_id"], status=e.status(t["txn_id"], e.next_action(t["txn_id"]))))
         nodes = {}
-        for r in db.q("SELECT DISTINCT process_id, node_id, scenario FROM event_log JOIN txn USING (txn_id) WHERE scenario IS NOT NULL AND node_id IS NOT NULL ORDER BY scenario"):
+        for r in db.q(
+            "SELECT DISTINCT process_id, node_id, scenario FROM event_log JOIN txn USING (txn_id) WHERE scenario IS NOT NULL AND node_id IS NOT NULL ORDER BY scenario"
+        ):
             nodes.setdefault(r["process_id"], {}).setdefault(r["node_id"], []).append(r["scenario"])
         ents = {t["scenario"]: t["ent_code"] for t in db.q("SELECT scenario, ent_code FROM txn WHERE scenario IS NOT NULL")}
-        return out(dict(scenarios=[dict(code=c, name=s["name"], shows=s["shows"], who=s["who"], ent_code=ents.get(c), runs=runs.get(c, [])) for c, s in scenarios.SCENARIOS.items()], nodes=nodes))
+        return out(
+            dict(
+                scenarios=[
+                    dict(code=c, name=s["name"], shows=s["shows"], who=s["who"], ent_code=ents.get(c), runs=runs.get(c, []))
+                    for c, s in scenarios.SCENARIOS.items()
+                ],
+                nodes=nodes,
+            )
+        )
 
 
 @demo.post("/api/scenarios/{code}/start")
@@ -609,7 +748,7 @@ def reset():
     with unit():
         db.wipe()  # fresh tables: DuckDB may keep deleted keys in an index for a while
         for t in tables():
-            db.con.execute(f'INSERT INTO main."{t}" SELECT * FROM snap."{t}"')
+            db.con.execute(f'INSERT INTO main."{t}" SELECT * FROM snap."{t}"')  # noqa: S608  fixed filters and table names of the database itself
     return dict(ok=True)
 
 

@@ -1,0 +1,28 @@
+# Changes
+
+One entry per pull request, newest first. Details, tests and limits stand in the pull requests, open points in [docs/10](docs/10-roadmap.md).
+
+## Second wave: corrections after the second review (not merged yet)
+
+| Pull request | Change |
+| --- | --- |
+| Package H | Linter, type check, package audit, search for secrets and coverage in CI. Versions fixed by fingerprint. Generated diagrams compared by a test. Row rules in words in docs/03. Licence, security policy, templates. All Python files in one format |
+| Package G | Demo functions behind one switch, originals of invoices only for accountants and supervision, repeated requests change nothing, language model asked without holding the database, own font files |
+| Package F | Decided values, official sources and known limits in the documents, no numbers that become out of date |
+| [#43](https://github.com/syrom/P2P-concept/pull/43) | Check on every state in the database, timestamps in their own table, proposals for further tables |
+| [#42](https://github.com/syrom/P2P-concept/pull/42) | Messages to PSFT with states, simulated answer, voucher number, payment status and daily comparison |
+| [#41](https://github.com/syrom/P2P-concept/pull/41) | Hourly seals are recalculated and checked, the person behind a log entry follows from the sign-in |
+| [#40](https://github.com/syrom/P2P-concept/pull/40) | Tax never deducted beyond the invoice, tax rules by place, account rules in a table |
+| [#31](https://github.com/syrom/P2P-concept/pull/31) | Report of the second review |
+
+## 26 December 2026
+
+| Pull request | Change |
+| --- | --- |
+| [#28](https://github.com/syrom/P2P-concept/pull/28) | Invoices without embedded data: PDF, scan, photo |
+| [#25](https://github.com/syrom/P2P-concept/pull/25) | Electronic invoice formats, log without names, French interface |
+| [#24](https://github.com/syrom/P2P-concept/pull/24) | Contracts by use and with an index, higher maximum, substitutes for at most 60 days |
+| [#23](https://github.com/syrom/P2P-concept/pull/23) | Substitutes for approvals and receipts, second person rule |
+| [#22](https://github.com/syrom/P2P-concept/pull/22) | Three approval levels by amount |
+| [#14](https://github.com/syrom/P2P-concept/pull/14) | Flowable connection, reading rights in PostgreSQL, automated tests |
+| [#1](https://github.com/syrom/P2P-concept/pull/1) | Concept, specification and prototype |

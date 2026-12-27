@@ -1,4 +1,5 @@
 """The event log knows people only by their pseudonym, and typed texts only by their fingerprint."""
+
 import json
 import re
 
@@ -19,7 +20,9 @@ def test_no_name_no_employee_id_and_no_typed_text_in_the_log(full):
     texts = full.db.q("SELECT * FROM event_text")
     assert len(texts) > 10 and not [t for t in texts if len(t["text"]) > 5 and t["text"] in log]
     known = {p["log_id"] for p in people}
-    assert {r["actor_id"] for r in rows} <= known | {"SYSTEM", "SUPPLIER"} | {s["supplier_id"] for s in full.db.q("SELECT supplier_id FROM supplier")}
+    assert {r["actor_id"] for r in rows} <= known | {"SYSTEM", "SUPPLIER"} | {
+        s["supplier_id"] for s in full.db.q("SELECT supplier_id FROM supplier")
+    }
     assert not [a for a in full.db.q("SELECT detail FROM control_alert") if any(p["name"] in a["detail"] for p in people)]
 
 
@@ -32,7 +35,9 @@ def play(e, code="S01"):
 def test_a_changed_or_removed_text_is_noticed(fresh):
     e = fresh
     t = scenarios.start(e, "S01")
-    who = e.db.val("SELECT acting_id FROM approval_step WHERE status = 'PENDING' AND pr_id = (SELECT pr_id FROM requisition WHERE txn_id = ?)", t)
+    who = e.db.val(
+        "SELECT acting_id FROM approval_step WHERE status = 'PENDING' AND pr_id = (SELECT pr_id FROM requisition WHERE txn_id = ?)", t
+    )
     e.decide(who, t, False, "Ask Karen Weiss first")
     s = e.db.one("SELECT * FROM event_text WHERE text = 'Ask Karen Weiss first'")
     assert e.verify_chain()["ok"]
@@ -75,7 +80,15 @@ def person(e, pid, **changed):
     return dict(e.db.one("SELECT * FROM person WHERE person_id = ?", pid), **changed)
 
 
-@pytest.mark.parametrize("change, text", [(dict(log_id="HR-OTHER1"), "never change"), (dict(log_id=None), "no usable"), (dict(log_id="A B"), "no usable"), (dict(person_id="new"), "two people")])
+@pytest.mark.parametrize(
+    "change, text",
+    [
+        (dict(log_id="HR-OTHER1"), "never change"),
+        (dict(log_id=None), "no usable"),
+        (dict(log_id="A B"), "no usable"),
+        (dict(person_id="new"), "two people"),
+    ],
+)
 def test_hrtb_must_deliver_a_stable_pseudonym(fresh, change, text):
     e = fresh
     good = person(e, "mia", job_title="Facility manager")
@@ -92,7 +105,19 @@ def rewrite(e, first, detail):
     prev = e.db.val("SELECT hash FROM event_log WHERE seq = ?", first - 1)
     for r in e.db.q("SELECT * FROM event_log WHERE seq >= ? ORDER BY seq", first):
         d = detail if r["seq"] == first else r["detail"]
-        new = event_hash(r["seq"], r["occurred_at"], r["actor_id"], r["actor_role"], r["action"], r["txn_id"], r["doc_id"], r["process_id"], r["node_id"], d, prev)
+        new = event_hash(
+            r["seq"],
+            r["occurred_at"],
+            r["actor_id"],
+            r["actor_role"],
+            r["action"],
+            r["txn_id"],
+            r["doc_id"],
+            r["process_id"],
+            r["node_id"],
+            d,
+            prev,
+        )
         e.db.upd("event_log", dict(seq=r["seq"]), detail=d, prev_hash=prev, hash=new)
         prev = new
 
@@ -105,11 +130,22 @@ def test_every_closed_hour_is_sealed_without_a_gap(fresh):
     assert len(seals) > 1 and seals[0]["first_seq"] == 1
     assert all(b["first_seq"] == a["last_seq"] + 1 and a["anchor_hour"] < b["anchor_hour"] for a, b in zip(seals, seals[1:]))
     for s in seals:
-        hours = {r["h"] for r in e.db.q("SELECT DISTINCT date_trunc('hour', occurred_at) AS h FROM event_log WHERE seq BETWEEN ? AND ?", s["first_seq"], s["last_seq"])}
+        hours = {
+            r["h"]
+            for r in e.db.q(
+                "SELECT DISTINCT date_trunc('hour', occurred_at) AS h FROM event_log WHERE seq BETWEEN ? AND ?",
+                s["first_seq"],
+                s["last_seq"],
+            )
+        }
         assert max(hours) == s["anchor_hour"]
     open_ = e.db.q("SELECT occurred_at FROM event_log WHERE seq > ?", seals[-1]["last_seq"])
-    assert open_ and all(r["occurred_at"].replace(minute=0, second=0, microsecond=0) >= e.now.replace(minute=0, second=0, microsecond=0) for r in open_), "the running hour stays open"
-    assert e.verify_chain() == dict(ok=True, broken_seq=None, reason=None, checked=e.db.val("SELECT COUNT(*) FROM event_log"), seals=len(seals))
+    assert open_ and all(
+        r["occurred_at"].replace(minute=0, second=0, microsecond=0) >= e.now.replace(minute=0, second=0, microsecond=0) for r in open_
+    ), "the running hour stays open"
+    assert e.verify_chain() == dict(
+        ok=True, broken_seq=None, reason=None, checked=e.db.val("SELECT COUNT(*) FROM event_log"), seals=len(seals)
+    )
 
 
 def test_a_rewritten_chain_does_not_fit_its_seals_and_is_not_sealed_again(fresh):

@@ -1,11 +1,11 @@
 """Tax by place and day, the comparison with the invoice, and the accounts from the rule table."""
+
 import re
 from datetime import date, timedelta
 from decimal import Decimal as D
 from itertools import product
 
 import pytest
-
 from app import einvoice, scenarios, seed, tax
 from app.buying import Invalid
 from app.engine import Engine
@@ -16,7 +16,14 @@ FR, QC = dict(country="FR", region=None), dict(country="CA", region="QC")
 
 def expected(e, ent, place, supplier, category, day=date(2026, 6, 1)):
     """Tax codes found for an entity, a place, a supplier (country, region) and a category."""
-    rules = tax.rules_for(e.db, e.row("ent", "ent_code", ent), place, dict(country=supplier[0], state_province=supplier[1]), e.row("category", "category_code", category), day)
+    rules = tax.rules_for(
+        e.db,
+        e.row("ent", "ent_code", ent),
+        place,
+        dict(country=supplier[0], state_province=supplier[1]),
+        e.row("category", "category_code", category),
+        day,
+    )
     return {r["tax_code"]: r["rate"] for r in rules}
 
 
@@ -36,7 +43,13 @@ def accept(e, t, inv, ok=True):
     scenarios.one(e, Engine.resolve, who, inv, ok, "Clarified with the supplier")
     if ok:
         scenarios.play(e, t)
-    return {r["group_acct"]: r["amount"] for r in e.db.q("SELECT group_acct, sum(CASE side WHEN 'D' THEN amount ELSE -amount END) AS amount FROM posting_line WHERE invoice_id = ? GROUP BY 1", inv)}
+    return {
+        r["group_acct"]: r["amount"]
+        for r in e.db.q(
+            "SELECT group_acct, sum(CASE side WHEN 'D' THEN amount ELSE -amount END) AS amount FROM posting_line WHERE invoice_id = ? GROUP BY 1",
+            inv,
+        )
+    }
 
 
 # ---- P-01: a wrong tax on the invoice ---------------------------------------
@@ -82,14 +95,29 @@ def test_a_posting_with_a_gap_is_not_rounded_away(fresh):
 def test_no_posting_deducts_more_than_the_invoice_shows(full):
     assert not full.db.q("""SELECT t.invoice_id FROM invoice_tax t JOIN invoice i USING (invoice_id) WHERE treatment IN ('INPUT', 'SALES_TAX')
                             GROUP BY t.invoice_id, i.tax_charged HAVING abs(sum(recoverable_amount)) > abs(i.tax_charged)""")
-    assert not full.db.q("SELECT i.invoice_id FROM invoice i JOIN invoice_tax t USING (invoice_id) GROUP BY i.invoice_id, i.tax_charged HAVING sum(t.charged_amount) <> i.tax_charged")
+    assert not full.db.q(
+        "SELECT i.invoice_id FROM invoice i JOIN invoice_tax t USING (invoice_id) GROUP BY i.invoice_id, i.tax_charged HAVING sum(t.charged_amount) <> i.tax_charged"
+    )
     assert not full.db.q("SELECT * FROM posting_line WHERE text = 'Rounding' AND amount > 0.01")
 
 
 # ---- P-03, P-04: comparison per rate on summed bases -------------------------
 def lines(*nets, rate=20, charged=None):
     ls = [dict(line_no=n, net_amount=D(x), tax_charged_rate=D(str(charged or rate))) for n, x in enumerate(nets, 1)]
-    ts = [dict(line_no=l["line_no"], component="VAT", rate=D(rate), base_amount=l["net_amount"], tax_amount=tax.money(l["net_amount"] * rate / 100), treatment="INPUT", recoverable_pct=D(100), charged_amount=D(0), recoverable_amount=D(0)) for l in ls]
+    ts = [
+        dict(
+            line_no=l["line_no"],
+            component="VAT",
+            rate=D(rate),
+            base_amount=l["net_amount"],
+            tax_amount=tax.money(l["net_amount"] * rate / 100),
+            treatment="INPUT",
+            recoverable_pct=D(100),
+            charged_amount=D(0),
+            recoverable_amount=D(0),
+        )
+        for l in ls
+    ]
     return ls, ts
 
 
@@ -117,7 +145,9 @@ def test_tolerance_is_a_policy(fresh):
 def test_partial_deduction(fresh):
     t, inv = with_tax(fresh, None, lambda t: fresh.db.con.execute("UPDATE tax_rule SET recoverable_pct = 60 WHERE tax_code = 'FR-I20'"))
     scenarios.play(fresh, t)
-    booked = dict(fresh.db.con.execute("SELECT group_acct, sum(amount) FROM posting_line WHERE invoice_id = ? GROUP BY 1", [inv]).fetchall())
+    booked = dict(
+        fresh.db.con.execute("SELECT group_acct, sum(amount) FROM posting_line WHERE invoice_id = ? GROUP BY 1", [inv]).fetchall()
+    )
     assert booked["445660"] == D("141.60") and booked["606300"] == D("1274.40") and booked["401000"] == D("1416.00")
 
 
@@ -128,8 +158,16 @@ def test_wrong_tax_with_partial_deduction():
 
 
 # ---- P-05, P-07: rules by place and day ---------------------------------------
-@pytest.mark.parametrize("region,day,codes", [("QC", date(2026, 6, 1), {"CA-GST5": 5, "QC-QST": D("9.975")}), ("ON", date(2026, 6, 1), {"ON-HST13": 13}),
-                                              ("NS", date(2025, 3, 31), {"NS-HST15": 15}), ("NS", date(2025, 4, 1), {"NS-HST14": 14}), ("BC", date(2026, 6, 1), {})])
+@pytest.mark.parametrize(
+    "region,day,codes",
+    [
+        ("QC", date(2026, 6, 1), {"CA-GST5": 5, "QC-QST": D("9.975")}),
+        ("ON", date(2026, 6, 1), {"ON-HST13": 13}),
+        ("NS", date(2025, 3, 31), {"NS-HST15": 15}),
+        ("NS", date(2025, 4, 1), {"NS-HST14": 14}),
+        ("BC", date(2026, 6, 1), {}),
+    ],
+)
 def test_canadian_tax_follows_the_place(full, region, day, codes):
     assert expected(full, "CA01", dict(country="CA", region=region), ("CA", "QC"), "OFFICE", day) == codes
 
@@ -160,18 +198,34 @@ def test_a_new_rate_applies_from_its_first_day(fresh):
 def test_rules_never_tie(full):
     """One key, one set: no overlapping periods for a component, in the tax table and in the account table."""
     keys = "place_country, place_region, supplier_from, supplier_region, supply_type, tax_category, component"
-    assert not full.db.q(f"SELECT * FROM tax_rule a JOIN tax_rule b USING ({keys}) WHERE a.rule_id < b.rule_id AND a.valid_from <= coalesce(b.valid_to, DATE '9999-12-31') AND b.valid_from <= coalesce(a.valid_to, DATE '9999-12-31')")
+    assert not full.db.q(
+        f"SELECT * FROM tax_rule a JOIN tax_rule b USING ({keys}) WHERE a.rule_id < b.rule_id AND a.valid_from <= coalesce(b.valid_to, DATE '9999-12-31') AND b.valid_from <= coalesce(a.valid_to, DATE '9999-12-31')"
+    )
     fields = ("ent_code", "line_kind", "tax_code", "treatment", "payment_type")
-    codes = {(r["tax_code"], r["treatment"]) for r in full.db.q("SELECT DISTINCT tax_code, treatment FROM tax_rule")} | {("TX-825", "USE_TAX")}
-    for ent, kind, pay, (code, treatment), purpose in product([x[0] for x in seed.ENTS], ("ASSET", "EXPENSE"), ("STANDARD", "RECURRING", "DIRECT_DEBIT", "CARD"), codes, ("ADVANCE", "LOW_VALUE", "PREPAID", "ROUNDING", "TAX_RECOVERABLE", "TAX_DUE", "PAYABLE")):
+    codes = {(r["tax_code"], r["treatment"]) for r in full.db.q("SELECT DISTINCT tax_code, treatment FROM tax_rule")} | {
+        ("TX-825", "USE_TAX")
+    }
+    for ent, kind, pay, (code, treatment), purpose in product(
+        [x[0] for x in seed.ENTS],
+        ("ASSET", "EXPENSE"),
+        ("STANDARD", "RECURRING", "DIRECT_DEBIT", "CARD"),
+        codes,
+        ("ADVANCE", "LOW_VALUE", "PREPAID", "ROUNDING", "TAX_RECOVERABLE", "TAX_DUE", "PAYABLE"),
+    ):
         case = dict(ent_code=ent, line_kind=kind, tax_code=code, treatment=treatment, payment_type=pay)
-        fits = [sum(r[k] != "*" for k in fields) for r in full.db.q("SELECT * FROM posting_rule WHERE purpose = ?", purpose) if all(r[k] in ("*", case[k]) for k in fields)]
+        fits = [
+            sum(r[k] != "*" for k in fields)
+            for r in full.db.q("SELECT * FROM posting_rule WHERE purpose = ?", purpose)
+            if all(r[k] in ("*", case[k]) for k in fields)
+        ]
         assert fits.count(max(fits)) == 1, (purpose, case)
         full.account(purpose, **{("ent" if k == "ent_code" else k): v for k, v in case.items()})
 
 
 def test_choice_of_a_person_must_be_valid_on_the_day(fresh):
-    t = scenarios.one(fresh, scenarios.start, next(c for c, s in scenarios.SCENARIOS.items() if s["expect"].get("exceptions") == ["TAX_REVIEW"]))
+    t = scenarios.one(
+        fresh, scenarios.start, next(c for c, s in scenarios.SCENARIOS.items() if s["expect"].get("exceptions") == ["TAX_REVIEW"])
+    )
     scenarios.play(fresh, t, "resolve")
     n = fresh.next_action(t)
     rule = fresh.db.val("SELECT rule_id FROM tax_rule WHERE tax_code = 'ES-RC21' LIMIT 1")
@@ -181,16 +235,39 @@ def test_choice_of_a_person_must_be_valid_on_the_day(fresh):
 
 
 # ---- P-05: the day that counts ----------------------------------------------
-TAX_POINT = dict(UBL=("<cbc:DocumentCurrencyCode>", "<cbc:TaxPointDate>2026-11-03</cbc:TaxPointDate><cbc:DocumentCurrencyCode>"),
-                 CII=("<ram:ApplicableTradeTax>", '<ram:ApplicableTradeTax><ram:TaxPointDate><udt:DateString format="102">20261103</udt:DateString></ram:TaxPointDate>'))
-DELIVERY = dict(UBL=r"<cac:Delivery>.*?</cac:Delivery>", CII=r"<ram:ActualDeliverySupplyChainEvent>.*?</ram:ActualDeliverySupplyChainEvent>")
+TAX_POINT = dict(
+    UBL=("<cbc:DocumentCurrencyCode>", "<cbc:TaxPointDate>2026-11-03</cbc:TaxPointDate><cbc:DocumentCurrencyCode>"),
+    CII=(
+        "<ram:ApplicableTradeTax>",
+        '<ram:ApplicableTradeTax><ram:TaxPointDate><udt:DateString format="102">20261103</udt:DateString></ram:TaxPointDate>',
+    ),
+)
+DELIVERY = dict(
+    UBL=r"<cac:Delivery>.*?</cac:Delivery>", CII=r"<ram:ActualDeliverySupplyChainEvent>.*?</ram:ActualDeliverySupplyChainEvent>"
+)
 
 
 @pytest.mark.parametrize("fmt", ["UBL", "CII"])
 def test_day_of_the_tax_rates(fmt):
     """As stated (BT-7), else the delivery (BT-72). Without both the engine takes the end of the period, else the invoice date."""
-    raw = einvoice.write(dict(number="1", issue_date=date(2026, 11, 5), currency="EUR", supplier_name="S", supplier_tax_id="FR1", ent_code="FR01", buyer_name="B", buyer_tax_id="FR2", doc_type="INVOICE", ibans=[], net=D(10), tax=D(2),
-                              lines=[dict(description="x", qty=D(1), unit_price=D(10), net=D(10), rate=D(20))]), fmt).decode()
+    raw = einvoice.write(
+        dict(
+            number="1",
+            issue_date=date(2026, 11, 5),
+            currency="EUR",
+            supplier_name="S",
+            supplier_tax_id="FR1",
+            ent_code="FR01",
+            buyer_name="B",
+            buyer_tax_id="FR2",
+            doc_type="INVOICE",
+            ibans=[],
+            net=D(10),
+            tax=D(2),
+            lines=[dict(description="x", qty=D(1), unit_price=D(10), net=D(10), rate=D(20))],
+        ),
+        fmt,
+    ).decode()
     assert einvoice.read(raw.encode())["tax_point"] == date(2026, 11, 5)
     assert TAX_POINT[fmt][0] in raw and einvoice.read(raw.replace(*TAX_POINT[fmt]).encode())["tax_point"] == date(2026, 11, 3)
     none, n = re.subn(DELIVERY[fmt], "", raw, flags=re.S)
@@ -220,10 +297,17 @@ def test_delivery_address_decides_and_reaches_the_supplier(fresh):
     goods = dict(need["lines"][0], category_code="OFFICE", description="Printed banners", qty=10, unit_price=40)
     t = scenarios.one(fresh, Engine.submit, "emilie", dict(need, site_id="CA-TOR", lines=[*need["lines"], goods]), "S12")
     scenarios.play(fresh, t)
-    codes = {(r["line_no"], r["tax_code"]) for r in fresh.db.q("SELECT x.* FROM invoice_tax x JOIN invoice USING (invoice_id) WHERE txn_id = ?", t)}
+    codes = {
+        (r["line_no"], r["tax_code"])
+        for r in fresh.db.q("SELECT x.* FROM invoice_tax x JOIN invoice USING (invoice_id) WHERE txn_id = ?", t)
+    }
     assert codes == {(1, "CA-GST5"), (1, "QC-QST"), (2, "ON-HST13")}, "the service stays at the seat of the entity"
-    assert fresh.db.val("SELECT sum(amount) FROM posting_line JOIN invoice USING (invoice_id) WHERE txn_id = ? AND local_acct = '1330'", t) == D("52.00")
-    assert "Toronto" in " ".join(r["payload"] for r in fresh.db.q("SELECT payload FROM outbound_message WHERE txn_id = ? AND target NOT IN ('PSFT', 'KYRIBA')", t))
+    assert fresh.db.val(
+        "SELECT sum(amount) FROM posting_line JOIN invoice USING (invoice_id) WHERE txn_id = ? AND local_acct = '1330'", t
+    ) == D("52.00")
+    assert "Toronto" in " ".join(
+        r["payload"] for r in fresh.db.q("SELECT payload FROM outbound_message WHERE txn_id = ? AND target NOT IN ('PSFT', 'KYRIBA')", t)
+    )
 
 
 def test_address_of_another_entity_is_refused(fresh):

@@ -4,11 +4,12 @@ Every action is checked for role, entity and segregation of duties, then logged 
 A method named step_<node> is the automatic step <node> of a process. It returns the variables the process needs next.
 Persons' actions end with self.flow.start, complete or signal, which moves the process on.
 """
+
 import hashlib
 import json
 import re
 import secrets
-from datetime import date, datetime, timedelta
+from datetime import datetime, timedelta
 from decimal import Decimal
 
 from .contracts import D0, LTC, Contracts
@@ -17,8 +18,16 @@ from .flow import BuiltIn
 from .substitutes import CONTROLLER, Substitutes
 from .tax import money
 
-R2O, RFQ, RCV, INV, PAY, SUP, SEAL, FND = ("requisition_to_order", "sourcing_event", "receive_and_confirm", "invoice_to_voucher",
-                                     "post_and_hand_over", "supervision", "log_seal", "finding_review")
+R2O, RFQ, RCV, INV, PAY, SUP, SEAL, FND = (
+    "requisition_to_order",
+    "sourcing_event",
+    "receive_and_confirm",
+    "invoice_to_voucher",
+    "post_and_hand_over",
+    "supervision",
+    "log_seal",
+    "finding_review",
+)
 PAY_NODE = dict(STANDARD="pay_standard", RECURRING="pay_standard", DIRECT_DEBIT="pay_direct_debit", CARD="pay_card")
 GENESIS = "0" * 64
 
@@ -83,14 +92,18 @@ class Buying(Contracts, Substitutes):
         return self.row("person", "person_id", pid)
 
     def row(self, table, key, value):
-        r = self.db.one(f"SELECT * FROM {table} WHERE {key} = ?", value)
+        r = self.db.one(f"SELECT * FROM {table} WHERE {key} = ?", value)  # noqa: S608  names from the program
         if not r:
             raise Invalid(f"{value or key} does not exist")
         return r
 
     def eur(self, amount, currency, day=None):
         """In EUR at the rate of the document date, without one at the rate of today."""
-        rate = self.db.val("SELECT eur_per_unit FROM fx_rate WHERE currency = ? AND rate_date <= ? ORDER BY rate_date DESC LIMIT 1", currency, day or self.now.date())
+        rate = self.db.val(
+            "SELECT eur_per_unit FROM fx_rate WHERE currency = ? AND rate_date <= ? ORDER BY rate_date DESC LIMIT 1",
+            currency,
+            day or self.now.date(),
+        )
         if rate is None:
             raise Invalid(f"No exchange rate for {currency}")
         return money(amount * rate)
@@ -103,8 +116,21 @@ class Buying(Contracts, Substitutes):
         detail |= {k: dict(sha256=text_hash(salts[k], t)) for k, t in texts.items()}
         last = self.db.one("SELECT seq, hash FROM event_log ORDER BY seq DESC LIMIT 1") or dict(seq=0, hash=GENESIS)
         fields = (actor, role, action, txn, doc, proc, node, jdump(detail), last["hash"])
-        self.db.ins("event_log", seq=last["seq"] + 1, occurred_at=at, actor_id=actor, actor_role=role, action=action, txn_id=txn, doc_id=doc,
-                    process_id=proc, node_id=node, detail=fields[7], prev_hash=last["hash"], hash=event_hash(last["seq"] + 1, at, *fields))
+        self.db.ins(
+            "event_log",
+            seq=last["seq"] + 1,
+            occurred_at=at,
+            actor_id=actor,
+            actor_role=role,
+            action=action,
+            txn_id=txn,
+            doc_id=doc,
+            process_id=proc,
+            node_id=node,
+            detail=fields[7],
+            prev_hash=last["hash"],
+            hash=event_hash(last["seq"] + 1, at, *fields),
+        )
         for k, t in texts.items():
             self.db.ins("event_text", seq=last["seq"] + 1, field=k, salt=salts[k], text=t)
 
@@ -119,17 +145,29 @@ class Buying(Contracts, Substitutes):
         """For the screen only: puts the names back in place of the pseudonyms."""
         words = {w.rstrip(".") for w in re.findall(r"[^\s\"',;:()\[\]{}]+", text)} - {""}
         for r in self.db.q("SELECT log_id, name FROM person WHERE list_contains(?, log_id)", list(words)) if words else []:
-            text = re.sub(rf"(?<![\w-]){re.escape(r['log_id'])}(?![\w-])", lambda _: r["name"], text)
+            text = re.sub(rf"(?<![\w-]){re.escape(r['log_id'])}(?![\w-])", lambda _, name=r["name"]: name, text)
         return text
 
     def sys(self, action, txn, doc, proc, node, **detail):
         self.log("SYSTEM", "SYSTEM", action, txn, doc, proc, node, **detail)
 
     def alert(self, rule, severity, txn, detail):
-        if not self.db.one("SELECT 1 FROM control_alert WHERE rule = ? AND txn_id IS NOT DISTINCT FROM ? AND detail = ?", rule, txn, detail):
+        if not self.db.one(
+            "SELECT 1 FROM control_alert WHERE rule = ? AND txn_id IS NOT DISTINCT FROM ? AND detail = ?", rule, txn, detail
+        ):
             aid = self.db.next_id("AL")
-            self.db.ins("control_alert", alert_id=aid, rule=rule, severity=severity, txn_id=txn, detail=detail, status="OPEN",
-                        reviewed_by=None, conclusion=None, created_at=self.now)
+            self.db.ins(
+                "control_alert",
+                alert_id=aid,
+                rule=rule,
+                severity=severity,
+                txn_id=txn,
+                detail=detail,
+                status="OPEN",
+                reviewed_by=None,
+                conclusion=None,
+                created_at=self.now,
+            )
             self.flow.start(FND, alertId=aid)
 
     def need_role(self, actor, role, ent):
@@ -139,21 +177,39 @@ class Buying(Contracts, Substitutes):
     def outbox(self, txn, target, typ, ref, payload, status="SENT"):
         """Writes a message together with the business change. In the prototype it is sent at once. QUEUED: a later step sends it and reads the answer."""
         sent = status == "SENT"
-        self.db.ins("outbound_message", message_id=self.db.next_id("MSG"), txn_id=txn, target=target, message_type=typ, ref_id=ref,
-                    payload=jdump(payload), status=status, attempts=int(sent), error=None, created_at=self.now, sent_at=self.now if sent else None, answered_at=None)
+        self.db.ins(
+            "outbound_message",
+            message_id=self.db.next_id("MSG"),
+            txn_id=txn,
+            target=target,
+            message_type=typ,
+            ref_id=ref,
+            payload=jdump(payload),
+            status=status,
+            attempts=int(sent),
+            error=None,
+            created_at=self.now,
+            sent_at=self.now if sent else None,
+            answered_at=None,
+        )
 
     def account(self, purpose, ent, **case):
         """Group and local account from the table posting_rule. case: line_kind, tax_code, treatment, payment_type."""
         case["ent_code"] = ent
-        fits = [r for r in self.db.q("SELECT * FROM posting_rule WHERE purpose = ? ORDER BY rule_id", purpose)
-                if all(r[k] in ("*", case.get(k)) for k in ("ent_code", "line_kind", "tax_code", "treatment", "payment_type"))]
+        fits = [
+            r
+            for r in self.db.q("SELECT * FROM posting_rule WHERE purpose = ? ORDER BY rule_id", purpose)
+            if all(r[k] in ("*", case.get(k)) for k in ("ent_code", "line_kind", "tax_code", "treatment", "payment_type"))
+        ]
         r = max(fits, key=lambda r: sum(r[k] != "*" for k in case), default=None)
         if not r:
             raise Invalid(f"No posting rule for {purpose.lower().replace('_', ' ')} in {ent}")
         return r["group_acct"], self.default_local(ent, r["group_acct"]) if r["local_acct"] == "*" else r["local_acct"]
 
     def default_local(self, ent, group_acct):
-        la = self.db.val("SELECT local_acct FROM local_acct WHERE ent_code = ? AND group_acct = ? ORDER BY is_default DESC LIMIT 1", ent, group_acct)
+        la = self.db.val(
+            "SELECT local_acct FROM local_acct WHERE ent_code = ? AND group_acct = ? ORDER BY is_default DESC LIMIT 1", ent, group_acct
+        )
         if la is None:
             raise Invalid(f"No local account in {ent} for group account {group_acct}")
         return la
@@ -161,22 +217,43 @@ class Buying(Contracts, Substitutes):
     # ---- budget ------------------------------------------------------------
     def budget_state(self, budget_id):
         b = self.row("budget", "budget_id", budget_id)
-        s = {r["kind"]: r["s"] for r in self.db.q("SELECT kind, SUM(amount_eur) AS s FROM commitment WHERE budget_id = ? GROUP BY kind", budget_id)}
+        s = {
+            r["kind"]: r["s"]
+            for r in self.db.q("SELECT kind, SUM(amount_eur) AS s FROM commitment WHERE budget_id = ? GROUP BY kind", budget_id)
+        }
         b.update(requested=s.get("PRE_ENCUMBRANCE", D0), ordered=s.get("ENCUMBRANCE", D0), actual=s.get("ACTUAL", D0))
         b["available"] = b["amount_eur"] - b["requested"] - b["ordered"] - b["actual"]
         return b
 
     def move(self, budget_id, kind, doc_type, doc_id, amount):
         if budget_id and amount:
-            self.db.ins("commitment", commitment_id=self.db.next_id("CM"), budget_id=budget_id, kind=kind, doc_type=doc_type, doc_id=doc_id,
-                        amount_eur=amount, created_at=self.now)
+            self.db.ins(
+                "commitment",
+                commitment_id=self.db.next_id("CM"),
+                budget_id=budget_id,
+                kind=kind,
+                doc_type=doc_type,
+                doc_id=doc_id,
+                amount_eur=amount,
+                created_at=self.now,
+            )
 
     def balance(self, kind, doc_id, budget_id=None):
-        return self.db.val("SELECT COALESCE(SUM(amount_eur), 0) FROM commitment WHERE kind = ? AND doc_id = ? AND (budget_id = ? OR CAST(? AS VARCHAR) IS NULL)", kind, doc_id, budget_id, budget_id)
+        return self.db.val(
+            "SELECT COALESCE(SUM(amount_eur), 0) FROM commitment WHERE kind = ? AND doc_id = ? AND (budget_id = ? OR CAST(? AS VARCHAR) IS NULL)",
+            kind,
+            doc_id,
+            budget_id,
+            budget_id,
+        )
 
     def budget_of_year(self, budget_id, year):
         """The same budget owner in another fiscal year, None when that budget is not open yet."""
-        return self.db.val("SELECT n.budget_id FROM budget b JOIN budget n USING (dimension, code) WHERE b.budget_id = ? AND n.fiscal_year = ?", budget_id, year)
+        return self.db.val(
+            "SELECT n.budget_id FROM budget b JOIN budget n USING (dimension, code) WHERE b.budget_id = ? AND n.fiscal_year = ?",
+            budget_id,
+            year,
+        )
 
     def check_funds(self, budget_id, amount):
         """Returns (budget with its use or None, OK, OVER, NO_BUDGET or BLOCKED)."""
@@ -189,8 +266,14 @@ class Buying(Contracts, Substitutes):
     def levels(self, ent, amount):
         """Approval levels an amount needs in an entity, lowest first. Level 1 is always needed."""
         day = self.now.date()
-        rows = self.db.q("""SELECT level FROM approval_level WHERE ent_code = ? AND above_eur < ? AND valid_from <= ?
-                            AND (valid_to IS NULL OR valid_to >= ?) ORDER BY level""", ent, amount, day, day)
+        rows = self.db.q(
+            """SELECT level FROM approval_level WHERE ent_code = ? AND above_eur < ? AND valid_from <= ?
+                            AND (valid_to IS NULL OR valid_to >= ?) ORDER BY level""",
+            ent,
+            amount,
+            day,
+            day,
+        )
         return sorted({1} | {r["level"] for r in rows})
 
     def line_up(self, start, requester):
@@ -199,7 +282,7 @@ class Buying(Contracts, Substitutes):
         while p:
             out.append(p)
             p = self.person(p)["manager_id"]
-        out = out[out.index(requester) + 1:] if requester in out else out
+        out = out[out.index(requester) + 1 :] if requester in out else out
         if not out:
             raise Invalid("Nobody stands above the requester. This purchase needs a decision outside the system")
         return out
@@ -207,7 +290,9 @@ class Buying(Contracts, Substitutes):
     def route(self, ent, basis, dptmt, proj, runtime, amount, requester, over_budget):
         """List of (approver, acting, basis, level), never with the requester. See seats() for substitutes.
         Levels add up. Where the reporting line is shorter than the levels, its top manager is the last approver."""
-        start = self.row("project", "proj_code", proj)["owner_id"] if basis == "PROJ" else self.row("dptmt", "dptmt_code", dptmt)["manager_id"]
+        start = (
+            self.row("project", "proj_code", proj)["owner_id"] if basis == "PROJ" else self.row("dptmt", "dptmt_code", dptmt)["manager_id"]
+        )
         ranks = list(zip(self.line_up(start, requester), range(1, max(self.levels(ent, amount)) + 1)))
         if basis == "PROJ":
             steps = [(ranks[0][0], "PROJECT_OWNER", 1)]
@@ -230,8 +315,11 @@ class Buying(Contracts, Substitutes):
         for i, l in enumerate(raw, 1):
             cur = currency
             if l.get("item_id"):
-                item = self.db.one("""SELECT i.*, c.contract_id, k.supplier_id FROM catalogue_item i JOIN catalogue c USING (catalogue_id)
-                                      JOIN contract k USING (contract_id) WHERE item_id = ?""", l["item_id"])
+                item = self.db.one(
+                    """SELECT i.*, c.contract_id, k.supplier_id FROM catalogue_item i JOIN catalogue c USING (catalogue_id)
+                                      JOIN contract k USING (contract_id) WHERE item_id = ?""",
+                    l["item_id"],
+                )
                 if not item:
                     raise Invalid(f"Catalogue item {l['item_id']} does not exist")
                 l = dict(l, description=item["name"], category_code=item["category_code"], unit=item["unit"], unit_price=item["price"])
@@ -243,7 +331,7 @@ class Buying(Contracts, Substitutes):
             try:
                 qty, price = Decimal(str(l["qty"])), Decimal(str(l["unit_price"]))
                 valid = qty.is_finite() and price.is_finite() and qty > 0 and price >= 0
-            except (ArithmeticError, KeyError):
+            except ArithmeticError, KeyError:
                 valid = False
             if not valid or not (l.get("description") or "").strip():
                 raise Invalid(f"Line {i} needs a description, a quantity above zero and a price")
@@ -251,17 +339,36 @@ class Buying(Contracts, Substitutes):
             if cat["treatment"] == "ASSET" and self.eur(price, cur) < self.policy("ASSET_MIN_EUR"):
                 ga = self.account("LOW_VALUE", ent["ent_code"])[0]  # low-value items go straight to P&L
             la = l.get("local_acct") or self.default_local(ent["ent_code"], ga)
-            if not self.db.one("SELECT 1 FROM local_acct WHERE ent_code = ? AND local_acct = ? AND group_acct = ?", ent["ent_code"], la, ga):
+            if not self.db.one(
+                "SELECT 1 FROM local_acct WHERE ent_code = ? AND local_acct = ? AND group_acct = ?", ent["ent_code"], la, ga
+            ):
                 raise Invalid(f"Local account {la} does not belong to group account {ga} in {ent['ent_code']}")
-            lines.append(dict(line_no=i, description=l["description"].strip(), category_code=cat["category_code"], item_id=l.get("item_id"), qty=qty,
-                              unit=l.get("unit") or "each", unit_price=price, net_amount=money(qty * price), group_acct=ga, local_acct=la))
+            lines.append(
+                dict(
+                    line_no=i,
+                    description=l["description"].strip(),
+                    category_code=cat["category_code"],
+                    item_id=l.get("item_id"),
+                    qty=qty,
+                    unit=l.get("unit") or "each",
+                    unit_price=price,
+                    net_amount=money(qty * price),
+                    group_acct=ga,
+                    local_acct=la,
+                )
+            )
         if len(sources) > 1:
             raise Invalid("Order catalogue items of one contract at a time")
         return lines, sources.pop()
 
     def site_of(self, ent, site_id=None):
         """The delivery address: the chosen one, else the default of the entity."""
-        s = self.db.one("SELECT * FROM site WHERE ent_code = ? AND active AND (site_id = ? OR (CAST(? AS VARCHAR) IS NULL AND is_default))", ent, site_id or None, site_id or None)
+        s = self.db.one(
+            "SELECT * FROM site WHERE ent_code = ? AND active AND (site_id = ? OR (CAST(? AS VARCHAR) IS NULL AND is_default))",
+            ent,
+            site_id or None,
+            site_id or None,
+        )
         if not s:
             raise Invalid(f"Choose a delivery address of {ent}")
         return s
@@ -296,7 +403,9 @@ class Buying(Contracts, Substitutes):
         if plan:
             terms, plan = self.price_terms(d.get("price") or {}, plan)
             if terms["price_model"] == "INDEXED":  # adjusted amounts differ, so one line holds their sum
-                lines, framework = self.coded_lines(ent, currency, [dict(d["lines"][0], qty=1, unit_price=sum(s["net_amount"] for s in plan))])
+                lines, framework = self.coded_lines(
+                    ent, currency, [dict(d["lines"][0], qty=1, unit_price=sum(s["net_amount"] for s in plan))]
+                )
         total = sum(l["net_amount"] for l in lines)
         if framework:
             contract_id, sid, currency = framework
@@ -304,11 +413,16 @@ class Buying(Contracts, Substitutes):
             k = self.row("contract", "contract_id", contract_id)
             if not k["start_date"] <= self.now.date() <= k["end_date"]:
                 raise Invalid(f"Framework contract {contract_id} has expired")
-            used = self.db.val("""SELECT COALESCE(SUM(total_net), 0) FROM requisition WHERE contract_id = ?
-                                  AND status NOT IN ('REJECTED', 'BUDGET_BLOCKED')""", contract_id)
+            used = self.db.val(
+                """SELECT COALESCE(SUM(total_net), 0) FROM requisition WHERE contract_id = ?
+                                  AND status NOT IN ('REJECTED', 'BUDGET_BLOCKED')""",
+                contract_id,
+            )
             if used + total > k["ceiling_amount"]:
                 raise Invalid(f"Framework contract {contract_id} has only {k['ceiling_amount'] - used:,.2f} {currency} left")
-        total_eur = self.eur(terms["ceiling_amount"] if plan else total, currency)  # approvers decide on the maximum, not on the expected amount
+        total_eur = self.eur(
+            terms["ceiling_amount"] if plan else total, currency
+        )  # approvers decide on the maximum, not on the expected amount
         year = self.now.year
         budget_eur = self.eur(sum((s["net_amount"] for s in plan if s["due_date"].year == year), D0), currency) if plan else total_eur
         dim, code = ("PROJ", proj) if basis == "PROJ" else ("DPTMT", dptmt)
@@ -327,10 +441,31 @@ class Buying(Contracts, Substitutes):
             advance = Decimal(-1)
         if not 0 <= advance < 100:
             raise Invalid("The advance must be between 0 and 99 percent")
-        steps = [] if result == "BLOCKED" else self.route(ent["ent_code"], basis, dptmt, proj, d.get("approvers"), total_eur, actor, result != "OK")
-        head = dict(ent_code=ent["ent_code"], requester_id=actor, title=d["title"].strip(), justification=d["justification"].strip(), channel=channel,
-                    coding_basis=basis, site_id=site["site_id"], dptmt_code=dptmt, proj_code=proj, supplier_id=supplier and supplier["supplier_id"], contract_id=contract_id,
-                    currency=currency, total_net=total, total_eur=total_eur, payment_type=payment, advance_pct=advance, budget_id=bid, budget_result=result)
+        steps = (
+            []
+            if result == "BLOCKED"
+            else self.route(ent["ent_code"], basis, dptmt, proj, d.get("approvers"), total_eur, actor, result != "OK")
+        )
+        head = dict(
+            ent_code=ent["ent_code"],
+            requester_id=actor,
+            title=d["title"].strip(),
+            justification=d["justification"].strip(),
+            channel=channel,
+            coding_basis=basis,
+            site_id=site["site_id"],
+            dptmt_code=dptmt,
+            proj_code=proj,
+            supplier_id=supplier and supplier["supplier_id"],
+            contract_id=contract_id,
+            currency=currency,
+            total_net=total,
+            total_eur=total_eur,
+            payment_type=payment,
+            advance_pct=advance,
+            budget_id=bid,
+            budget_result=result,
+        )
         return dict(head=head, lines=lines, steps=steps, budget=state, budget_eur=budget_eur, needs_rfq=needs_rfq, terms=terms, plan=plan)
 
     def submit(self, actor, d, scenario=None):
@@ -348,7 +483,18 @@ class Buying(Contracts, Substitutes):
         for l in lines:
             self.db.ins("requisition_line", pr_id=pr, **l)
         if long_term:
-            self.log(actor, "PURCHASER", "Contract terms recorded", txn, h["contract_id"], LTC, "draft_contract", expected=h["total_net"], currency=h["currency"], maximum_eur=h["total_eur"])
+            self.log(
+                actor,
+                "PURCHASER",
+                "Contract terms recorded",
+                txn,
+                h["contract_id"],
+                LTC,
+                "draft_contract",
+                expected=h["total_net"],
+                currency=h["currency"],
+                maximum_eur=h["total_eur"],
+            )
         else:
             self.log(actor, "REQUESTER", "Requisition submitted", txn, pr, R2O, "capture", total=h["total_net"], currency=h["currency"])
         proc = LTC if long_term else R2O
@@ -382,12 +528,31 @@ class Buying(Contracts, Substitutes):
         if rnd == 1:
             chosen, over = v.get("chosen"), pr["budget_result"] != "OK"
         else:  # new round after an award above the approved amount
-            chosen = [r["approver_id"] for r in self.db.q("SELECT approver_id FROM approval_step WHERE pr_id = ? AND round = 1 AND basis = 'PROJECT_RUNTIME' ORDER BY seq", pid)]
+            chosen = [
+                r["approver_id"]
+                for r in self.db.q(
+                    "SELECT approver_id FROM approval_step WHERE pr_id = ? AND round = 1 AND basis = 'PROJECT_RUNTIME' ORDER BY seq", pid
+                )
+            ]
             over = bool(pr["budget_id"]) and self.budget_state(pr["budget_id"])["available"] < 0
-        steps = self.route(pr["ent_code"], pr["coding_basis"], pr["dptmt_code"], pr["proj_code"], chosen, pr["total_eur"], pr["requester_id"], over)
+        steps = self.route(
+            pr["ent_code"], pr["coding_basis"], pr["dptmt_code"], pr["proj_code"], chosen, pr["total_eur"], pr["requester_id"], over
+        )
         for i, (who, act, basis, level) in enumerate(steps, 1):
-            self.db.ins("approval_step", step_id=self.db.next_id("AS"), pr_id=pid, round=rnd, seq=i, approver_id=who, acting_id=act, basis=basis, level=level,
-                        status="PENDING" if i == 1 else "WAITING", decided_at=None, comment=None)
+            self.db.ins(
+                "approval_step",
+                step_id=self.db.next_id("AS"),
+                pr_id=pid,
+                round=rnd,
+                seq=i,
+                approver_id=who,
+                acting_id=act,
+                basis=basis,
+                level=level,
+                status="PENDING" if i == 1 else "WAITING",
+                decided_at=None,
+                comment=None,
+            )
         self.db.upd("requisition", dict(pr_id=pid), status="PENDING_APPROVAL")
         names = [f"{self.pseudonym(a)} ({b.replace('_', ' ').lower()}{f', level {n}' if n else ''})" for _, a, b, n in steps]
         self.sys("Approval route built", pr["txn_id"], pid, proc, node, route=names, round=rnd)
@@ -407,7 +572,13 @@ class Buying(Contracts, Substitutes):
             raise Denied(f"This approval belongs to {self.pseudonym(step['acting_id'])}")
         if not approve and not (comment or "").strip():
             raise Invalid("Give a reason for the rejection")
-        self.db.upd("approval_step", dict(step_id=step["step_id"]), status="APPROVED" if approve else "REJECTED", decided_at=self.now, comment=comment or None)
+        self.db.upd(
+            "approval_step",
+            dict(step_id=step["step_id"]),
+            status="APPROVED" if approve else "REJECTED",
+            decided_at=self.now,
+            comment=comment or None,
+        )
         info = dict(comment=comment or None, basis=step["basis"])
         if step["acting_id"] != step["approver_id"]:
             info["substitute_for"] = self.pseudonym(step["approver_id"])
@@ -455,8 +626,16 @@ class Buying(Contracts, Substitutes):
         if len(suppliers) < 3:
             raise Invalid("Invite at least three suppliers")
         rid = self.db.next_id("RFQ")
-        self.db.ins("rfq", rfq_id=rid, pr_id=pr["pr_id"], buyer_id=actor, due_date=self.now.date() + timedelta(days=int(days)), status="PREPARED",
-                    awarded_supplier_id=None, award_reason=None)
+        self.db.ins(
+            "rfq",
+            rfq_id=rid,
+            pr_id=pr["pr_id"],
+            buyer_id=actor,
+            due_date=self.now.date() + timedelta(days=int(days)),
+            status="PREPARED",
+            awarded_supplier_id=None,
+            award_reason=None,
+        )
         for s in suppliers:
             self.row("supplier", "supplier_id", s)
             self.db.ins("rfq_bid", rfq_id=rid, supplier_id=s, net_amount=None, delivery_days=None, quality_score=None)
@@ -475,9 +654,15 @@ class Buying(Contracts, Substitutes):
         self.tick(days=5)
         for i, b in enumerate(self.db.q("SELECT supplier_id FROM rfq_bid WHERE rfq_id = ? ORDER BY supplier_id", rid)):
             sid, j = b["supplier_id"], i % 3
-            net, days, q = (bids or {}).get(sid) or (money(pr["total_net"] * Decimal(["0.97", "1.02", "1.06"][j])), [40, 28, 21][j], [78, 84, 90][j])
-            self.db.con.execute("UPDATE rfq_bid SET net_amount = ?, delivery_days = ?, quality_score = ? WHERE rfq_id = ? AND supplier_id = ?",
-                                [Decimal(net), days, q, rid, sid])
+            net, days, q = (bids or {}).get(sid) or (
+                money(pr["total_net"] * Decimal(["0.97", "1.02", "1.06"][j])),
+                [40, 28, 21][j],
+                [78, 84, 90][j],
+            )
+            self.db.con.execute(
+                "UPDATE rfq_bid SET net_amount = ?, delivery_days = ?, quality_score = ? WHERE rfq_id = ? AND supplier_id = ?",
+                [Decimal(net), days, q, rid, sid],
+            )
             self.log(sid, "SUPPLIER", "Offer received", txn, rid, RFQ, "submit_bid", net=net, delivery_days=days)
         self.db.upd("rfq", dict(rfq_id=rid), status="BIDS_IN")
         self.flow.signal(RFQ, "submit_bid", txnId=txn)
@@ -509,7 +694,9 @@ class Buying(Contracts, Substitutes):
         txn = v["txnId"]
         pr = self.row("requisition", "txn_id", txn)
         pid = pr["pr_id"]
-        bid = self.db.one("SELECT b.* FROM rfq_bid b JOIN rfq r ON r.rfq_id = b.rfq_id AND r.awarded_supplier_id = b.supplier_id WHERE r.pr_id = ?", pid)
+        bid = self.db.one(
+            "SELECT b.* FROM rfq_bid b JOIN rfq r ON r.rfq_id = b.rfq_id AND r.awarded_supplier_id = b.supplier_id WHERE r.pr_id = ?", pid
+        )
         self.sys("Award recorded", txn, bid["rfq_id"], RFQ, "record_award", net=bid["net_amount"])
         old, new = pr["total_net"], bid["net_amount"]
         rest, lines = new, self.db.q("SELECT * FROM requisition_line WHERE pr_id = ? ORDER BY line_no", pid)
@@ -520,7 +707,14 @@ class Buying(Contracts, Substitutes):
         new_eur, approved_eur = self.eur(new, pr["currency"]), pr["total_eur"]
         self.move(pr["budget_id"], "PRE_ENCUMBRANCE", "PR", pid, new_eur - approved_eur)
         above = new_eur > approved_eur
-        self.db.upd("requisition", dict(pr_id=pid), supplier_id=bid["supplier_id"], total_net=new, total_eur=new_eur, status="SUBMITTED" if above else "APPROVED")
+        self.db.upd(
+            "requisition",
+            dict(pr_id=pid),
+            supplier_id=bid["supplier_id"],
+            total_net=new,
+            total_eur=new_eur,
+            status="SUBMITTED" if above else "APPROVED",
+        )
         return dict(awardAboveApproval=above)
 
     # ---- order and receipt -------------------------------------------------
@@ -537,16 +731,42 @@ class Buying(Contracts, Substitutes):
         pid = pr["pr_id"]
         s = self.row("supplier", "supplier_id", pr["supplier_id"])
         po = self.db.next_id("PO")
-        self.db.ins("purchase_order", po_id=po, txn_id=txn, pr_id=pid, ent_code=pr["ent_code"], supplier_id=s["supplier_id"], site_id=pr["site_id"], buyer_id=buyer,
-                    currency=pr["currency"], total_net=pr["total_net"], payment_type=pr["payment_type"], payment_terms_days=s["payment_terms_days"],
-                    advance_pct=pr["advance_pct"], status="SENT", sent_at=self.now)
+        self.db.ins(
+            "purchase_order",
+            po_id=po,
+            txn_id=txn,
+            pr_id=pid,
+            ent_code=pr["ent_code"],
+            supplier_id=s["supplier_id"],
+            site_id=pr["site_id"],
+            buyer_id=buyer,
+            currency=pr["currency"],
+            total_net=pr["total_net"],
+            payment_type=pr["payment_type"],
+            payment_terms_days=s["payment_terms_days"],
+            advance_pct=pr["advance_pct"],
+            status="SENT",
+            sent_at=self.now,
+        )
         copy = ("line_no", "description", "category_code", "qty", "unit", "unit_price", "net_amount", "group_acct", "local_acct")
         for l in self.db.q("SELECT * FROM requisition_line WHERE pr_id = ? ORDER BY line_no", pid):
             self.db.ins("po_line", po_id=po, **{k: l[k] for k in copy}, qty_received=D0, qty_invoiced=D0)
         self.db.upd("requisition", dict(pr_id=pid), status="ORDERED")
         self.release_budget(pr)
         self.move(pr["budget_id"], "ENCUMBRANCE", "PO", po, pr["total_eur"])
-        self.outbox(txn, "SUPPLIER", "ORDER_" + s["order_channel"], po, dict(order=po, supplier=s["name"], deliver_to=self.row("site", "site_id", pr["site_id"])["address"], total=pr["total_net"], currency=pr["currency"]))
+        self.outbox(
+            txn,
+            "SUPPLIER",
+            "ORDER_" + s["order_channel"],
+            po,
+            dict(
+                order=po,
+                supplier=s["name"],
+                deliver_to=self.row("site", "site_id", pr["site_id"])["address"],
+                total=pr["total_net"],
+                currency=pr["currency"],
+            ),
+        )
         self.sys("Order created and sent", txn, po, R2O, "create_po", channel=s["order_channel"], automatic=buyer is None)
         self.sys("Order complete", txn, po, R2O, "end_ordered")
         self.flow.start(RCV, txnId=txn)
@@ -581,11 +801,30 @@ class Buying(Contracts, Substitutes):
         rid = self.db.next_id("GR")
         if not returned:
             self.log(po["supplier_id"], "SUPPLIER", "Delivered", txn, po["po_id"], RCV, "deliver")
-        self.db.ins("receipt", receipt_id=rid, po_id=po["po_id"], received_by=actor, on_behalf_of=me if absent else None, received_at=self.now, note=note)
+        self.db.ins(
+            "receipt",
+            receipt_id=rid,
+            po_id=po["po_id"],
+            received_by=actor,
+            on_behalf_of=me if absent else None,
+            received_at=self.now,
+            note=note,
+        )
         for n, q in rec.items():
             self.db.ins("receipt_line", receipt_id=rid, line_no=n, qty=q)
             self.db.con.execute("UPDATE po_line SET qty_received = qty_received + ? WHERE po_id = ? AND line_no = ?", [q, po["po_id"], n])
-        self.log(actor, "REQUESTER", "Goods returned" if returned else "Receipt confirmed", txn, rid, RCV, "confirm", quantities=rec, note=note, **absent)
+        self.log(
+            actor,
+            "REQUESTER",
+            "Goods returned" if returned else "Receipt confirmed",
+            txn,
+            rid,
+            RCV,
+            "confirm",
+            quantities=rec,
+            note=note,
+            **absent,
+        )
         if returned:  # the delivery process has ended; a return only reopens quantities for the credit note
             self.sys("Order and accrual updated", txn, po["po_id"], RCV, "update_order", complete=False)
             return

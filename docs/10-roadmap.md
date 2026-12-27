@@ -58,7 +58,17 @@ A second review (`FABLE_REVIEW.md`) found errors and gaps. They are corrected in
 | E | Data model | [36](https://github.com/syrom/P2P-concept/issues/36) | Done. Larger changes are [proposals](03-data-model.md#proposed-changes) |
 | F | Documents | [37](https://github.com/syrom/P2P-concept/issues/37) | Done |
 | G | Prototype safety | [38](https://github.com/syrom/P2P-concept/issues/38) | Done |
-| H | Tests, CI and repository | [39](https://github.com/syrom/P2P-concept/issues/39) | Open |
+| H | Tests, CI and repository | [39](https://github.com/syrom/P2P-concept/issues/39) | Done. The settings on GitHub below are a step of the owner |
+
+### Settings on GitHub
+
+Only the owner can switch these on (**Settings** of the repository). Nothing in the repository depends on them, but without them the rules are an agreement and not a lock.
+
+| Setting | Why |
+| --- | --- |
+| Branch rule for `main`: pull request and green checks required, no direct or forced push | Today anybody with write access can push to `main` |
+| Private vulnerability reporting | `SECURITY.md` points to it |
+| Secret scanning with push protection | Refuses a secret before it is public. The check in CI finds it only afterwards |
 
 ## Waiting for COMP or a third party
 

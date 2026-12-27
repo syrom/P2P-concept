@@ -1,4 +1,5 @@
 """Long-term contracts by use and with an index: price terms, approved maximum, budget, corrections, changes."""
+
 from datetime import date
 from decimal import Decimal as D
 
@@ -14,8 +15,19 @@ INDEX = dict(model="INDEXED", index_code="ILAT", base_period="2025-Q2", first_re
 
 
 def need(e, amount=1000, count=2, price=USE, months=1, start=date(2026, 11, 1), **kw):
-    return dict(title="Contract", justification="Test", supplier_id="S-ENERGIE", dptmt_code="FR-OPS", payment_type="RECURRING", price=price,
-                schedule=e.schedule(start, months, count, amount), lines=[line("Contract", "ENERGY", count, amount)]) | kw
+    return (
+        dict(
+            title="Contract",
+            justification="Test",
+            supplier_id="S-ENERGIE",
+            dptmt_code="FR-OPS",
+            payment_type="RECURRING",
+            price=price,
+            schedule=e.schedule(start, months, count, amount),
+            lines=[line("Contract", "ENERGY", count, amount)],
+        )
+        | kw
+    )
 
 
 def december(e):
@@ -62,7 +74,13 @@ def post(e, txn):
 
 def ordered(e, cid):
     """Open budget commitment per year."""
-    return {r["y"]: r["s"] for r in e.db.q("SELECT fiscal_year AS y, SUM(commitment.amount_eur) AS s FROM commitment JOIN budget USING (budget_id) WHERE kind = 'ENCUMBRANCE' AND doc_id = ? GROUP BY 1", cid)}
+    return {
+        r["y"]: r["s"]
+        for r in e.db.q(
+            "SELECT fiscal_year AS y, SUM(commitment.amount_eur) AS s FROM commitment JOIN budget USING (budget_id) WHERE kind = 'ENCUMBRANCE' AND doc_id = ? GROUP BY 1",
+            cid,
+        )
+    }
 
 
 def plan(e, cid):
@@ -70,10 +88,22 @@ def plan(e, cid):
 
 
 # ---- terms ---------------------------------------------------------------------
-@pytest.mark.parametrize("price,text", [
-    (dict(model="VARIABLE"), "accepted difference"), (dict(USE, range_pct=51), "at most 50"), (dict(USE, range_pct="NaN"), "accepted difference"), (dict(USE, ceiling=1999), "below the expected total"),
-    (dict(INDEX, index_code="X"), "Choose an index"), (dict(INDEX, base_period="2020-Q1"), "base quarter"), (dict(INDEX, max_increase_pct=11), "between 0 and 10"),
-    (dict(INDEX, first_revision="2026-10-01"), "before the first instalment"), (dict(INDEX, first_revision="soon"), "first adjustment"), (dict(INDEX, max_increase_pct=0), "below the expected total"), (dict(model="X"), "how the price is set")])
+@pytest.mark.parametrize(
+    "price,text",
+    [
+        (dict(model="VARIABLE"), "accepted difference"),
+        (dict(USE, range_pct=51), "at most 50"),
+        (dict(USE, range_pct="NaN"), "accepted difference"),
+        (dict(USE, ceiling=1999), "below the expected total"),
+        (dict(INDEX, index_code="X"), "Choose an index"),
+        (dict(INDEX, base_period="2020-Q1"), "base quarter"),
+        (dict(INDEX, max_increase_pct=11), "between 0 and 10"),
+        (dict(INDEX, first_revision="2026-10-01"), "before the first instalment"),
+        (dict(INDEX, first_revision="soon"), "first adjustment"),
+        (dict(INDEX, max_increase_pct=0), "below the expected total"),
+        (dict(model="X"), "how the price is set"),
+    ],
+)
 def test_price_terms_are_checked(fresh, price, text):
     with pytest.raises(Invalid, match=text):
         one(fresh, Engine.submit, "marc", need(fresh, price=price))
@@ -144,11 +174,20 @@ def test_two_open_invoices_count_together(fresh):
 def test_change_needs_the_levels_of_the_new_maximum(fresh):
     txn, cid = run(fresh, amount=1900, count=12)
     new = one(fresh, Engine.raise_ceiling, "marc", cid, dict(ceiling=101000, amount=2000, reason="Second line"))
-    assert [r["level"] for r in fresh.db.q("SELECT s.level FROM approval_step s JOIN requisition USING (pr_id) WHERE txn_id = ? ORDER BY seq", new)] == [1, 2, 3]
+    assert [
+        r["level"]
+        for r in fresh.db.q("SELECT s.level FROM approval_step s JOIN requisition USING (pr_id) WHERE txn_id = ? ORDER BY seq", new)
+    ] == [1, 2, 3]
     assert contract(fresh, txn)["base_amount"] == 1900, "nothing changes before the approval"
     play(fresh, new)
     assert plan(fresh, cid) == [2000] * 12 and ordered(fresh, cid) == {2026: 4000, 2027: 20000}
-    assert fresh.db.val("SELECT COALESCE(SUM(amount_eur), 0) FROM commitment WHERE kind = 'PRE_ENCUMBRANCE' AND doc_id = (SELECT pr_id FROM requisition WHERE txn_id = ?)", new) == 0
+    assert (
+        fresh.db.val(
+            "SELECT COALESCE(SUM(amount_eur), 0) FROM commitment WHERE kind = 'PRE_ENCUMBRANCE' AND doc_id = (SELECT pr_id FROM requisition WHERE txn_id = ?)",
+            new,
+        )
+        == 0
+    )
 
 
 def test_a_declined_change_leaves_the_contract_alone(fresh):
@@ -159,9 +198,16 @@ def test_a_declined_change_leaves_the_contract_alone(fresh):
     one(fresh, Engine.raise_ceiling, "marc", cid, dict(ceiling=9000, reason="Asked again"))
 
 
-@pytest.mark.parametrize("who,p,error,text", [
-    ("camille", dict(ceiling=9000, reason="x"), Denied, "."), ("marc", dict(ceiling=2400, reason="x"), Invalid, "must be above"), ("marc", dict(ceiling=9000), Invalid, "reason"),
-    ("marc", dict(ceiling="Infinity", reason="x"), Invalid, "new maximum"), ("marc", dict(ceiling=3000, amount=2000, reason="x"), Invalid, "does not cover")])
+@pytest.mark.parametrize(
+    "who,p,error,text",
+    [
+        ("camille", dict(ceiling=9000, reason="x"), Denied, "."),
+        ("marc", dict(ceiling=2400, reason="x"), Invalid, "must be above"),
+        ("marc", dict(ceiling=9000), Invalid, "reason"),
+        ("marc", dict(ceiling="Infinity", reason="x"), Invalid, "new maximum"),
+        ("marc", dict(ceiling=3000, amount=2000, reason="x"), Invalid, "does not cover"),
+    ],
+)
 def test_who_may_ask_for_a_change(fresh, who, p, error, text):
     _, cid = run(fresh)
     with pytest.raises(error, match=text):
@@ -200,7 +246,9 @@ def test_index_moves_plan_and_budget_both_ways(fresh):
     # Third quarter 2026 is not published at the start of the demo, so the base amount stays.
     assert plan(fresh, cid) == [12000] * 8
     december(fresh)
-    assert one(fresh, Engine.record_index, "claire", dict(index_code="ILAT", period="2026-Q3", value="138.82", published_on="2026-12-16")) >= 1
+    assert (
+        one(fresh, Engine.record_index, "claire", dict(index_code="ILAT", period="2026-Q3", value="138.82", published_on="2026-12-16")) >= 1
+    )
     first = D("12153.21")  # 12,000 x 138.82 / 137.07
     assert plan(fresh, cid) == [first] * 8
     assert ordered(fresh, cid) == {2026: first, 2027: first * 4}, "2028 has no budget in the demo data"
@@ -226,9 +274,18 @@ def test_index_invoice_and_missing_value(fresh):
 GOOD = dict(index_code="ILAT", period="2026-Q3", value="138.82", published_on="2026-12-16")
 
 
-@pytest.mark.parametrize("who,change,error,text", [
-    ("marc", {}, Denied, "Only accountants"), ("claire", dict(period="2026-Q2"), Invalid, "already recorded"), ("claire", dict(period="2026-Q5"), Invalid, "quarter"),
-    ("claire", dict(value="1388.2"), Invalid, "previous quarter"), ("claire", dict(value="-1"), Invalid, "previous quarter"), ("claire", dict(published_on="2026-12-24"), Invalid, "future"), ("claire", dict(published_on="2026-09-01"), Invalid, "after the quarter")])
+@pytest.mark.parametrize(
+    "who,change,error,text",
+    [
+        ("marc", {}, Denied, "Only accountants"),
+        ("claire", dict(period="2026-Q2"), Invalid, "already recorded"),
+        ("claire", dict(period="2026-Q5"), Invalid, "quarter"),
+        ("claire", dict(value="1388.2"), Invalid, "previous quarter"),
+        ("claire", dict(value="-1"), Invalid, "previous quarter"),
+        ("claire", dict(published_on="2026-12-24"), Invalid, "future"),
+        ("claire", dict(published_on="2026-09-01"), Invalid, "after the quarter"),
+    ],
+)
 def test_index_values_are_protected(fresh, who, change, error, text):
     december(fresh)
     with pytest.raises(error, match=text):

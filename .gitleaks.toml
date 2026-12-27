@@ -1,0 +1,6 @@
+# Secret scan. The one exception is a made-up request key in the tests.
+[extend]
+useDefault = true
+
+[allowlist]
+regexes = ['''0123456789abcdef0123''']

@@ -4,6 +4,7 @@ Nothing is sent while a database transaction is open. Persons' decisions are que
 with the business change; pump() sends them and carries out the automatic steps Flowable asks for. After a crash
 everything is repeated safely: found targets and finished jobs are stored before the engine is told.
 """
+
 import base64
 import hashlib
 import http.client
@@ -75,8 +76,19 @@ class Flowable(BuiltIn):
     # ---- called by the business rules, inside their transaction ---------------
     def queue(self, action, process, node, v, assignee=None):
         db = self.e.db
-        db.ins("process_command", seq=(db.val("SELECT MAX(seq) FROM process_command") or 0) + 1, business_key=v.get("txnId") or v.get("alertId") or v.get("delegationId") or v.get("readingId") or process, action=action,
-               process_id=process, node_id=node, assignee_id=assignee, variables=json.dumps(v), target_id=None, status="QUEUED", created_at=self.e.now)
+        db.ins(
+            "process_command",
+            seq=(db.val("SELECT MAX(seq) FROM process_command") or 0) + 1,
+            business_key=v.get("txnId") or v.get("alertId") or v.get("delegationId") or v.get("readingId") or process,
+            action=action,
+            process_id=process,
+            node_id=node,
+            assignee_id=assignee,
+            variables=json.dumps(v),
+            target_id=None,
+            status="QUEUED",
+            created_at=self.e.now,
+        )
         self.dirty = True
         self.controls = self.controls or process in ("supervision", "log_seal")
 
@@ -111,7 +123,14 @@ class Flowable(BuiltIn):
             with self.e.db.lock:
                 busy = self.e.db.one("SELECT 1 FROM process_command WHERE status = 'QUEUED'") or self.e.db.one(IN_MOTION)
             # A control run belongs to no purchase and consists of automatic steps only.
-            if not busy and self.controls and any(self.rest("GET", f"/service/runtime/process-instances?size=1&processDefinitionKey={k}")["total"] for k in ("supervision", "log_seal")):
+            if (
+                not busy
+                and self.controls
+                and any(
+                    self.rest("GET", f"/service/runtime/process-instances?size=1&processDefinitionKey={k}")["total"]
+                    for k in ("supervision", "log_seal")
+                )
+            ):
                 busy = True
             if not busy:
                 self.dirty = self.controls = False
@@ -145,7 +164,12 @@ class Flowable(BuiltIn):
                 if time.monotonic() - self.missing.setdefault(c["seq"], time.monotonic()) > LOST_AFTER:
                     with db.tx():
                         db.upd("process_command", dict(seq=c["seq"]), status="FAILED")
-                        self.e.alert("Process out of step", "HIGH", c["business_key"] if c["business_key"].startswith("T-") else None, f"Flowable does not wait at {c['process_id']}.{c['node_id']} (command {c['seq']})")
+                        self.e.alert(
+                            "Process out of step",
+                            "HIGH",
+                            c["business_key"] if c["business_key"].startswith("T-") else None,
+                            f"Flowable does not wait at {c['process_id']}.{c['node_id']} (command {c['seq']})",
+                        )
         return n
 
     def mark(self, c, **values):
@@ -153,10 +177,28 @@ class Flowable(BuiltIn):
             db.upd("process_command", dict(seq=c["seq"]), **values)
 
     def do_start(self, c, v):
-        if c["target_id"] and self.rest("POST", "/service/query/historic-process-instances", dict(processDefinitionKey=c["process_id"], variables=[dict(name="commandId", value=c["seq"], operation="equals", type="long")]))["data"]:
+        if (
+            c["target_id"]
+            and self.rest(
+                "POST",
+                "/service/query/historic-process-instances",
+                dict(
+                    processDefinitionKey=c["process_id"],
+                    variables=[dict(name="commandId", value=c["seq"], operation="equals", type="long")],
+                ),
+            )["data"]
+        ):
             return True  # an earlier attempt reached the engine
         self.mark(c, target_id="SENT")
-        self.rest("POST", "/service/runtime/process-instances", dict(processDefinitionKey=c["process_id"], businessKey=c["business_key"], variables=pack(v) + [dict(name="commandId", value=c["seq"], type="long")]))
+        self.rest(
+            "POST",
+            "/service/runtime/process-instances",
+            dict(
+                processDefinitionKey=c["process_id"],
+                businessKey=c["business_key"],
+                variables=pack(v) + [dict(name="commandId", value=c["seq"], type="long")],
+            ),
+        )
         return True
 
     def where(self, process, v):
@@ -166,7 +208,11 @@ class Flowable(BuiltIn):
     def do_complete(self, c, v):
         target = c["target_id"]
         if not target:
-            q = dict(self.where(c["process_id"], v), taskDefinitionKey=c["node_id"], **(dict(assignee=c["assignee_id"]) if c["assignee_id"] and c["node_id"].startswith("approve") else {}))
+            q = dict(
+                self.where(c["process_id"], v),
+                taskDefinitionKey=c["node_id"],
+                **(dict(assignee=c["assignee_id"]) if c["assignee_id"] and c["node_id"].startswith("approve") else {}),
+            )
             found = self.rest("POST", "/service/query/tasks", q)["data"]
             if not found:
                 return False
@@ -180,7 +226,9 @@ class Flowable(BuiltIn):
         found = self.rest("POST", "/service/query/tasks", dict(self.where(c["process_id"], v), taskDefinitionKey=c["node_id"]))["data"]
         if not found:
             return False
-        self.rest("PUT", f"/service/runtime/process-instances/{found[0]['processInstanceId']}/variables", pack(dict(approvers=v["approvers"])))
+        self.rest(
+            "PUT", f"/service/runtime/process-instances/{found[0]['processInstanceId']}/variables", pack(dict(approvers=v["approvers"]))
+        )
         self.rest("PUT", f"/service/runtime/tasks/{found[0]['id']}", dict(assignee=c["assignee_id"]))
         return True
 
@@ -208,16 +256,31 @@ class Flowable(BuiltIn):
 
     def move_timer(self, process, v):
         key = KEYS.get(process, "txnId")
-        for p in self.rest("POST", "/service/query/process-instances", dict(processDefinitionKey=process, variables=[dict(name=key, value=v[key], operation="equals")]))["data"]:
+        for p in self.rest(
+            "POST",
+            "/service/query/process-instances",
+            dict(processDefinitionKey=process, variables=[dict(name=key, value=v[key], operation="equals")]),
+        )["data"]:
             for t in self.rest("GET", f"/service/management/timer-jobs?processInstanceId={p['id']}")["data"]:
                 self.rest("POST", f"/service/management/timer-jobs/{t['id']}", dict(action="move"))
 
     # ---- automatic steps --------------------------------------------------------
     def work(self):
-        topics = {j["processDefinitionId"].split(":")[0] + "." + j["elementId"] for j in self.rest("GET", "/external-job-api/jobs?size=100")["data"] if not j["lockOwner"] or j["lockOwner"] == WORKER}
+        topics = {
+            j["processDefinitionId"].split(":")[0] + "." + j["elementId"]
+            for j in self.rest("GET", "/external-job-api/jobs?size=100")["data"]
+            if not j["lockOwner"] or j["lockOwner"] == WORKER
+        }
         n = 0
         for topic in sorted(topics):
-            for job in self.rest("POST", "/external-job-api/acquire/jobs", dict(topic=topic, lockDuration=f"PT{JOB_LOCK}S", numberOfTasks=10, workerId=WORKER)) or []:
+            for job in (
+                self.rest(
+                    "POST",
+                    "/external-job-api/acquire/jobs",
+                    dict(topic=topic, lockDuration=f"PT{JOB_LOCK}S", numberOfTasks=10, workerId=WORKER),
+                )
+                or []
+            ):
                 n += self.carry_out(job, *topic.split("."))
         return n
 
@@ -237,11 +300,17 @@ class Flowable(BuiltIn):
             if not left:
                 with db.tx():
                     self.e.alert("Process step failed", "HIGH", v.get("txnId"), f"{process}.{node}: {x}")
-            self.rest("POST", f"/external-job-api/acquire/jobs/{job['id']}/fail", dict(workerId=WORKER, errorMessage=str(x)[:500], retries=left, retryTimeout="PT5S"))
+            self.rest(
+                "POST",
+                f"/external-job-api/acquire/jobs/{job['id']}/fail",
+                dict(workerId=WORKER, errorMessage=str(x)[:500], retries=left, retryTimeout="PT5S"),
+            )
             return 1
         for last in (False, True):  # a second try saves the wait for the lock to end; None: the first one had arrived
             try:
-                self.rest("POST", f"/external-job-api/acquire/jobs/{job['id']}/complete", dict(workerId=WORKER, variables=pack(json.loads(saved))))
+                self.rest(
+                    "POST", f"/external-job-api/acquire/jobs/{job['id']}/complete", dict(workerId=WORKER, variables=pack(json.loads(saved)))
+                )
                 break
             except ConnectionError:
                 if last:
@@ -276,13 +345,17 @@ class Flowable(BuiltIn):
         with db.lock:
             seq = db.val("SELECT MAX(seq) FROM event_log") or 0
         time.sleep(catch_up)
-        keys = {p["id"]: (p["processDefinitionId"].split(":")[0], unpack(p["variables"])) for p in self.rows("/service/query/process-instances", includeProcessVariables=True)}
+        keys = {
+            p["id"]: (p["processDefinitionId"].split(":")[0], unpack(p["variables"]))
+            for p in self.rows("/service/query/process-instances", includeProcessVariables=True)
+        }
         out = self.person_steps()
 
         def add(instance, node):
             if instance in keys:
                 process, v = keys[instance]
                 out.add((process, node, v.get(KEYS.get(process, "txnId"))))
+
         for node in RECEIVE:
             for x in self.rows("/service/query/executions", activityId=node):
                 add(x["processInstanceId"], TIMERS if node == "await_invoice" else node)
@@ -305,7 +378,13 @@ class Flowable(BuiltIn):
         with zipfile.ZipFile(buf, "w") as z:
             for f in files:
                 z.write(f, f.stem + ".bpmn20.xml")
-        raw = (f'--{mark}\r\nContent-Disposition: form-data; name="file"; filename="{name}.zip"\r\nContent-Type: application/zip\r\n\r\n').encode() + buf.getvalue() + f"\r\n--{mark}--\r\n".encode()
+        raw = (
+            (
+                f'--{mark}\r\nContent-Disposition: form-data; name="file"; filename="{name}.zip"\r\nContent-Type: application/zip\r\n\r\n'
+            ).encode()
+            + buf.getvalue()
+            + f"\r\n--{mark}--\r\n".encode()
+        )
         self.rest("POST", "/service/repository/deployments", raw=raw, ctype=f"multipart/form-data; boundary={mark}")
 
     def prepare(self, fresh, wait=120):
@@ -315,16 +394,19 @@ class Flowable(BuiltIn):
             try:
                 known = self.rest("GET", "/service/history/historic-process-instances?size=1")["total"]  # running or finished
                 break
-            except (ConnectionError, RuntimeError):
+            except ConnectionError, RuntimeError:
                 if time.monotonic() > end:
                     raise
                 time.sleep(1)
         if fresh and known:
-            raise RuntimeError(f"The P2P database is new but Flowable still holds {known} processes. Empty both together, for example with: docker compose down -v")
+            raise RuntimeError(
+                f"The P2P database is new but Flowable still holds {known} processes. Empty both together, for example with: docker compose down -v"
+            )
         self.deploy()
 
     def keep_working(self, every=1.0):
         """Background thread: due dates, retries and everything a request did not finish."""
+
         def loop():
             while True:
                 try:
@@ -333,4 +415,5 @@ class Flowable(BuiltIn):
                 except Exception as x:  # the engine may be restarting; the queue is kept
                     log.warning("%s", x)
                 time.sleep(every)
+
         threading.Thread(target=loop, daemon=True, name="p2p-flowable").start()

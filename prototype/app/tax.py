@@ -3,6 +3,7 @@
 The key of a rule is the place: where the supply takes place, where the supplier is, goods or service, and what is bought.
 The most specific key wins as a whole. Its rows, one per tax component, are never mixed with those of a wider key.
 """
+
 from decimal import ROUND_HALF_UP, Decimal
 
 EU = set("AT BE BG CY CZ DE DK EE ES FI FR GR HR HU IE IT LT LU LV MT NL PL PT RO SE SI SK".split())
@@ -28,12 +29,27 @@ def rules_for(db, ent, place, supplier, category, day):
     Tax of a country in which the entity is not registered cannot be deducted there, so a foreign place has no rule either."""
     if place["country"] != ent["country"]:
         return []
-    fits = dict(place_region=[place["region"]], supplier_from=[supplier["country"], group(place, supplier)], supplier_region=[supplier["state_province"]], supply_type=[category["supply_type"]])
-    rows = [r for r in db.q("SELECT * FROM tax_rule WHERE place_country = ? AND tax_category = ? AND valid_from <= ? AND (valid_to IS NULL OR valid_to >= ?) ORDER BY component, rule_id",
-                            place["country"], category["tax_category"], day, day) if all(r[k] == ANY or r[k] in fits[k] for k in KEY)]
+    fits = dict(
+        place_region=[place["region"]],
+        supplier_from=[supplier["country"], group(place, supplier)],
+        supplier_region=[supplier["state_province"]],
+        supply_type=[category["supply_type"]],
+    )
+    rows = [
+        r
+        for r in db.q(
+            "SELECT * FROM tax_rule WHERE place_country = ? AND tax_category = ? AND valid_from <= ? AND (valid_to IS NULL OR valid_to >= ?) ORDER BY component, rule_id",
+            place["country"],
+            category["tax_category"],
+            day,
+            day,
+        )
+        if all(r[k] == ANY or r[k] in fits[k] for k in KEY)
+    ]
 
     def rank(r):
         return tuple(0 if r[k] == ANY else len(fits[k]) - fits[k].index(r[k]) for k in KEY)
+
     best = max(map(rank, rows), default=None)
     return [r for r in rows if rank(r) == best]
 
@@ -46,8 +62,20 @@ def compute(rules, net, supplier):
         if treatment == "SALES_TAX" and not supplier["charges_us_tax"]:
             treatment = "USE_TAX"  # the buyer owes the tax when the supplier did not collect it
         tax = money(net * r["rate"] / 100)
-        out.append(dict(component=r["component"], tax_code=r["tax_code"], treatment=treatment, rate=r["rate"], base_amount=net,
-                        tax_amount=tax, charged_amount=D0, recoverable_amount=money(tax * r["recoverable_pct"] / 100), recoverable_pct=r["recoverable_pct"], legal_ref=r["legal_ref"]))
+        out.append(
+            dict(
+                component=r["component"],
+                tax_code=r["tax_code"],
+                treatment=treatment,
+                rate=r["rate"],
+                base_amount=net,
+                tax_amount=tax,
+                charged_amount=D0,
+                recoverable_amount=money(tax * r["recoverable_pct"] / 100),
+                recoverable_pct=r["recoverable_pct"],
+                legal_ref=r["legal_ref"],
+            )
+        )
     return out
 
 
@@ -103,6 +131,7 @@ def settle(lines, taxes, stated, trusted):
     def by_invoice(t, l, same):  # the rate printed on the line, split between the components of the line as in the rule
         rates = sum((x["rate"] for x in same), D0)
         return l["net_amount"] * l["tax_charged_rate"] * (t["rate"] / rates if rates else Decimal(1) / len(same))
+
     ways = (lambda t, l, same: t["tax_amount"] if t["treatment"] not in SELF_ASSESSED else D0,) if trusted else ()
     ways += (by_invoice, lambda t, l, same: abs(l["net_amount"]) / len(same), lambda t, l, same: Decimal(1))
     parts = spread(stated, next(w for w in map(weight, ways) if sum(w)))

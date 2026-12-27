@@ -3,6 +3,7 @@
 Two rules hold everywhere. A substitute never gets a right the absent person did not have, and nobody
 fills two places in one purchase because of a substitution.
 """
+
 from datetime import date
 
 from .errors import Denied, Invalid
@@ -24,7 +25,13 @@ class Substitutes:
     def substitute(self, task, pid):
         """The substitute who is active today, or None."""
         day = self.now.date()
-        return self.db.val("SELECT delegate_id FROM delegation WHERE task = ? AND delegator_id = ? AND status = 'ACTIVE' AND valid_from <= ? AND valid_to >= ?", task, pid, day, day)
+        return self.db.val(
+            "SELECT delegate_id FROM delegation WHERE task = ? AND delegator_id = ? AND status = 'ACTIVE' AND valid_from <= ? AND valid_to >= ?",
+            task,
+            pid,
+            day,
+            day,
+        )
 
     def acting(self, approver, requester):
         """The substitute, unless this is the requester or one of the requester's own staff."""
@@ -46,6 +53,7 @@ class Substitutes:
 
                 def stands(x):
                     return x if x in apart else self.acting(x, requester)
+
                 taken = {s[1]: s for s in [*decided, *out]}
                 act = stands(p)
                 same = taken.get(act)
@@ -54,11 +62,17 @@ class Substitutes:
                         same[3] = max(same[3] or 0, level or 0) or None  # one decision covers both, the higher level counts
                         continue
                 elif same:
-                    up = next((m for m in self.managers(p) if m != requester and requester not in self.managers(m) and stands(m) not in taken), None)
+                    up = next(
+                        (m for m in self.managers(p) if m != requester and requester not in self.managers(m) and stands(m) not in taken),
+                        None,
+                    )
                     if up:
                         p, act = up, stands(up)
                     else:
-                        clash = next((s[0] for s in [[p, act], same, *reversed(out)] if s[0] != s[1] and s[0] not in apart and s not in decided), None)
+                        clash = next(
+                            (s[0] for s in [[p, act], same, *reversed(out)] if s[0] != s[1] and s[0] not in apart and s not in decided),
+                            None,
+                        )
                         if clash:
                             break
                         act = p
@@ -70,11 +84,20 @@ class Substitutes:
     # ---- routes that have already started ------------------------------------
     def seating(self, pr):
         """Open steps of the running round with the persons who should decide them today: [(step, seat)]."""
-        rows = self.db.q("""SELECT * FROM approval_step s WHERE pr_id = ? AND round = (SELECT MAX(round) FROM approval_step x WHERE x.pr_id = s.pr_id)
-                            AND status IN ('APPROVED', 'PENDING', 'WAITING') ORDER BY seq""", pr["pr_id"])
+        rows = self.db.q(
+            """SELECT * FROM approval_step s WHERE pr_id = ? AND round = (SELECT MAX(round) FROM approval_step x WHERE x.pr_id = s.pr_id)
+                            AND status IN ('APPROVED', 'PENDING', 'WAITING') ORDER BY seq""",
+            pr["pr_id"],
+        )
         decided = [[r["approver_id"], r["acting_id"], r["basis"], r["level"]] for r in rows if r["status"] == "APPROVED"]
         open_ = [r for r in rows if r["status"] != "APPROVED"]
-        return list(zip(open_, self.seats([(r["approver_id"], r["basis"], r["level"]) for r in open_], pr["requester_id"], decided, merge=False), strict=True))
+        return list(
+            zip(
+                open_,
+                self.seats([(r["approver_id"], r["basis"], r["level"]) for r in open_], pr["requester_id"], decided, merge=False),
+                strict=True,
+            )
+        )
 
     def reseat(self, pr, process, node):
         """Moves open approvals to the substitute when an absence starts and back when it ends."""
@@ -85,13 +108,24 @@ class Substitutes:
                 moved.append(f"{self.pseudonym(r['acting_id'])} to {self.pseudonym(act)}")
         if moved:
             self.sys("Open approvals handed over", pr["txn_id"], pr["pr_id"], process, node, moved=moved)
-            rows = self.db.q("SELECT acting_id, status FROM approval_step WHERE pr_id = ? AND round = (SELECT MAX(round) FROM approval_step WHERE pr_id = ?) ORDER BY seq", pr["pr_id"], pr["pr_id"])
+            rows = self.db.q(
+                "SELECT acting_id, status FROM approval_step WHERE pr_id = ? AND round = (SELECT MAX(round) FROM approval_step WHERE pr_id = ?) ORDER BY seq",
+                pr["pr_id"],
+                pr["pr_id"],
+            )
             step = ("long_term_contract", "approve_contract") if pr["channel"] == "LONG_TERM" else ("requisition_to_order", "approve")
-            self.flow.assign(*step, next(r["acting_id"] for r in rows if r["status"] == "PENDING"), txnId=pr["txn_id"], approvers=[dict(id=r["acting_id"]) for r in rows])
+            self.flow.assign(
+                *step,
+                next(r["acting_id"] for r in rows if r["status"] == "PENDING"),
+                txnId=pr["txn_id"],
+                approvers=[dict(id=r["acting_id"]) for r in rows],
+            )
         return len(moved)
 
     def reseat_all(self, process, node):
-        return sum(self.reseat(pr, process, node) for pr in self.db.q("SELECT * FROM requisition WHERE status = 'PENDING_APPROVAL' ORDER BY pr_id"))
+        return sum(
+            self.reseat(pr, process, node) for pr in self.db.q("SELECT * FROM requisition WHERE status = 'PENDING_APPROVAL' ORDER BY pr_id")
+        )
 
     # ---- naming a substitute -------------------------------------------------
     def check_substitute(self, d, own_id=None):
@@ -113,14 +147,22 @@ class Substitutes:
             raise Invalid(f"Receipts are confirmed on site. Choose somebody from {away['ent_code']}")
         elif sub in self.managers(me):
             raise Invalid(f"{other['name']} approves purchases of {away['name']} and can therefore never confirm their receipt")
-        for o in self.db.q("""SELECT * FROM delegation WHERE task = ? AND status IN ('PROPOSED', 'ACCEPTED', 'ACTIVE') AND valid_from <= ? AND valid_to >= ?
-                              AND delegation_id IS DISTINCT FROM ? ORDER BY delegation_id""", task, d["valid_to"], d["valid_from"], own_id):
+        for o in self.db.q(
+            """SELECT * FROM delegation WHERE task = ? AND status IN ('PROPOSED', 'ACCEPTED', 'ACTIVE') AND valid_from <= ? AND valid_to >= ?
+                              AND delegation_id IS DISTINCT FROM ? ORDER BY delegation_id""",
+            task,
+            d["valid_to"],
+            d["valid_from"],
+            own_id,
+        ):
             if o["delegator_id"] == me:
                 raise Invalid(f"{away['name']} already has a substitute for {TASKS[task]} in this period")
             if o["delegator_id"] == sub:
                 raise Invalid(f"{other['name']} is away in this period and has a substitute of their own")
             if o["delegate_id"] == me:
-                raise Invalid(f"{away['name']} stands in for {self.person(o['delegator_id'])['name']} in this period. End that first, substitutes cannot be passed on")
+                raise Invalid(
+                    f"{away['name']} stands in for {self.person(o['delegator_id'])['name']} in this period. End that first, substitutes cannot be passed on"
+                )
 
     def name_substitute(self, actor, p):
         """By the person who will be away, or by the direct manager if the person is already absent."""
@@ -137,7 +179,20 @@ class Substitutes:
         self.check_substitute(d)
         did = self.db.next_id("SB")
         self.db.ins("delegation", delegation_id=did, **d, named_by=actor, status="PROPOSED", created_at=self.now, changed_at=self.now)
-        self.log(actor, "REQUESTER", "Substitute named", None, did, SUB, "name_substitute", task=d["task"], person_away=self.pseudonym(me), substitute=self.pseudonym(d["delegate_id"]), first_day=start, last_day=end)
+        self.log(
+            actor,
+            "REQUESTER",
+            "Substitute named",
+            None,
+            did,
+            SUB,
+            "name_substitute",
+            task=d["task"],
+            person_away=self.pseudonym(me),
+            substitute=self.pseudonym(d["delegate_id"]),
+            first_day=start,
+            last_day=end,
+        )
         self.flow.start(SUB, delegationId=did, delegateId=d["delegate_id"])
         self.flow.complete(SUB, "name_substitute", delegationId=did)
         return did
@@ -187,7 +242,9 @@ class Substitutes:
 
     def step_apply_substitutes(self, v):
         """Daily: substitutions that start or end today move the open approvals."""
-        over = self.db.q("SELECT * FROM delegation WHERE status IN ('PROPOSED', 'ACTIVE') AND valid_to < ? ORDER BY delegation_id", self.now.date())
+        over = self.db.q(
+            "SELECT * FROM delegation WHERE status IN ('PROPOSED', 'ACTIVE') AND valid_to < ? ORDER BY delegation_id", self.now.date()
+        )
         for d in over:
             self.close(d, "SYSTEM", "SYSTEM", "Substitution period is over")
         moved = self.reseat_all("supervision", "apply_substitutes")
@@ -196,7 +253,9 @@ class Substitutes:
     # ---- receipts --------------------------------------------------------------
     def no_receipt(self, actor, pr):
         """Why this person can never confirm the receipt of this purchase, or None."""
-        if self.db.one("SELECT 1 FROM approval_step WHERE pr_id = ? AND status <> 'CANCELLED' AND ? IN (approver_id, acting_id)", pr["pr_id"], actor):
+        if self.db.one(
+            "SELECT 1 FROM approval_step WHERE pr_id = ? AND status <> 'CANCELLED' AND ? IN (approver_id, acting_id)", pr["pr_id"], actor
+        ):
             return "Whoever approves a purchase can never confirm its receipt"
         if self.db.one("SELECT 1 FROM purchase_order WHERE pr_id = ? AND buyer_id = ?", pr["pr_id"], actor):
             return "Whoever placed the order can never confirm its receipt"

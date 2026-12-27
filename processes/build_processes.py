@@ -3,10 +3,12 @@
 Writes one BPMN 2.0 file per process (deployable on Flowable) and one SVG diagram
 with the same element IDs. Run:  python processes/build_processes.py
 """
+
+import json
+import sys
+import textwrap
 from pathlib import Path
 from xml.sax.saxutils import escape, quoteattr
-import json
-import textwrap
 
 HERE = Path(__file__).parent
 OUT_SVG = HERE.parent / "docs" / "diagrams"
@@ -14,14 +16,29 @@ OUT_SVG = HERE.parent / "docs" / "diagrams"
 REQ, APP, PUR, ACC, SUP, SYS, EXT = "Requester", "Approver", "Purchaser", "AP accountant", "Supervision", "P2P system", "Supplier"
 AWAY, STAND = "Absent person", "Substitute"
 GROUPS = {REQ: "REQUESTER", APP: "APPROVER", PUR: "PURCHASER", ACC: "ACCOUNTANT", SUP: "SUPERVISOR", AWAY: "REQUESTER", STAND: "REQUESTER"}
-RETURNS = {"sourcing_event": ["awardAboveApproval"], "post_and_hand_over": ["moreInstalments", "nextDueDate"], "invoice_to_voucher": ["moreInstalments", "nextDueDate"]}
-COLORS = {REQ: "#2F6B8F", APP: "#8A5A00", PUR: "#3C7044", ACC: "#8B3A52", SUP: "#5B4B8A", SYS: "#55616B", EXT: "#7A6A55", AWAY: "#2F6B8F", STAND: "#8A5A00"}
+RETURNS = {
+    "sourcing_event": ["awardAboveApproval"],
+    "post_and_hand_over": ["moreInstalments", "nextDueDate"],
+    "invoice_to_voucher": ["moreInstalments", "nextDueDate"],
+}
+COLORS = {
+    REQ: "#2F6B8F",
+    APP: "#8A5A00",
+    PUR: "#3C7044",
+    ACC: "#8B3A52",
+    SUP: "#5B4B8A",
+    SYS: "#55616B",
+    EXT: "#7A6A55",
+    AWAY: "#2F6B8F",
+    STAND: "#8A5A00",
+}
 
 # node: id -> (type, label, lane, column[, options])
 # types: start, end, user, service, receive, call, gw, timer
 PROCESSES = {
     "requisition_to_order": dict(
-        name="Requisition to order", lanes=[REQ, APP, PUR, SYS],
+        name="Requisition to order",
+        lanes=[REQ, APP, PUR, SYS],
         nodes={
             "start_need": ("start", "Need arises", REQ, 0),
             "capture": ("user", "Capture need", REQ, 1),
@@ -41,22 +58,29 @@ PROCESSES = {
             "end_ordered": ("end", "Order sent", SYS, 8),
         },
         flows=[
-            ("start_need", "capture"), ("capture", "check_budget"), ("check_budget", "gw_budget"),
+            ("start_need", "capture"),
+            ("capture", "check_budget"),
+            ("check_budget", "gw_budget"),
             ("gw_budget", "end_blocked", "Blocked", "budgetResult == 'BLOCKED'"),
             ("gw_budget", "build_route", "Proceed", "budgetResult != 'BLOCKED'"),
-            ("build_route", "approve"), ("approve", "gw_approved"),
+            ("build_route", "approve"),
+            ("approve", "gw_approved"),
             ("gw_approved", "release", "No", "approved == false"),
-            ("gw_approved", "gw_channel", "Yes", "approved == true"), ("release", "end_rejected"),
+            ("gw_approved", "gw_channel", "Yes", "approved == true"),
+            ("release", "end_rejected"),
             ("gw_channel", "sourcing", "Sourcing", "channel == 'SOURCING'"),
             ("gw_channel", "create_po", "Catalogue", "channel == 'CATALOGUE'"),
             ("gw_channel", "place_order", "Direct", "channel == 'BUYER'"),
             ("sourcing", "gw_award"),
             ("gw_award", "build_route", "Yes", "awardAboveApproval == true"),
             ("gw_award", "place_order", "No", "awardAboveApproval == false"),
-            ("place_order", "create_po"), ("create_po", "end_ordered"),
-        ]),
+            ("place_order", "create_po"),
+            ("create_po", "end_ordered"),
+        ],
+    ),
     "sourcing_event": dict(
-        name="Sourcing event (RFQ)", lanes=[PUR, EXT, SYS],
+        name="Sourcing event (RFQ)",
+        lanes=[PUR, EXT, SYS],
         nodes={
             "start_rfq": ("start", "Sourcing needed", PUR, 0),
             "prepare_rfq": ("user", "Select bidders and deadline", PUR, 1),
@@ -66,10 +90,18 @@ PROCESSES = {
             "record_award": ("service", "Record award and reason", SYS, 5),
             "end_awarded": ("end", "Awarded", SYS, 6),
         },
-        flows=[("start_rfq", "prepare_rfq"), ("prepare_rfq", "invite"), ("invite", "submit_bid"),
-               ("submit_bid", "evaluate"), ("evaluate", "record_award"), ("record_award", "end_awarded")]),
+        flows=[
+            ("start_rfq", "prepare_rfq"),
+            ("prepare_rfq", "invite"),
+            ("invite", "submit_bid"),
+            ("submit_bid", "evaluate"),
+            ("evaluate", "record_award"),
+            ("record_award", "end_awarded"),
+        ],
+    ),
     "receive_and_confirm": dict(
-        name="Receive goods or confirm service", lanes=[EXT, REQ, SYS],
+        name="Receive goods or confirm service",
+        lanes=[EXT, REQ, SYS],
         nodes={
             "start_sent": ("start", "Order sent", EXT, 0),
             "deliver": ("receive", "Deliver goods or service", EXT, 1),
@@ -78,10 +110,18 @@ PROCESSES = {
             "gw_complete": ("gw", "Complete?", SYS, 4),
             "end_received": ("end", "Fully received", SYS, 5),
         },
-        flows=[("start_sent", "deliver"), ("deliver", "confirm"), ("confirm", "update_order"), ("update_order", "gw_complete"),
-               ("gw_complete", "deliver", "Partly", "complete == false"), ("gw_complete", "end_received", "Yes", "complete == true")]),
+        flows=[
+            ("start_sent", "deliver"),
+            ("deliver", "confirm"),
+            ("confirm", "update_order"),
+            ("update_order", "gw_complete"),
+            ("gw_complete", "deliver", "Partly", "complete == false"),
+            ("gw_complete", "end_received", "Yes", "complete == true"),
+        ],
+    ),
     "invoice_to_voucher": dict(
-        name="Invoice to voucher", lanes=[EXT, PUR, ACC, SYS],
+        name="Invoice to voucher",
+        lanes=[EXT, PUR, ACC, SYS],
         nodes={
             "start_invoice": ("start", "Invoice arrives", EXT, 0),
             "read_invoice": ("service", "Read and keep original", SYS, 1),
@@ -100,18 +140,30 @@ PROCESSES = {
             "end_posted": ("end", "Voucher in PSFT", SYS, 9),
         },
         flows=[
-            ("start_invoice", "read_invoice"), ("read_invoice", "determine_tax"), ("determine_tax", "match"), ("match", "gw_exception"),
-            ("gw_exception", "gw_owner", "Yes", "exceptions == true"), ("gw_exception", "gw_auto", "No", "exceptions == false"),
-            ("gw_owner", "resolve_buyer", "Order", "exceptionOwner == 'PURCHASER'"), ("gw_owner", "resolve_ap", "Tax, bank", "exceptionOwner == 'ACCOUNTANT'"),
-            ("resolve_buyer", "gw_resolved"), ("resolve_ap", "gw_resolved"),
-            ("gw_resolved", "refuse", "No", "accepted == false"), ("gw_resolved", "review", "Yes", "accepted == true && moreOpen == false"),
+            ("start_invoice", "read_invoice"),
+            ("read_invoice", "determine_tax"),
+            ("determine_tax", "match"),
+            ("match", "gw_exception"),
+            ("gw_exception", "gw_owner", "Yes", "exceptions == true"),
+            ("gw_exception", "gw_auto", "No", "exceptions == false"),
+            ("gw_owner", "resolve_buyer", "Order", "exceptionOwner == 'PURCHASER'"),
+            ("gw_owner", "resolve_ap", "Tax, bank", "exceptionOwner == 'ACCOUNTANT'"),
+            ("resolve_buyer", "gw_resolved"),
+            ("resolve_ap", "gw_resolved"),
+            ("gw_resolved", "refuse", "No", "accepted == false"),
+            ("gw_resolved", "review", "Yes", "accepted == true && moreOpen == false"),
             ("gw_resolved", "gw_owner", "Other role", "accepted == true && moreOpen == true"),
             ("refuse", "end_refused"),
-            ("gw_auto", "review", "No", "autoPost == false"), ("gw_auto", "hand_over", "Yes", "autoPost == true"),
-            ("review", "hand_over"), ("hand_over", "end_posted"),
-        ]),
+            ("gw_auto", "review", "No", "autoPost == false"),
+            ("gw_auto", "hand_over", "Yes", "autoPost == true"),
+            ("review", "hand_over"),
+            ("hand_over", "end_posted"),
+        ],
+    ),
     "post_and_hand_over": dict(
-        name="Post and hand over by payment type", lanes=[SYS, "PSFT and KYRIBA", ACC], rows={SYS: 5},
+        name="Post and hand over by payment type",
+        lanes=[SYS, "PSFT and KYRIBA", ACC],
+        rows={SYS: 5},
         nodes={
             "start_release": ("start", "Invoice released", SYS, 0, {"row": 2}),
             "gw_type": ("gw", "Payment type?", SYS, 1, {"row": 2}),
@@ -135,12 +187,23 @@ PROCESSES = {
             ("gw_type", "pay_card", "Card", "paymentType == 'CARD'"),
             ("gw_type", "pay_advance", "Advance", "paymentType == 'ADVANCE'"),
             ("gw_type", "pay_credit", "Credit", "paymentType == 'CREDIT_NOTE'"),
-            ("pay_standard", "gw_join"), ("pay_direct_debit", "gw_join"), ("pay_card", "gw_join"), ("pay_advance", "gw_join"), ("pay_credit", "gw_join"),
-            ("gw_join", "send_psft"), ("send_psft", "read_answer"), ("read_answer", "gw_voucher"),
-            ("gw_voucher", "send_kyriba", "Yes", "voucherOk == true"), ("gw_voucher", "correct_voucher", "No", "voucherOk == false"), ("correct_voucher", "send_psft"), ("send_kyriba", "end_handed"),
-        ]),
+            ("pay_standard", "gw_join"),
+            ("pay_direct_debit", "gw_join"),
+            ("pay_card", "gw_join"),
+            ("pay_advance", "gw_join"),
+            ("pay_credit", "gw_join"),
+            ("gw_join", "send_psft"),
+            ("send_psft", "read_answer"),
+            ("read_answer", "gw_voucher"),
+            ("gw_voucher", "send_kyriba", "Yes", "voucherOk == true"),
+            ("gw_voucher", "correct_voucher", "No", "voucherOk == false"),
+            ("correct_voucher", "send_psft"),
+            ("send_kyriba", "end_handed"),
+        ],
+    ),
     "long_term_contract": dict(
-        name="Long-term contract", lanes=[PUR, APP, SYS],
+        name="Long-term contract",
+        lanes=[PUR, APP, SYS],
         nodes={
             "start_contract": ("start", "Contract needed", PUR, 0),
             "draft_contract": ("user", "Record terms and instalments", PUR, 1),
@@ -160,16 +223,29 @@ PROCESSES = {
             "gw_more": ("gw", "More to come?", SYS, 10),
             "end_contract": ("end", "Contract ended", SYS, 11),
         },
-        flows=[("start_contract", "draft_contract"), ("draft_contract", "check_contract"), ("check_contract", "gw_fund"),
-               ("gw_fund", "end_blocked", "Blocked", "budgetResult == 'BLOCKED'"), ("gw_fund", "approve_contract", "Proceed", "budgetResult != 'BLOCKED'"),
-               ("approve_contract", "gw_contract"),
-               ("gw_contract", "release_contract", "No", "approved == false"), ("release_contract", "end_declined"),
-               ("gw_contract", "plan", "Yes", "approved == true"),
-               ("plan", "gw_change"), ("gw_change", "end_changed", "No, a change", "amendment == true"), ("gw_change", "wait_due", "Yes", "amendment == false"),
-               ("wait_due", "await_invoice"), ("await_invoice", "invoice"), ("invoice", "gw_more"),
-               ("gw_more", "wait_due", "Yes", "moreInstalments == true"), ("gw_more", "end_contract", "No", "moreInstalments == false")]),
+        flows=[
+            ("start_contract", "draft_contract"),
+            ("draft_contract", "check_contract"),
+            ("check_contract", "gw_fund"),
+            ("gw_fund", "end_blocked", "Blocked", "budgetResult == 'BLOCKED'"),
+            ("gw_fund", "approve_contract", "Proceed", "budgetResult != 'BLOCKED'"),
+            ("approve_contract", "gw_contract"),
+            ("gw_contract", "release_contract", "No", "approved == false"),
+            ("release_contract", "end_declined"),
+            ("gw_contract", "plan", "Yes", "approved == true"),
+            ("plan", "gw_change"),
+            ("gw_change", "end_changed", "No, a change", "amendment == true"),
+            ("gw_change", "wait_due", "Yes", "amendment == false"),
+            ("wait_due", "await_invoice"),
+            ("await_invoice", "invoice"),
+            ("invoice", "gw_more"),
+            ("gw_more", "wait_due", "Yes", "moreInstalments == true"),
+            ("gw_more", "end_contract", "No", "moreInstalments == false"),
+        ],
+    ),
     "paper_intake": dict(
-        name="Invoice without embedded data", lanes=[EXT, ACC, SYS],
+        name="Invoice without embedded data",
+        lanes=[EXT, ACC, SYS],
         nodes={
             "start_page": ("start", "PDF or scan arrives", EXT, 0),
             "recognise": ("service", "Read page and propose data", SYS, 1),
@@ -179,10 +255,18 @@ PROCESSES = {
             "send_back": ("service", "Send back to supplier", SYS, 4),
             "end_returned": ("end", "Returned", EXT, 5),
         },
-        flows=[("start_page", "recognise"), ("recognise", "check_reading"), ("check_reading", "gw_page"), ("gw_page", "end_passed", "Yes", "confirmed == true"),
-               ("gw_page", "send_back", "No", "confirmed == false"), ("send_back", "end_returned")]),
+        flows=[
+            ("start_page", "recognise"),
+            ("recognise", "check_reading"),
+            ("check_reading", "gw_page"),
+            ("gw_page", "end_passed", "Yes", "confirmed == true"),
+            ("gw_page", "send_back", "No", "confirmed == false"),
+            ("send_back", "end_returned"),
+        ],
+    ),
     "substitution": dict(
-        name="Naming a substitute", lanes=[AWAY, STAND, SYS],
+        name="Naming a substitute",
+        lanes=[AWAY, STAND, SYS],
         nodes={
             "start_absence": ("start", "Absence planned", AWAY, 0),
             "name_substitute": ("user", "Name substitute and period", AWAY, 1),
@@ -192,10 +276,18 @@ PROCESSES = {
             "activate": ("service", "Activate and hand over open approvals", SYS, 3),
             "end_active": ("end", "Substitute in place", SYS, 4),
         },
-        flows=[("start_absence", "name_substitute"), ("name_substitute", "accept_substitute"), ("accept_substitute", "gw_accepted"),
-               ("gw_accepted", "end_declined", "No", "accepted == false"), ("gw_accepted", "activate", "Yes", "accepted == true"), ("activate", "end_active")]),
+        flows=[
+            ("start_absence", "name_substitute"),
+            ("name_substitute", "accept_substitute"),
+            ("accept_substitute", "gw_accepted"),
+            ("gw_accepted", "end_declined", "No", "accepted == false"),
+            ("gw_accepted", "activate", "Yes", "accepted == true"),
+            ("activate", "end_active"),
+        ],
+    ),
     "supervision": dict(
-        name="Daily supervision run", lanes=[SYS],
+        name="Daily supervision run",
+        lanes=[SYS],
         nodes={
             "start_daily": ("start", "Every day", SYS, 0),
             "apply_substitutes": ("service", "Start and end substitutions", SYS, 1),
@@ -204,18 +296,28 @@ PROCESSES = {
             "verify_chain": ("service", "Verify event log", SYS, 4),
             "end_daily": ("end", "Day checked", SYS, 5),
         },
-        flows=[("start_daily", "apply_substitutes"), ("apply_substitutes", "run_controls"), ("run_controls", "compare_psft"), ("compare_psft", "verify_chain"), ("verify_chain", "end_daily")]),
+        flows=[
+            ("start_daily", "apply_substitutes"),
+            ("apply_substitutes", "run_controls"),
+            ("run_controls", "compare_psft"),
+            ("compare_psft", "verify_chain"),
+            ("verify_chain", "end_daily"),
+        ],
+    ),
     "log_seal": dict(
-        name="Hourly seal of the event log", lanes=[SYS],
+        name="Hourly seal of the event log",
+        lanes=[SYS],
         nodes={
             "start_hourly": ("start", "Every hour", SYS, 0),
             "check_new": ("service", "Check new entries and last seal", SYS, 1),
             "anchor": ("service", "Seal the closed hours", SYS, 2),
             "end_sealed": ("end", "Hour sealed", SYS, 3),
         },
-        flows=[("start_hourly", "check_new"), ("check_new", "anchor"), ("anchor", "end_sealed")]),
+        flows=[("start_hourly", "check_new"), ("check_new", "anchor"), ("anchor", "end_sealed")],
+    ),
     "finding_review": dict(
-        name="Review of a finding", lanes=[SUP, SYS],
+        name="Review of a finding",
+        lanes=[SUP, SYS],
         nodes={
             "start_finding": ("start", "Finding raised", SYS, 0),
             "review_alert": ("user", "Review finding", SUP, 1),
@@ -224,8 +326,15 @@ PROCESSES = {
             "record_conclusion": ("service", "Record conclusion", SYS, 4),
             "end_finding": ("end", "Closed", SYS, 5),
         },
-        flows=[("start_finding", "review_alert"), ("review_alert", "gw_confirmed"), ("gw_confirmed", "corrective", "Yes", "confirmed == true"),
-               ("gw_confirmed", "record_conclusion", "No", "confirmed == false"), ("corrective", "record_conclusion"), ("record_conclusion", "end_finding")]),
+        flows=[
+            ("start_finding", "review_alert"),
+            ("review_alert", "gw_confirmed"),
+            ("gw_confirmed", "corrective", "Yes", "confirmed == true"),
+            ("gw_confirmed", "record_conclusion", "No", "confirmed == false"),
+            ("corrective", "record_conclusion"),
+            ("record_conclusion", "end_finding"),
+        ],
+    ),
 }
 
 COL_W, ROW_H, HEAD_W, PAD = 168, 116, 128, 14
@@ -290,8 +399,11 @@ def route(p, boxes):
 
     def mid(b):
         return b[0] + b[2] / 2, b[1] + b[3] / 2
+
     # Straight connections first, so that they keep the direct line.
-    order = sorted(p["flows"], key=lambda f: (abs(mid(boxes[f[0]])[1] - mid(boxes[f[1]])[1]) > 1 or mid(boxes[f[1]])[0] < mid(boxes[f[0]])[0]))
+    order = sorted(
+        p["flows"], key=lambda f: abs(mid(boxes[f[0]])[1] - mid(boxes[f[1]])[1]) > 1 or mid(boxes[f[1]])[0] < mid(boxes[f[0]])[0]
+    )
     for f in order:
         s, t = boxes[f[0]], boxes[f[1]]
         sc, tc = (s[0] + s[2] / 2, s[1] + s[3] / 2), (t[0] + t[2] / 2, t[1] + t[3] / 2)
@@ -321,18 +433,30 @@ def route(p, boxes):
                         for mx in (ax - 19, ax + 19):
                             cand.append([(ax, ay), (mx, ay), (mx, my), (bx, my), (bx, by)])
 
-        def ok(path):
+        def ok(path, S=S, T=T):
             (x1, y1), (x2, y2) = path[0], path[1]
-            out = {S["r"]: x2 >= x1 and y1 == y2, S["l"]: x2 <= x1 and y1 == y2, S["t"]: y2 <= y1 and x1 == x2, S["b"]: y2 >= y1 and x1 == x2}
+            out = {
+                S["r"]: x2 >= x1 and y1 == y2,
+                S["l"]: x2 <= x1 and y1 == y2,
+                S["t"]: y2 <= y1 and x1 == x2,
+                S["b"]: y2 >= y1 and x1 == x2,
+            }
             (x3, y3), (x4, y4) = path[-2], path[-1]
-            inn = {T["l"]: x3 <= x4 and y3 == y4, T["r"]: x3 >= x4 and y3 == y4, T["t"]: y3 <= y4 and x3 == x4, T["b"]: y3 >= y4 and x3 == x4}
+            inn = {
+                T["l"]: x3 <= x4 and y3 == y4,
+                T["r"]: x3 >= x4 and y3 == y4,
+                T["t"]: y3 <= y4 and x3 == x4,
+                T["b"]: y3 >= y4 and x3 == x4,
+            }
             return out[(x1, y1)] and inn[(x4, y4)]
+
         cand = [c for c in cand if ok(c)]
         forward = tc[0] > sc[0] + 1
 
-        def total(c):
+        def total(c, S=S, T=T, f=f, forward=forward):
             against = forward and (c[-1] == T["r"] or c[0] == S["l"])
             return cost(c, f[0], f[1]) + (60 if against else 0)
+
         best = min(cand, key=total)
         if cost(best, f[0], f[1]) >= 900:
             print(f"  warning: {f[0]} -> {f[1]} crosses a shape")
@@ -368,16 +492,27 @@ def place_labels(p, boxes, paths, lanes):
             x, y, w, h = boxes[nid]
             lines = wrap(n[1], 18)
             lw, lh = max(map(len, lines)) * 6.4, 14 * len(lines)
-            cx, cy = x + w / 2, y + h / 2
-            put([(cx - lw / 2, y + h + 4, "middle"), (cx - lw / 2, y - lh - 4, "middle"), (x + w + 5, y + h - 4, "start"), (x - lw - 5, y + h - 4, "end"),
-                 (x + w + 3, y - lh + 6, "start"), (x - lw - 3, y - lh + 6, "end")], lines, lw, lh)
+            cx = x + w / 2
+            put(
+                [
+                    (cx - lw / 2, y + h + 4, "middle"),
+                    (cx - lw / 2, y - lh - 4, "middle"),
+                    (x + w + 5, y + h - 4, "start"),
+                    (x - lw - 5, y + h - 4, "end"),
+                    (x + w + 3, y - lh + 6, "start"),
+                    (x - lw - 3, y - lh + 6, "end"),
+                ],
+                lines,
+                lw,
+                lh,
+            )
     many = {f[0] for f in p["flows"] if sum(g[0] == f[0] for g in p["flows"]) > 3}
     for f in p["flows"]:
         if len(f) > 2 and f[2]:
             path, lw = paths[(f[0], f[1])], len(f[2]) * 6.4
             pairs = list(zip(path, path[1:]))
             cands = []
-            for (x1, y1), (x2, y2) in (reversed(pairs) if f[0] in many else pairs):
+            for (x1, y1), (x2, y2) in reversed(pairs) if f[0] in many else pairs:
                 if abs(y1 - y2) < 1:
                     left, right = min(x1, x2), max(x1, x2)
                     xs = [left + 5, (left + right - lw) / 2, right - lw - 12]
@@ -400,31 +535,49 @@ MARKS = {"user": "Person", "service": "Automatic", "receive": "External", "call"
 
 def in_french(p):
     """The same process with French labels. Lanes keep their English name as key."""
-    fr = {k: v.replace(" ?", "\u00a0?") for k, v in json.loads((HERE.parent / "prototype" / "static" / "fr.json").read_text(encoding="utf-8")).items()}
+    fr = {
+        k: v.replace(" ?", "\u00a0?")
+        for k, v in json.loads((HERE.parent / "prototype" / "static" / "fr.json").read_text(encoding="utf-8")).items()
+    }
     t = lambda s: fr[s] if s else s  # noqa: E731
-    return dict(p, name=t(p["name"]), nodes={k: (n[0], t(n[1]), *n[2:]) for k, n in p["nodes"].items()}, flows=[(f[0], f[1], t(f[2]), *f[3:]) if len(f) > 2 else f for f in p["flows"]]), fr
+    return dict(
+        p,
+        name=t(p["name"]),
+        nodes={k: (n[0], t(n[1]), *n[2:]) for k, n in p["nodes"].items()},
+        flows=[(f[0], f[1], t(f[2]), *f[3:]) if len(f) > 2 else f for f in p["flows"]],
+    ), fr
 
 
 def svg(pid, p, lanes, boxes, paths, W, H, words=None):
     words = words or {}
-    o = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W:.0f} {H:.0f}" role="img" aria-label={quoteattr(p["name"])} font-family="Inter, Segoe UI, Arial, sans-serif" font-size="13">',
-         '<defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#4A545C"/></marker></defs>',
-         f'<rect width="{W:.0f}" height="{H:.0f}" fill="#FFFFFF"/>',
-         f'<text x="{PAD}" y="{PAD+14}" font-size="16" font-weight="600" fill="#1D252B">{escape(p["name"])}</text>']
+    o = [
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W:.0f} {H:.0f}" role="img" aria-label={quoteattr(p["name"])} font-family="Inter, Segoe UI, Arial, sans-serif" font-size="13">',
+        '<defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#4A545C"/></marker></defs>',
+        f'<rect width="{W:.0f}" height="{H:.0f}" fill="#FFFFFF"/>',
+        f'<text x="{PAD}" y="{PAD + 14}" font-size="16" font-weight="600" fill="#1D252B">{escape(p["name"])}</text>',
+    ]
     for lane, (y, h) in lanes.items():
         c = COLORS.get(lane, "#55616B")
-        o.append(f'<rect x="{PAD}" y="{y}" width="{W-2*PAD:.0f}" height="{h}" fill="{c}" fill-opacity="0.05" stroke="#C9D0D5"/>')
-        o.append(f'<rect x="{PAD}" y="{y}" width="{HEAD_W-10}" height="{h}" fill="{c}"/>')
+        o.append(f'<rect x="{PAD}" y="{y}" width="{W - 2 * PAD:.0f}" height="{h}" fill="{c}" fill-opacity="0.05" stroke="#C9D0D5"/>')
+        o.append(f'<rect x="{PAD}" y="{y}" width="{HEAD_W - 10}" height="{h}" fill="{c}"/>')
         ls = wrap(words.get(lane, lane), 13)
         for i, l in enumerate(ls):
-            o.append(f'<text x="{PAD+(HEAD_W-10)/2}" y="{y+h/2+5+(i-(len(ls)-1)/2)*17}" text-anchor="middle" fill="#fff" font-weight="600">{escape(l)}</text>')
+            o.append(
+                f'<text x="{PAD + (HEAD_W - 10) / 2}" y="{y + h / 2 + 5 + (i - (len(ls) - 1) / 2) * 17}" text-anchor="middle" fill="#fff" font-weight="600">{escape(l)}</text>'
+            )
     labels = []
     for x, y, anchor, lines in place_labels(p, boxes, paths, lanes):
         for i, l in enumerate(lines):
-            labels.append(f'<text x="{x:.0f}" y="{y+i*14:.0f}" text-anchor="{anchor}" font-size="12" fill="#1D252B" stroke="#fff" stroke-width="3" paint-order="stroke">{escape(l)}</text>')
+            labels.append(
+                f'<text x="{x:.0f}" y="{y + i * 14:.0f}" text-anchor="{anchor}" font-size="12" fill="#1D252B" stroke="#fff" stroke-width="3" paint-order="stroke">{escape(l)}</text>'
+            )
     for f in p["flows"]:
         path = paths[(f[0], f[1])]
-        o.append(f'<path data-flow="{f[0]}--{f[1]}" d="M' + " L".join(f"{x:.0f} {y:.0f}" for x, y in path) + '" fill="none" stroke="#4A545C" stroke-width="1.4" marker-end="url(#arr)"/>')
+        o.append(
+            f'<path data-flow="{f[0]}--{f[1]}" d="M'
+            + " L".join(f"{x:.0f} {y:.0f}" for x, y in path)
+            + '" fill="none" stroke="#4A545C" stroke-width="1.4" marker-end="url(#arr)"/>'
+        )
     for nid, n in p["nodes"].items():
         x, y, w, h = boxes[nid]
         c, t = COLORS.get(n[2], "#55616B"), n[0]
@@ -432,29 +585,44 @@ def svg(pid, p, lanes, boxes, paths, W, H, words=None):
         cx, cy = x + w / 2, y + h / 2
         if t in SIZE:
             if t == "gw":
-                o.append(f'<path class="shape" d="M{cx} {y}L{x+w} {cy}L{cx} {y+h}L{x} {cy}z" fill="#fff" stroke="{c}" stroke-width="2"/>')
-                o.append(f'<path d="M{cx-7} {cy-7}L{cx+7} {cy+7}M{cx+7} {cy-7}L{cx-7} {cy+7}" stroke="{c}" stroke-width="2.4"/>')
+                o.append(
+                    f'<path class="shape" d="M{cx} {y}L{x + w} {cy}L{cx} {y + h}L{x} {cy}z" fill="#fff" stroke="{c}" stroke-width="2"/>'
+                )
+                o.append(
+                    f'<path d="M{cx - 7} {cy - 7}L{cx + 7} {cy + 7}M{cx + 7} {cy - 7}L{cx - 7} {cy + 7}" stroke="{c}" stroke-width="2.4"/>'
+                )
             else:
-                o.append(f'<circle class="shape" cx="{cx}" cy="{cy}" r="18" fill="#fff" stroke="{c}" stroke-width="{4 if t=="end" else 2}"/>')
+                o.append(
+                    f'<circle class="shape" cx="{cx}" cy="{cy}" r="18" fill="#fff" stroke="{c}" stroke-width="{4 if t == "end" else 2}"/>'
+                )
                 if t == "timer":
-                    o.append(f'<circle cx="{cx}" cy="{cy}" r="13" fill="none" stroke="{c}"/><path d="M{cx} {cy-9}V{cy}L{cx+6} {cy+4}" stroke="{c}" stroke-width="1.6" fill="none"/>')
+                    o.append(
+                        f'<circle cx="{cx}" cy="{cy}" r="13" fill="none" stroke="{c}"/><path d="M{cx} {cy - 9}V{cy}L{cx + 6} {cy + 4}" stroke="{c}" stroke-width="1.6" fill="none"/>'
+                    )
         else:
-            o.append(f'<rect class="shape" x="{x}" y="{y}" width="{w}" height="{h}" rx="6" fill="#fff" stroke="{c}" stroke-width="{3 if t=="call" else 1.6}"/>')
+            o.append(
+                f'<rect class="shape" x="{x}" y="{y}" width="{w}" height="{h}" rx="6" fill="#fff" stroke="{c}" stroke-width="{3 if t == "call" else 1.6}"/>'
+            )
             mark = MARKS["multi" if len(n) > 4 and n[4].get("multi") else t]
             mark = words.get(mark, mark)
-            o.append(f'<text x="{cx}" y="{y+13}" text-anchor="middle" font-size="10" fill="{c}">{mark}</text>')
+            o.append(f'<text x="{cx}" y="{y + 13}" text-anchor="middle" font-size="10" fill="{c}">{mark}</text>')
             ls = wrap(n[1], 18)
             for i, l in enumerate(ls):
-                o.append(f'<text x="{cx}" y="{cy+11+(i-(len(ls)-1)/2)*15}" text-anchor="middle" fill="#1D252B">{escape(l)}</text>')
+                o.append(
+                    f'<text x="{cx}" y="{cy + 11 + (i - (len(ls) - 1) / 2) * 15}" text-anchor="middle" fill="#1D252B">{escape(l)}</text>'
+                )
         o.append("</g>")
     return "\n".join(o + labels + ["</svg>"])
 
 
 def bpmn(pid, p, lanes, boxes, paths, W, H):
-    o = ['<?xml version="1.0" encoding="UTF-8"?>',
-         '<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:flowable="http://flowable.org/bpmn" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:omgdc="http://www.omg.org/spec/DD/20100524/DC" xmlns:omgdi="http://www.omg.org/spec/DD/20100524/DI" targetNamespace="https://comp.example/p2p">',
-         f'<collaboration id="collab_{pid}"><participant id="pool_{pid}" name={quoteattr(p["name"])} processRef="{pid}"/></collaboration>',
-         f'<process id="{pid}" name={quoteattr(p["name"])} isExecutable="true">', '<laneSet>']
+    o = [
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        '<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:flowable="http://flowable.org/bpmn" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:omgdc="http://www.omg.org/spec/DD/20100524/DC" xmlns:omgdi="http://www.omg.org/spec/DD/20100524/DI" targetNamespace="https://comp.example/p2p">',
+        f'<collaboration id="collab_{pid}"><participant id="pool_{pid}" name={quoteattr(p["name"])} processRef="{pid}"/></collaboration>',
+        f'<process id="{pid}" name={quoteattr(p["name"])} isExecutable="true">',
+        "<laneSet>",
+    ]
     for i, lane in enumerate(p["lanes"]):
         refs = "".join(f"<flowNodeRef>{nid}</flowNodeRef>" for nid, n in p["nodes"].items() if n[2] == lane)
         o.append(f'<lane id="lane_{pid}_{i}" name={quoteattr(lane)}>{refs}</lane>')
@@ -468,19 +636,26 @@ def bpmn(pid, p, lanes, boxes, paths, W, H):
         elif t == "gw":
             o.append(f'<exclusiveGateway id="{nid}" name={label}/>')
         elif t == "timer":
-            o.append(f'<intermediateCatchEvent id="{nid}" name={label}><timerEventDefinition><timeDate>${{nextDueDate}}</timeDate></timerEventDefinition></intermediateCatchEvent>')
+            o.append(
+                f'<intermediateCatchEvent id="{nid}" name={label}><timerEventDefinition><timeDate>${{nextDueDate}}</timeDate></timerEventDefinition></intermediateCatchEvent>'
+            )
         elif t == "receive":
             o.append(f'<receiveTask id="{nid}" name={label}/>')
         elif t == "service":
             o.append(f'<serviceTask id="{nid}" name={label} flowable:type="external-worker" flowable:topic="{pid}.{nid}"/>')
         elif t == "call":
-            o.append(f'<callActivity id="{nid}" name={label} calledElement="{opt["called"]}" flowable:inheritVariables="true"><extensionElements>'
-                     + "".join(f'<flowable:out source="{v}" target="{v}"/>' for v in RETURNS[opt["called"]]) + "</extensionElements></callActivity>")
+            o.append(
+                f'<callActivity id="{nid}" name={label} calledElement="{opt["called"]}" flowable:inheritVariables="true"><extensionElements>'
+                + "".join(f'<flowable:out source="{v}" target="{v}"/>' for v in RETURNS[opt["called"]])
+                + "</extensionElements></callActivity>"
+            )
         elif t == "user":
             if opt.get("multi"):
                 # Approvers are decided at run time: the route is a list variable, one task per entry, stop at the first rejection.
                 # Entries are objects: a plain JSON string arrives as assignee with its quotation marks when sent over REST.
-                o.append(f'<userTask id="{nid}" name={label} flowable:assignee="${{approver.id}}"><multiInstanceLoopCharacteristics isSequential="true" flowable:collection="approvers" flowable:elementVariable="approver"><completionCondition>${{approved == false}}</completionCondition></multiInstanceLoopCharacteristics></userTask>')
+                o.append(
+                    f'<userTask id="{nid}" name={label} flowable:assignee="${{approver.id}}"><multiInstanceLoopCharacteristics isSequential="true" flowable:collection="approvers" flowable:elementVariable="approver"><completionCondition>${{approved == false}}</completionCondition></multiInstanceLoopCharacteristics></userTask>'
+                )
             elif opt.get("assignee"):
                 o.append(f'<userTask id="{nid}" name={label} flowable:assignee="${{{opt["assignee"]}}}"/>')
             else:
@@ -491,12 +666,19 @@ def bpmn(pid, p, lanes, boxes, paths, W, H):
         o.append(f'<sequenceFlow id="f_{pid}_{i}" sourceRef="{f[0]}" targetRef="{f[1]}"{name}>{cond}</sequenceFlow>')
     o.append("</process>")
     o.append(f'<bpmndi:BPMNDiagram id="dia_{pid}"><bpmndi:BPMNPlane id="plane_{pid}" bpmnElement="collab_{pid}">')
-    top = min(y for y, _ in lanes.values()); tot = sum(h for _, h in lanes.values())
-    o.append(f'<bpmndi:BPMNShape id="s_pool_{pid}" bpmnElement="pool_{pid}" isHorizontal="true"><omgdc:Bounds x="{PAD+HEAD_W-70}" y="{top}" width="{W-2*PAD-HEAD_W+70}" height="{tot}"/></bpmndi:BPMNShape>')
-    for i, (lane, (y, h)) in enumerate(lanes.items()):
-        o.append(f'<bpmndi:BPMNShape id="s_lane_{pid}_{i}" bpmnElement="lane_{pid}_{i}" isHorizontal="true"><omgdc:Bounds x="{PAD+HEAD_W-40}" y="{y}" width="{W-2*PAD-HEAD_W+40}" height="{h}"/></bpmndi:BPMNShape>')
+    top = min(y for y, _ in lanes.values())
+    tot = sum(h for _, h in lanes.values())
+    o.append(
+        f'<bpmndi:BPMNShape id="s_pool_{pid}" bpmnElement="pool_{pid}" isHorizontal="true"><omgdc:Bounds x="{PAD + HEAD_W - 70}" y="{top}" width="{W - 2 * PAD - HEAD_W + 70}" height="{tot}"/></bpmndi:BPMNShape>'
+    )
+    for i, (y, h) in enumerate(lanes.values()):
+        o.append(
+            f'<bpmndi:BPMNShape id="s_lane_{pid}_{i}" bpmnElement="lane_{pid}_{i}" isHorizontal="true"><omgdc:Bounds x="{PAD + HEAD_W - 40}" y="{y}" width="{W - 2 * PAD - HEAD_W + 40}" height="{h}"/></bpmndi:BPMNShape>'
+        )
     for nid, (x, y, w, h) in boxes.items():
-        o.append(f'<bpmndi:BPMNShape id="s_{nid}" bpmnElement="{nid}"><omgdc:Bounds x="{x}" y="{y}" width="{w}" height="{h}"/></bpmndi:BPMNShape>')
+        o.append(
+            f'<bpmndi:BPMNShape id="s_{nid}" bpmnElement="{nid}"><omgdc:Bounds x="{x}" y="{y}" width="{w}" height="{h}"/></bpmndi:BPMNShape>'
+        )
     for i, f in enumerate(p["flows"]):
         pts = "".join(f'<omgdi:waypoint x="{x}" y="{y}"/>' for x, y in paths[(f[0], f[1])])
         o.append(f'<bpmndi:BPMNEdge id="e_{pid}_{i}" bpmnElement="f_{pid}_{i}">{pts}</bpmndi:BPMNEdge>')
@@ -504,17 +686,34 @@ def bpmn(pid, p, lanes, boxes, paths, W, H):
     return "\n".join(o)
 
 
-def main():
-    OUT_SVG.mkdir(parents=True, exist_ok=True)
+def build():
+    """Every generated file as {path: text}."""
+    out = {}
     for pid, p in PROCESSES.items():
-        print(pid)
         lanes, boxes, W, H = layout(p)
         paths = route(p, boxes)
-        (HERE / f"{pid}.bpmn").write_text(bpmn(pid, p, lanes, boxes, paths, W, H), encoding="utf-8")
         name = f"process-{pid.replace('_', '-')}"
-        (OUT_SVG / f"{name}.svg").write_text(svg(pid, p, lanes, boxes, paths, W, H), encoding="utf-8")
         french, words = in_french(p)
-        (OUT_SVG / f"{name}.fr.svg").write_text(svg(pid, french, lanes, boxes, paths, W, H, words), encoding="utf-8")
+        out[HERE / f"{pid}.bpmn"] = bpmn(pid, p, lanes, boxes, paths, W, H)
+        out[OUT_SVG / f"{name}.svg"] = svg(pid, p, lanes, boxes, paths, W, H)
+        out[OUT_SVG / f"{name}.fr.svg"] = svg(pid, french, lanes, boxes, paths, W, H, words)
+    return out
+
+
+def main():
+    files = build()
+    if "--check" in sys.argv:  # compares without writing; also finds files of a process that no longer exists
+        found = {*HERE.glob("*.bpmn"), *OUT_SVG.glob("process-*.svg")}
+        stale = [f.name for f, text in files.items() if not f.exists() or f.read_text(encoding="utf-8") != text] + [
+            f.name for f in found - set(files)
+        ]
+        if stale:
+            sys.exit(f"Out of date: {', '.join(sorted(stale))}. Run python processes/build_processes.py")
+        return
+    OUT_SVG.mkdir(parents=True, exist_ok=True)
+    for f, text in files.items():
+        f.write_text(text, encoding="utf-8")
+    print(f"{len(files)} files written")
 
 
 if __name__ == "__main__":

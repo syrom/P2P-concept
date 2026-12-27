@@ -11,18 +11,42 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  checks:
+    name: Code, packages and secrets
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with: { fetch-depth: 0 }  # the search for secrets reads the whole history
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with: { python-version: "3.14", cache: pip, cache-dependency-path: prototype/requirements*.txt }
+      - run: pip install -r prototype/requirements-dev.txt -r prototype/requirements-check.txt
+      - run: ruff check --output-format github .
+      - run: ruff format --check .
+      - run: mypy
+      # CVE-2026-137940 concerns ImageMath in Pillow, which this program does not use (a test makes sure).
+      # Remove the exception as soon as Pillow 13.1.0 can be installed.
+      - run: pip-audit -r prototype/requirements-dev.txt --ignore-vuln CVE-2026-137940
+      - name: Search for secrets
+        run: |
+          curl -sSfLo /tmp/gitleaks.tar.gz https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+          echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  /tmp/gitleaks.tar.gz" | sha256sum --check
+          tar xzf /tmp/gitleaks.tar.gz -C /tmp gitleaks
+          /tmp/gitleaks git --redact --no-banner .
+
   prototype:
     name: Prototype and documents
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with: { python-version: "3.14", cache: pip, cache-dependency-path: prototype/requirements*.txt }
       - run: sudo apt-get update -q && sudo apt-get install -y -q tesseract-ocr tesseract-ocr-fra tesseract-ocr-deu tesseract-ocr-spa
-      - run: pip install -r prototype/requirements-dev.txt
-      - run: python -m pytest -q tests
+      - run: pip install -r prototype/requirements-dev.txt pytest-cov==7.1.0
+      - run: python -m pytest -q tests --cov --cov-config=../pyproject.toml --cov-report=markdown:coverage.md
         working-directory: prototype
+      - run: cat prototype/coverage.md >> "$GITHUB_STEP_SUMMARY"
 
   database:
     name: PostgreSQL 19
@@ -30,13 +54,13 @@ jobs:
     timeout-minutes: 15
     services:
       postgres:
-        image: postgres:19
+        image: postgres:19@sha256:a3b48114862b375a73475637947e96ac529f8833eb805f85e9b3c7257e5f03e8
         env: { POSTGRES_PASSWORD: test }
         ports: ["5432:5432"]
         options: --health-cmd "pg_isready -h 127.0.0.1" --health-interval 3s --health-retries 30
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with: { python-version: "3.14", cache: pip, cache-dependency-path: prototype/requirements*.txt }
       - run: pip install -r prototype/requirements-dev.txt "psycopg[binary]==3.3.11"
       - run: python -m pytest -q tests/postgres
@@ -47,8 +71,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-java@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880  # v6.3.0
         with: { distribution: temurin, java-version: "21", cache: maven }
       - run: mvn -B -q test
         working-directory: tests/flowable
@@ -59,8 +83,8 @@ jobs:
     timeout-minutes: 30
     env: { BOTH: "-f compose.yaml -f compose.flowable.yaml" }
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with: { python-version: "3.14", cache: pip, cache-dependency-path: prototype/requirements*.txt }
       - run: pip install -r prototype/requirements-dev.txt
       - name: Image with the built-in mode

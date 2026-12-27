@@ -1,4 +1,5 @@
 """Substitutes for approvals and receipts: who may be named, the second person, open steps, receipts, supervision."""
+
 from datetime import timedelta
 from decimal import Decimal as D
 
@@ -15,7 +16,12 @@ def who(e, amount, requester="camille", dptmt="FR-OPS", ent="FR01", **kw):
 
 def name(e, away, sub, task="APPROVAL", first=0, last=10, by=None):
     day = e.now.date()
-    return one(e, Engine.name_substitute, by or away, dict(task=task, delegator_id=away, delegate_id=sub, valid_from=day + timedelta(days=first), valid_to=day + timedelta(days=last)))
+    return one(
+        e,
+        Engine.name_substitute,
+        by or away,
+        dict(task=task, delegator_id=away, delegate_id=sub, valid_from=day + timedelta(days=first), valid_to=day + timedelta(days=last)),
+    )
 
 
 def appoint(e, away, sub, task="APPROVAL", **kw):
@@ -26,11 +32,19 @@ def appoint(e, away, sub, task="APPROVAL", **kw):
 
 def buy(e, amount, requester="camille"):
     sup = dict(jonas="S-FORDER", lena="S-FORDER", mia="S-LONESTAR").get(requester, "S-SECUR")
-    return one(e, Engine.submit, requester, dict(title="Helmets", justification="Test", supplier_id=sup, lines=[line("Helmets", "SAFETY", 1, amount)]))
+    return one(
+        e,
+        Engine.submit,
+        requester,
+        dict(title="Helmets", justification="Test", supplier_id=sup, lines=[line("Helmets", "SAFETY", 1, amount)]),
+    )
 
 
 def steps(e, txn):
-    return [(r["approver_id"], r["acting_id"], r["status"]) for r in e.db.q("SELECT s.* FROM approval_step s JOIN requisition USING (pr_id) WHERE txn_id = ? ORDER BY round, seq", txn)]
+    return [
+        (r["approver_id"], r["acting_id"], r["status"])
+        for r in e.db.q("SELECT s.* FROM approval_step s JOIN requisition USING (pr_id) WHERE txn_id = ? ORDER BY round, seq", txn)
+    ]
 
 
 def approve(e, txn, person):
@@ -38,7 +52,9 @@ def approve(e, txn, person):
 
 
 # ---- the second person ---------------------------------------------------------
-@pytest.mark.parametrize("amount,want", [(900, [("karen", 1)]), (30000, [("karen", 1), ("philippe", 2)]), (120000, [("karen", 1), ("philippe", 3)])])
+@pytest.mark.parametrize(
+    "amount,want", [(900, [("karen", 1)]), (30000, [("karen", 1), ("philippe", 2)]), (120000, [("karen", 1), ("philippe", 3)])]
+)
 def test_a_substitute_never_decides_for_two_levels(fresh, amount, want):
     """David is away, Karen stands in and is also his manager."""
     assert who(fresh, amount, "mia", "US-OPS", "US01") == want
@@ -77,7 +93,9 @@ def test_no_person_twice_and_never_the_requester(fresh, away, sub):
     appoint(fresh, away, sub)
     for amount in (900, 26000, 101000):
         for kw in (dict(), dict(over=True), dict(basis="PROJ", proj="P-ATLAS", runtime=["karl", "luc"])):
-            got = fresh.route("FR01", kw.get("basis", "DPTMT"), "FR-OPS", kw.get("proj"), kw.get("runtime"), D(amount), "camille", kw.get("over", False))
+            got = fresh.route(
+                "FR01", kw.get("basis", "DPTMT"), "FR-OPS", kw.get("proj"), kw.get("runtime"), D(amount), "camille", kw.get("over", False)
+            )
             acting = [a for _, a, _, _ in got]
             doubles = {a for a in acting if acting.count(a) > 1}
             assert not any(a in doubles and p != a for p, a, _, _ in got), got
@@ -85,12 +103,23 @@ def test_no_person_twice_and_never_the_requester(fresh, away, sub):
 
 
 # ---- naming ----------------------------------------------------------------------
-@pytest.mark.parametrize("args,text", [
-    (dict(away="hugo", sub="hugo"), "another active person"), (dict(away="hugo", sub="camille"), "not an approver"), (dict(away="camille", sub="hugo"), "not an approver"),
-    (dict(away="hugo", sub="luc", first=-3, last=-1), "end today or later"), (dict(away="hugo", sub="luc", first=5, last=4), "not before it starts"),
-    (dict(away="hugo", sub="luc", last=60), "at most 60 days"), (dict(away="hugo", sub="david"), "is away in this period"), (dict(away="karen", sub="philippe"), "stands in for"),
-    (dict(away="david", sub="philippe"), "already has a substitute"), (dict(away="jonas", sub="camille", task="RECEIPT"), "from DE01"),
-    (dict(away="jonas", sub="anna", task="RECEIPT"), "can therefore never"), (dict(away="jonas", sub="karl", task="RECEIPT"), "can therefore never")])
+@pytest.mark.parametrize(
+    "args,text",
+    [
+        (dict(away="hugo", sub="hugo"), "another active person"),
+        (dict(away="hugo", sub="camille"), "not an approver"),
+        (dict(away="camille", sub="hugo"), "not an approver"),
+        (dict(away="hugo", sub="luc", first=-3, last=-1), "end today or later"),
+        (dict(away="hugo", sub="luc", first=5, last=4), "not before it starts"),
+        (dict(away="hugo", sub="luc", last=60), "at most 60 days"),
+        (dict(away="hugo", sub="david"), "is away in this period"),
+        (dict(away="karen", sub="philippe"), "stands in for"),
+        (dict(away="david", sub="philippe"), "already has a substitute"),
+        (dict(away="jonas", sub="camille", task="RECEIPT"), "from DE01"),
+        (dict(away="jonas", sub="anna", task="RECEIPT"), "can therefore never"),
+        (dict(away="jonas", sub="karl", task="RECEIPT"), "can therefore never"),
+    ],
+)
 def test_refused_names(fresh, args, text):
     with pytest.raises(Invalid, match=text):
         name(fresh, **args)
@@ -208,7 +237,9 @@ def test_receipt_by_the_substitute(fresh):
     one(e, Engine.perform, t, "jonas", "receive", {})
     r = e.db.one("SELECT * FROM receipt JOIN purchase_order USING (po_id) WHERE txn_id = ?", t)
     assert (r["received_by"], r["on_behalf_of"]) == ("jonas", "lena")
-    assert f'"substitute_for": "{e.pseudonym("lena")}"' in e.db.val("SELECT detail FROM event_log WHERE txn_id = ? AND action = 'Receipt confirmed'", t)
+    assert f'"substitute_for": "{e.pseudonym("lena")}"' in e.db.val(
+        "SELECT detail FROM event_log WHERE txn_id = ? AND action = 'Receipt confirmed'", t
+    )
     assert e.substitutions()[0]["decisions"] == 1
 
 

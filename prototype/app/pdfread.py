@@ -3,6 +3,7 @@
 1. pages()   words with their position. Taken from the PDF itself where possible, otherwise recognised by Tesseract.
 2. propose() invoice fields from the words, each with a confidence between 0 and 1. Labels in English, French, German and Spanish.
 """
+
 import io
 import re
 import time
@@ -10,7 +11,6 @@ from collections import namedtuple
 from datetime import date
 from decimal import Decimal
 from difflib import SequenceMatcher
-from itertools import groupby
 
 import pypdfium2 as pdfium
 import pytesseract
@@ -30,7 +30,7 @@ def installed():
     """The languages Tesseract can read here. Empty when the program is missing."""
     try:
         return [x for x in LANGUAGES if x in pytesseract.get_languages()]
-    except (pytesseract.TesseractNotFoundError, pytesseract.TesseractError, OSError):
+    except pytesseract.TesseractNotFoundError, pytesseract.TesseractError, OSError:
         return []
 
 
@@ -102,6 +102,7 @@ def text_words(page):
             xs, ys = [b[0] for _, b in now] + [b[2] for _, b in now], [b[1] for _, b in now] + [b[3] for _, b in now]
             out.append(Word("".join(c for c, _ in now), min(xs) / w, 1 - max(ys) / h, max(xs) / w, 1 - min(ys) / h, 1.0))
             now.clear()
+
     n = tp.count_chars()
     text = tp.get_text_range(0, n) if n > 0 else ""
     if len(text) != n:  # characters outside the basic plane count twice
@@ -128,7 +129,7 @@ def upright(im):
         osd = pytesseract.image_to_osd(im, output_type=pytesseract.Output.DICT, timeout=SECONDS)
         if osd["orientation_conf"] >= 2:
             turn = -osd["rotate"] % 360
-    except (pytesseract.TesseractError, RuntimeError, OSError):
+    except pytesseract.TesseractError, RuntimeError, OSError:
         pass
     small = ImageOps.invert(im.rotate(turn, expand=True, fillcolor=255))
     small.thumbnail((700, 700))
@@ -136,13 +137,19 @@ def upright(im):
     def sharp(angle):  # text lines give a strong change between rows only when they are level
         r = small.rotate(angle, resample=Image.Resampling.BILINEAR)
         return ImageStat.Stat(r.resize((1, r.height), Image.Resampling.BOX)).var[0]
+
     best = max((a / 4 for a in range(-16, 17)), key=lambda a: (sharp(a), -abs(a)))
     return turn + (best if sharp(best) > 1.02 * sharp(0) else 0)
 
 
 def turned(im, turn):
-    return im.rotate(turn, expand=turn % 90 == 0, resample=Image.Resampling.BICUBIC, fillcolor=255) if turn % 90 == 0 else \
-        im.rotate(round(turn / 90) * 90, expand=True).rotate(turn - round(turn / 90) * 90, resample=Image.Resampling.BICUBIC, fillcolor=255)
+    return (
+        im.rotate(turn, expand=turn % 90 == 0, resample=Image.Resampling.BICUBIC, fillcolor=255)
+        if turn % 90 == 0
+        else im.rotate(round(turn / 90) * 90, expand=True).rotate(
+            turn - round(turn / 90) * 90, resample=Image.Resampling.BICUBIC, fillcolor=255
+        )
+    )
 
 
 def cleaned(im):
@@ -150,7 +157,12 @@ def cleaned(im):
     smooth = im.filter(ImageFilter.MedianFilter(3))
     if ImageStat.Stat(ImageChops.difference(im, smooth)).mean[0] > GRAIN:  # a clean page keeps its thin strokes
         im = smooth
-    paper = im.resize((max(1, im.width // 16), max(1, im.height // 16)), Image.Resampling.BOX).filter(ImageFilter.MaxFilter(5)).filter(ImageFilter.GaussianBlur(3)).resize(im.size, Image.Resampling.BICUBIC)
+    paper = (
+        im.resize((max(1, im.width // 16), max(1, im.height // 16)), Image.Resampling.BOX)
+        .filter(ImageFilter.MaxFilter(5))
+        .filter(ImageFilter.GaussianBlur(3))
+        .resize(im.size, Image.Resampling.BICUBIC)
+    )
     return ImageOps.autocontrast(ImageOps.invert(ImageChops.subtract(paper, im)), cutoff=(0.5, 0))
 
 
@@ -161,8 +173,10 @@ def recognise(im, langs):
     turn = upright(im)
     im = turned(im, turn)
     try:
-        d = pytesseract.image_to_data(im, lang="+".join(langs), config="--psm 6 -c preserve_interword_spaces=1", output_type=pytesseract.Output.DICT, timeout=SECONDS)
-    except (pytesseract.TesseractError, RuntimeError, OSError):
+        d = pytesseract.image_to_data(
+            im, lang="+".join(langs), config="--psm 6 -c preserve_interword_spaces=1", output_type=pytesseract.Output.DICT, timeout=SECONDS
+        )
+    except pytesseract.TesseractError, RuntimeError, OSError:
         return turn, []
     out = []
     for t, c, x, y, w, h in zip(d["text"], d["conf"], d["left"], d["top"], d["width"], d["height"]):
@@ -173,25 +187,72 @@ def recognise(im, langs):
 
 
 # ---- step 2: fields ------------------------------------------------------------
-AMOUNT = re.compile(r"(?<![\d.,/-])[-–(]? ?(?:[$€£] ?|(?:CA|US|C)\$ ?|(?:EUR|USD|CAD) )?(\d{1,3}(?:([ .,'’\u00a0\u202f])\d{3})(?:\2\d{3})*[.,]\d{2}|\d+[.,]\d{2})(?![\d%]|[.,/]\d| ?%)(-?)")
+AMOUNT = re.compile(
+    r"(?<![\d.,/-])[-–(]? ?(?:[$€£] ?|(?:CA|US|C)\$ ?|(?:EUR|USD|CAD) )?(\d{1,3}(?:([ .,'’\u00a0\u202f])\d{3})(?:\2\d{3})*[.,]\d{2}|\d+[.,]\d{2})(?![\d%]|[.,/]\d| ?%)(-?)"
+)
 QTY = re.compile(r"(?<![\w.,])(\d{1,6}(?:[.,]\d{1,4})?)(?![\w.,%]| ?%)")
 RATE = re.compile(r"(\d{1,2}(?:[.,]\d{1,4})?) {0,2}%")
-MONTHS = {m: n for n, names in enumerate(("jan janv ene jän", "feb fev févr fév", "mar mär mars mrz", "apr avr abr", "may mai mayo", "jun juin", "jul juil", "aug aoû aout août ago", "sep set", "oct okt", "nov", "dec déc dez dic"), 1) for m in names.split()}
-DATES = re.compile(r"\b(\d{4})-(\d\d)-(\d\d)\b|\b(\d{1,2})([./-])(\d{1,2})\5(\d{4}|\d\d)\b|\b(\d{1,2})(?:er|st|nd|rd|th|\.)? (?:de )?([A-Za-zäéû]{3,10})\.?,? (?:de )?(\d{4})\b|\b([A-Za-zé]{3,10})\.? (\d{1,2})(?:st|nd|rd|th)?,? (\d{4})\b")
-LABELS = dict(
+MONTHS = {
+    m: n
+    for n, names in enumerate(
+        (
+            "jan janv ene jän",
+            "feb fev févr fév",
+            "mar mär mars mrz",
+            "apr avr abr",
+            "may mai mayo",
+            "jun juin",
+            "jul juil",
+            "aug aoû aout août ago",
+            "sep set",
+            "oct okt",
+            "nov",
+            "dec déc dez dic",
+        ),
+        1,
+    )
+    for m in names.split()
+}
+DATES = re.compile(
+    r"\b(\d{4})-(\d\d)-(\d\d)\b|\b(\d{1,2})([./-])(\d{1,2})\5(\d{4}|\d\d)\b|\b(\d{1,2})(?:er|st|nd|rd|th|\.)? (?:de )?([A-Za-zäéû]{3,10})\.?,? (?:de )?(\d{4})\b|\b([A-Za-zé]{3,10})\.? (\d{1,2})(?:st|nd|rd|th)?,? (\d{4})\b"
+)
+WORDS = dict(
     number=r"(?:invoice|bill|credit note|credit memo|\w*rechnungs?|rechnungskorrektur|gutschrifts?|facture|avoir|note de crédit|factura|abono)[ -]*(?:\(\w+\) *)?(?:number|no\b|nr\b|num(?:ber|éro|ero)?\b|n[°ºo]|#|nummer)|(?:no|n[°ºo]|numéro|nr|número)\.? ?(?:de )?(?:la )?(?:facture|factura|rechnung)|belegnummer|rechnung ?s?-?nr",
     issue_date=r"invoice date|date of issue|issue date|bill date|date d['’ ]?(?:émission|emission|facture)|date de (?:la )?facture|date de facturation|facture du|rechnungsdatum|belegdatum|ausstellungsdatum|date facture|fecha(?: de)?(?: la)?(?: factura| emisión| expedición)?|\bdatum\b|\bdate\b",
     gross=r"(?:total|amount|balance) (?:amount )?(?:due|payable)|grand total|total (?:incl|including|with)|invoice total|total ttc|montant (?:total )?ttc|total (?:à|a) payer|net (?:à|a) payer|montant (?:dû|à payer)|gesamtbetrag(?! der)|bruttosumme|gesamtsumme|rechnungsbetrag|rechnungssumme(?! ohne)|brutto(?:betrag|summe)?|endbetrag|zahlbetrag|zu zahlen|fälliger betrag|total (?:a pagar|factura|con iva)|importe total|\btotal\b(?! (?:ht|hors|net|excl|before|avant|tax|tva|vat|h\.t))",
     net=r"rechnungssumme ohne|sub-?total|total (?:excl|before|avant|ht|hors|net|h\.t)|montant (?:total )?h\.?t|sous-?total|total h\.?t|net (?:amount|total)|taxable (?:amount|base)|netto(?:betrag|summe)?|summe netto|gesamt netto|zwischensumme|warenwert|base imponible|importe neto|base ht",
     tax=r"\b(?:vat|tva|tps|gst|tvq|qst|hst|pst|mwst|ust|iva|igic|mehrwertsteuer|umsatzsteuer|sales tax|total tax|\w*steuerbetrag|steuern?|taxe?s?)\b",
-    due=r"due date|payment due|échéance|echeance|fällig|zahlbar|vencimiento|payable (?:by|on|before)|delivery|liefer|livraison|leistung|bestell|order date|commande")
-LABELS = {k: re.compile(v, re.I) for k, v in LABELS.items()}
-STOP = re.compile(r"\b(?:vat|tva|tax|ust|uid|siret|siren|gst|qst|tps|tvq|ein)\b[^\d]{0,12}(?:id|no|nr|n°|number|reg|identification|intra)|ust-?id|n° ?(?:de )?tva|iban", re.I)
-HEADS = [re.compile(x, re.I) for x in (r"description|désignation|designation|libellé|bezeichnung|artikel|beschreibung|descripción|concepto|item\b|leistung|produkt|product|service", r"\bqty|quantity|quantité|qté|\bqte|menge|anzahl|cantidad|\bcant\b|hours|heures",
-                                      r"unit price|\bprice|\brate\b|prix|\bp\.?u\b|einzelpreis|e-?preis|\bpreis|precio", r"amount|total|montant|betrag|gesamt|importe|\bnetto|summe")]
-CREDIT = re.compile(r"credit (?:note|memo)|note de crédit|facture d['’]avoir|\bavoir\b|gutschrift|rechnungskorrektur|stornorechnung|abono|rectificativa", re.I)
-ADVANCE = re.compile(r"advance invoice|down ?payment invoice|facture d['’ ]?acompte|anzahlungsrechnung|abschlagsrechnung|factura de anticipo", re.I)
-CURRENCY = [("CAD", r"\bCAD\b|C\$|CA\$"), ("USD", r"\bUSD\b|US\$"), ("GBP", r"\bGBP\b|£"), ("CHF", r"\bCHF\b"), ("SGD", r"\bSGD\b|S\$"), ("EUR", r"\bEUR\b|€|\beuros?\b")]
+    due=r"due date|payment due|échéance|echeance|fällig|zahlbar|vencimiento|payable (?:by|on|before)|delivery|liefer|livraison|leistung|bestell|order date|commande",
+)
+LABELS = {k: re.compile(v, re.I) for k, v in WORDS.items()}
+STOP = re.compile(
+    r"\b(?:vat|tva|tax|ust|uid|siret|siren|gst|qst|tps|tvq|ein)\b[^\d]{0,12}(?:id|no|nr|n°|number|reg|identification|intra)|ust-?id|n° ?(?:de )?tva|iban",
+    re.I,
+)
+HEADS = [
+    re.compile(x, re.I)
+    for x in (
+        r"description|désignation|designation|libellé|bezeichnung|artikel|beschreibung|descripción|concepto|item\b|leistung|produkt|product|service",
+        r"\bqty|quantity|quantité|qté|\bqte|menge|anzahl|cantidad|\bcant\b|hours|heures",
+        r"unit price|\bprice|\brate\b|prix|\bp\.?u\b|einzelpreis|e-?preis|\bpreis|precio",
+        r"amount|total|montant|betrag|gesamt|importe|\bnetto|summe",
+    )
+]
+CREDIT = re.compile(
+    r"credit (?:note|memo)|note de crédit|facture d['’]avoir|\bavoir\b|gutschrift|rechnungskorrektur|stornorechnung|abono|rectificativa",
+    re.I,
+)
+ADVANCE = re.compile(
+    r"advance invoice|down ?payment invoice|facture d['’ ]?acompte|anzahlungsrechnung|abschlagsrechnung|factura de anticipo", re.I
+)
+CURRENCY = [
+    ("CAD", r"\bCAD\b|C\$|CA\$"),
+    ("USD", r"\bUSD\b|US\$"),
+    ("GBP", r"\bGBP\b|£"),
+    ("CHF", r"\bCHF\b"),
+    ("SGD", r"\bSGD\b|S\$"),
+    ("EUR", r"\bEUR\b|€|\beuros?\b"),
+]
 IBAN = re.compile(r"\b([A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){3,7}(?: ?[A-Z0-9]{1,4})?)\b")
 
 
@@ -221,7 +282,10 @@ class Row:
     def hit(self, start, end):
         """Words behind a piece of the text, as (confidence, box)."""
         ws = [w for w, (a, b) in zip(self.words, self.spans) if a < end and b > start]
-        return min(w.conf for w in ws), [self.page, *(round(x, 4) for x in (min(w.x0 for w in ws), min(w.y0 for w in ws), max(w.x1 for w in ws), max(w.y1 for w in ws)))]
+        return min(w.conf for w in ws), [
+            self.page,
+            *(round(x, 4) for x in (min(w.x0 for w in ws), min(w.y0 for w in ws), max(w.x1 for w in ws), max(w.y1 for w in ws))),
+        ]
 
 
 def rows_of(pages):
@@ -281,7 +345,7 @@ def days(text, american):
 
 def below(rows, i, box):
     """Rows directly under a label, limited to its column."""
-    for r in rows[i + 1:i + 3]:
+    for r in rows[i + 1 : i + 3]:
         if r.page != box[0]:
             return
         ws = [w for w in r.words if w.x1 > box[1] - 0.02 and w.x0 < max(box[3], box[1] + 0.14)]
@@ -302,7 +366,11 @@ def find_number(rows):
                     conf, box = place.hit(v.start(1), v.end(1))
                     return field(v[1].rstrip(".-/"), conf * factor, box)
     for r in rows:  # "Invoice FA-2017-0008" as a title
-        v = re.match(r"\s*(?:tax )?(?:invoice|facture|rechnung|factura|avoir|credit note|gutschrift)\s+((?=[A-Z0-9/_.-]*\d{2})[A-Z0-9][A-Z0-9/_.-]{3,24})\s*$", re.split(r"\s{3,}", r.text)[0], re.I)
+        v = re.match(
+            r"\s*(?:tax )?(?:invoice|facture|rechnung|factura|avoir|credit note|gutschrift)\s+((?=[A-Z0-9/_.-]*\d{2})[A-Z0-9][A-Z0-9/_.-]{3,24})\s*$",
+            re.split(r"\s{3,}", r.text)[0],
+            re.I,
+        )
         if v and not days(v[1], None):
             conf, box = r.hit(v.start(1), v.end(1))
             return field(v[1], conf * 0.93, box)
@@ -315,7 +383,9 @@ def month_first(rows, country):
     seen = {int(a) > 12 for a, b in re.findall(r"\b(\d{1,2})[/-](\d{1,2})[/-]\d{2,4}\b", text) if (int(a) > 12) != (int(b) > 12)}
     if len(seen) == 1:
         return not seen.pop()
-    english = len(re.findall(r"\b(?:invoice|date|due|amount|quantity|description|total|payment)\b", text, re.I)) >= 4 and re.search(r"\binvoice\b", text, re.I)
+    english = len(re.findall(r"\b(?:invoice|date|due|amount|quantity|description|total|payment)\b", text, re.I)) >= 4 and re.search(
+        r"\binvoice\b", text, re.I
+    )
     return True if country == "US" else False if country and country != "CA" and (country in ("GB", "SG") or not english) else None
 
 
@@ -324,14 +394,16 @@ def find_date(rows, american):
     for i, r in enumerate(rows):
         found = [(d, r, 0) for d in days(r.text, american)]
         for m in LABELS["issue_date"].finditer(r.text):
-            near = [(x, r, 2) for x in days(r.text, american) if 0 <= x[2] - m.end() < 25] or [(x, b, 2) for b in below(rows, i, r.hit(m.start(), m.end())[1]) for x in days(b.text, american)][:1]
+            near = [(x, r, 2) for x in days(r.text, american) if 0 <= x[2] - m.end() < 25] or [
+                (x, b, 2) for b in below(rows, i, r.hit(m.start(), m.end())[1]) for x in days(b.text, american)
+            ][:1]
             if len(m[0]) > 5:
                 near = [(x, b, 3) for x, b, _ in near]
             found += near
         if LABELS["number"].search(r.text):  # "Rechnung Nr. 471102 vom 05.06.2018"
             found += [(x, r, 2) for x in days(r.text, american)][:1]
         for (d, sure, a, b), row, rank in found:
-            if LABELS["due"].search(row.text[max(0, a - 30):a]):
+            if LABELS["due"].search(row.text[max(0, a - 30) : a]):
                 continue
             conf, box = row.hit(a, b)
             conf *= (0.5, 0.7, 0.9, 0.97)[rank]
@@ -370,12 +442,22 @@ def find_totals(rows):
 
     def odd(n, t):  # an extra charge of 1 % looks like a tax, but no rate on the page explains it
         return bool(t and printed) and not min(printed) - Decimal("0.1") <= t * 100 / n <= sum(set(printed)) + Decimal("0.1")
+
     best = None
     for n in [*got["net"], *everything[-40:]]:
         for t in taxes:
             for g in [*got["gross"], *everything[-40:]]:
-                if n[0] > 0 and t[0] <= n[0] / 2 and abs(n[0] + t[0] - g[0]) <= CENT and (t[0] or n[2] != g[2] or (g[0], g[3]) in named["gross"]):
-                    score = ((n[0], n[3]) in named["net"]) + ((g[0], g[3]) in named["gross"]) + t[3] - (taxed and not t[0]) - odd(n[0], t[0]), g[0], n[1] + t[1] + g[1]
+                if (
+                    n[0] > 0
+                    and t[0] <= n[0] / 2
+                    and abs(n[0] + t[0] - g[0]) <= CENT
+                    and (t[0] or n[2] != g[2] or (g[0], g[3]) in named["gross"])
+                ):
+                    score = (
+                        ((n[0], n[3]) in named["net"]) + ((g[0], g[3]) in named["gross"]) + t[3] - (taxed and not t[0]) - odd(n[0], t[0]),
+                        g[0],
+                        n[1] + t[1] + g[1],
+                    )
                     if not best or score > best[0]:
                         best = (score, n, t, g)
     if best and best[0][0] >= 1:
@@ -383,7 +465,11 @@ def find_totals(rows):
         full = points == 3 or points == 2 and not t[0] and not taxed
         c = [x[1] + (1 - x[1]) * 0.7 if full else min(x[1], 0.75) for x in (n, t, g)]
         note = None if full else "Please compare the totals"
-        return dict(net=field(n[0], c[0], n[2], note), tax=field(t[0], c[1] if t[2] else min(c[1], 0.85), t[2], note if t[2] else "No tax found on the page"), gross=field(g[0], c[2], g[2], note)), rates
+        return dict(
+            net=field(n[0], c[0], n[2], note),
+            tax=field(t[0], c[1] if t[2] else min(c[1], 0.85), t[2], note if t[2] else "No tax found on the page"),
+            gross=field(g[0], c[2], g[2], note),
+        ), rates
     out = {}
     for k in ("net", "tax", "gross"):
         x = max(got[k], key=lambda v: (v[1], v[3]), default=None)
@@ -397,7 +483,11 @@ def tax_sums(rates):
     if len(vals) < 2:
         return []
     seen = list({(v[0], tuple(v[2])): v for v in vals}.values())
-    return [(sum(v[0] for v in part), min(v[1] for v in part) - 0.01, part[0][2]) for part in ([seen[a:b] for a in range(len(seen)) for b in range(a + 2, len(seen) + 1)]) if len(part) < 6]
+    return [
+        (sum(v[0] for v in part), min(v[1] for v in part) - 0.01, part[0][2])
+        for part in ([seen[a:b] for a in range(len(seen)) for b in range(a + 2, len(seen) + 1)])
+        if len(part) < 6
+    ]
 
 
 def find_lines(rows, net):
@@ -407,20 +497,37 @@ def find_lines(rows, net):
         if sum(bool(h.search(r.text)) for h in HEADS) < 2 or amounts(r):
             continue
         got, open_row = [], None
-        for q in rows[i + 1:]:
+        for q in rows[i + 1 :]:
             vals = amounts(q)
-            if got and (LABELS["net"].search(q.text) or LABELS["gross"].search(q.text) or LABELS["tax"].search(q.text) and not RATE.search(q.text)):
+            if got and (
+                LABELS["net"].search(q.text) or LABELS["gross"].search(q.text) or LABELS["tax"].search(q.text) and not RATE.search(q.text)
+            ):
                 break
             if not vals:
                 words = q.text.strip()
-                if got and open_row and q.page == open_row.page and q.words[0].y0 - open_row.words[0].y0 < 0.03 and re.search(r"[A-Za-zÀ-ÿ]{3}", words) and len(got[-1]["description"]["value"]) < 100:
+                if (
+                    got
+                    and open_row
+                    and q.page == open_row.page
+                    and q.words[0].y0 - open_row.words[0].y0 < 0.03
+                    and re.search(r"[A-Za-zÀ-ÿ]{3}", words)
+                    and len(got[-1]["description"]["value"]) < 100
+                ):
                     got[-1]["description"]["value"] += " " + re.sub(r"\s+", " ", words)
                     open_row = q
                 elif not got and len(best) > 0:
                     continue
                 continue
             new = table_row(q, vals)
-            if got and open_row and q.page == open_row.page and q.words[0].y0 - open_row.words[0].y0 < 0.03 and len(vals) == 1 and got[-1]["qty"]["conf"] < 0.9 and not re.search(r"[A-Za-zÀ-ÿ]{4}", new["description"]["value"].replace("Line", "")):
+            if (
+                got
+                and open_row
+                and q.page == open_row.page
+                and q.words[0].y0 - open_row.words[0].y0 < 0.03
+                and len(vals) == 1
+                and got[-1]["qty"]["conf"] < 0.9
+                and not re.search(r"[A-Za-zÀ-ÿ]{4}", new["description"]["value"].replace("Line", ""))
+            ):
                 last = got[-1]  # the amount stands one row below quantity and price
                 n = next((x for x in quantities(open_row) if abs(x[0] * last["net"]["value"] - vals[0][0]) <= CENT), None)
                 if n:
@@ -464,7 +571,7 @@ def table_row(q, vals):
         for a in numbers:
             b = next((b for b in numbers if b[3] > a[3] and b[3] < total[3] and abs(a[0] * b[0] - total[0]) <= CENT / 2), None)
             if b:
-                qty, price = (b, a) if re.search(r"[.,]\d{3,4}$", q.text[a[3]:a[4]]) else (a, b)
+                qty, price = (b, a) if re.search(r"[.,]\d{3,4}$", q.text[a[3] : a[4]]) else (a, b)
                 break
     if pct and not price:  # a discount, not a tax rate
         off = 1 - Decimal(pct[1].replace(",", ".")) / 100
@@ -489,15 +596,27 @@ def table_row(q, vals):
         at = max(at, b)
     text += q.text[at:]
     pieces = [re.sub(r"^[\W_]+|[\s$€£|:;,-]+$", "", x) for x in re.split(r"\s{2,}", text)]
-    pieces = [x for x in pieces if re.search(r"[A-Za-zÀ-ÿ]{2}", x) and not re.fullmatch(r"(?:EUR|USD|CAD|pce|pcs?|stk|stück|unit[ée]?s?|h|hrs?|kg|ea|each|C62|HT|TTC)\.?", x, re.I)]
+    pieces = [
+        x
+        for x in pieces
+        if re.search(r"[A-Za-zÀ-ÿ]{2}", x)
+        and not re.fullmatch(r"(?:EUR|USD|CAD|pce|pcs?|stk|stück|unit[ée]?s?|h|hrs?|kg|ea|each|C62|HT|TTC)\.?", x, re.I)
+    ]
     text = re.sub(r"^\d{1,3}[.)]? +", "", max(pieces, key=len, default=""))
     start = q.text.find(text) if text else -1
     dconf, dbox = q.hit(start, start + len(text)) if start >= 0 else (0.3, None)
     good = 0.98 if fits else 0.75
     qv = qty[0] if qty else Decimal(1)
     pv = price[0] if price and (fits or qty) else (total[0] / qv if qv else total[0])
-    return dict(description=field(text or "Line", dconf, dbox), qty=field(qv, max(qty[1], 0.9 if fits else 0) * good if qty else 0.5, qty and qty[2]), unit_price=field(pv, max(price[1], 0.9 if fits else 0) * good if price and qty else 0.5, price and price[2]),
-                net=field(total[0], max(total[1], 0.9 if fits else 0) * good, total[2]), rate=field(Decimal(pct[1].replace(",", ".")), *q.hit(pct.start(1), pct.end(1))) if pct else field(None), po_line_no=field(None), cut=cut)
+    return dict(
+        description=field(text or "Line", dconf, dbox),
+        qty=field(qv, max(qty[1], 0.9 if fits else 0) * good if qty else 0.5, qty and qty[2]),
+        unit_price=field(pv, max(price[1], 0.9 if fits else 0) * good if price and qty else 0.5, price and price[2]),
+        net=field(total[0], max(total[1], 0.9 if fits else 0) * good, total[2]),
+        rate=field(Decimal(pct[1].replace(",", ".")), *q.hit(pct.start(1), pct.end(1))) if pct else field(None),
+        po_line_no=field(None),
+        cut=cut,
+    )
 
 
 def find_party(rows, parties, key):
@@ -506,7 +625,9 @@ def find_party(rows, parties, key):
     for p in parties:
         t = plain(p["tax_id"])
         for text, r in whole:
-            if t and len(t) >= 8 and (t in text or p["country"] == "CA" and t.removeprefix("CA") in text):  # Canada prints the number without the country
+            if (
+                t and len(t) >= 8 and (t in text or p["country"] == "CA" and t.removeprefix("CA") in text)
+            ):  # Canada prints the number without the country
                 return field(p[key], 0.99, r.hit(0, len(r.text))[1]), True
     best = (0, None, None)
     for p in parties:
@@ -552,22 +673,43 @@ def propose(pages, suppliers=(), ents=(), order=lambda c: False, contract=lambda
     cur = next((c for c, p in CURRENCY if re.search(p, text)), None)
     dollar = s["currency"] if s and cur is None and "$" in text else None
     ibans = [(m[1], *r.hit(m.start(), m.end())) for r in rows for m in IBAN.finditer(r.text)]
-    iban = next((field(re.sub(r"\s", "", i), 0.99 if s and plain(i) == plain(s["iban"]) or valid_iban(i) else 0.6, box) for i, _, box in ibans), field(None))
-    top = "\n".join(r.text for r in rows[:max(12, len(rows) // 3)])
+    iban = next(
+        (field(re.sub(r"\s", "", i), 0.99 if s and plain(i) == plain(s["iban"]) or valid_iban(i) else 0.6, box) for i, _, box in ibans),
+        field(None),
+    )
+    top = "\n".join(r.text for r in rows[: max(12, len(rows) // 3)])
     lines = find_lines(rows, totals["net"]["value"])
     if lines and sum(l["net"]["value"] for l in lines) < 0:  # a credit note printed with minus signs
         for l in lines:
-            l["net"]["value"], l["qty"]["value"], l["unit_price"]["value"] = -l["net"]["value"], abs(l["qty"]["value"]), abs(l["unit_price"]["value"])
+            l["net"]["value"], l["qty"]["value"], l["unit_price"]["value"] = (
+                -l["net"]["value"],
+                abs(l["qty"]["value"]),
+                abs(l["unit_price"]["value"]),
+            )
     single = {p for p, v in rates if p is not None and v[0]}
     for l in lines:
         l.pop("cut")
         if l["rate"]["value"] is None:
             net, tax = totals["net"]["value"], totals["tax"]["value"]
-            fits = [r for r in ({sum(single)} | single if single else set()) if net and tax is not None and abs(net * r / 100 - tax) <= Decimal("0.02")]
+            fits = [
+                r
+                for r in ({sum(single)} | single if single else set())
+                if net and tax is not None and abs(net * r / 100 - tax) <= Decimal("0.02")
+            ]
             if fits:
                 l["rate"] = field(fits[0], 0.95)
             elif tax == 0:
                 l["rate"] = field(Decimal(0), totals["tax"]["conf"])
-    d = dict(doc_type=field("CREDIT_NOTE" if CREDIT.search(top) else "ADVANCE" if ADVANCE.search(top) else "INVOICE", 0.9), number=find_number(rows), issue_date=find_date(rows, month_first(rows, country)),
-             currency=field(cur or dollar, 0.97 if cur else 0.8 if dollar else 0), supplier_id=sup, ent_code=ent, order_ref=find_code(rows, r"\bP[O0][ -]?[\dOIl]{4,8}\b", order), contract_ref=find_code(rows, r"\bK-[\dOIl]{4,8}\b", contract), iban=iban, **totals)
+    d = dict(
+        doc_type=field("CREDIT_NOTE" if CREDIT.search(top) else "ADVANCE" if ADVANCE.search(top) else "INVOICE", 0.9),
+        number=find_number(rows),
+        issue_date=find_date(rows, month_first(rows, country)),
+        currency=field(cur or dollar, 0.97 if cur else 0.8 if dollar else 0),
+        supplier_id=sup,
+        ent_code=ent,
+        order_ref=find_code(rows, r"\bP[O0][ -]?[\dOIl]{4,8}\b", order),
+        contract_ref=find_code(rows, r"\bK-[\dOIl]{4,8}\b", contract),
+        iban=iban,
+        **totals,
+    )
     return dict(fields=d, lines=lines, tax_id_printed=printed)

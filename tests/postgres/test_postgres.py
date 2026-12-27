@@ -2,6 +2,7 @@
 
 Needs an empty database whose URL is in P2P_PG_URL (superuser, throw-away). Skipped otherwise.
 """
+
 import os
 import threading
 from datetime import date
@@ -45,6 +46,7 @@ def test_parallel_writers_keep_one_chain(con):
         with psycopg.connect(URL, autocommit=True) as c:
             for i in range(50):
                 c.execute("SELECT append_event('P1','REQUESTER','TEST',NULL,%s,NULL,NULL,'{}')", (f"{n}-{i}",))
+
     ts = [threading.Thread(target=write, args=(n,)) for n in range(8)]
     [t.start() for t in ts]
     [t.join() for t in ts]
@@ -69,10 +71,14 @@ def test_tampering_by_a_dba_is_detected(con):
 
 def test_requester_cannot_approve_or_order(con):
     with pytest.raises(psycopg.errors.RaiseException, match="SoD"):
-        con.execute("INSERT INTO approval_step (step_id,pr_id,round,seq,approver_id,acting_id,basis,status,decided_at,comment) VALUES ('A1','R1',1,1,'P2','P1','DPTMT_HIERARCHY','APPROVED',now(),NULL)")
+        con.execute(
+            "INSERT INTO approval_step (step_id,pr_id,round,seq,approver_id,acting_id,basis,status,decided_at,comment) VALUES ('A1','R1',1,1,'P2','P1','DPTMT_HIERARCHY','APPROVED',now(),NULL)"
+        )
     with pytest.raises(psycopg.errors.RaiseException, match="SoD"):
         con.execute("INSERT INTO purchase_order VALUES ('PO1','T1','R1','FR01','S1','A1','P1','EUR',10,'STANDARD',30,0,'SENT',now())")
-    con.execute("INSERT INTO approval_step (step_id,pr_id,round,seq,approver_id,acting_id,basis,status,decided_at,comment) VALUES ('A2','R1',1,1,'P2','P2','DPTMT_HIERARCHY','APPROVED',now(),NULL)")
+    con.execute(
+        "INSERT INTO approval_step (step_id,pr_id,round,seq,approver_id,acting_id,basis,status,decided_at,comment) VALUES ('A2','R1',1,1,'P2','P2','DPTMT_HIERARCHY','APPROVED',now(),NULL)"
+    )
 
 
 def test_postings_must_balance_and_closed_invoices_freeze(con):
@@ -110,10 +116,12 @@ def demo(con):
     pytest.importorskip("duckdb")
     import re
     import sys
+
     sys.path.insert(0, str(DB.parent / "prototype"))
     from app import scenarios, seed
     from app.db import DB as Duck
     from app.engine import Engine
+
     src = Duck()
     seed.load(src)
     scenarios.load_demo(Engine(src), full=True)
@@ -128,7 +136,9 @@ def demo(con):
                 rows = src.q(f"SELECT * FROM {t}")
                 if rows:
                     cols = list(rows[0])
-                    pg.cursor().executemany(f"INSERT INTO {t} ({', '.join(cols)}) VALUES ({', '.join(['%s'] * len(cols))})", [list(r.values()) for r in rows])
+                    pg.cursor().executemany(
+                        f"INSERT INTO {t} ({', '.join(cols)}) VALUES ({', '.join(['%s'] * len(cols))})", [list(r.values()) for r in rows]
+                    )
         pg.execute((DB / "postgres_hardening.sql").read_text(encoding="utf-8"))
         yield pg, src
 
@@ -137,15 +147,49 @@ def test_prototype_data_satisfies_the_target_schema(demo):
     pg, src = demo
     assert pg.execute("SELECT count(*) FROM event_log").fetchone()[0] == src.val("SELECT count(*) FROM event_log") > 300
     assert pg.execute("SELECT * FROM verify_event_log()").fetchall() == []
-    assert pg.execute("SELECT invoice_id FROM posting_line GROUP BY 1 HAVING sum(CASE side WHEN 'D' THEN amount ELSE -amount END) <> 0").fetchall() == []
+    assert (
+        pg.execute(
+            "SELECT invoice_id FROM posting_line GROUP BY 1 HAVING sum(CASE side WHEN 'D' THEN amount ELSE -amount END) <> 0"
+        ).fetchall()
+        == []
+    )
 
 
 # ---- reading and writing rights -------------------------------------------------
-KEYS = dict(txn="txn_id", requisition="pr_id", requisition_line="pr_id", approval_step="step_id", rfq="rfq_id", rfq_bid="rfq_id", purchase_order="po_id", po_line="po_id",
-            receipt="receipt_id", receipt_line="receipt_id", contract="contract_id", contract_schedule="contract_id", invoice="invoice_id", invoice_line="invoice_id",
-            invoice_tax="invoice_id", invoice_exception="exception_id", posting_line="invoice_id", asset_candidate="asset_id", deferral="invoice_id", psft_voucher="invoice_id",
-            advance_settlement="final_invoice_id", budget="budget_id", commitment="commitment_id", outbound_message="message_id", event_log="seq", event_text="seq",
-            ledger_anchor="anchor_hour", ledger_timestamp="anchor_hour", control_alert="alert_id", ai_suggestion="suggestion_id", invoice_reading="reading_id", request_key="request_key")
+KEYS = dict(
+    txn="txn_id",
+    requisition="pr_id",
+    requisition_line="pr_id",
+    approval_step="step_id",
+    rfq="rfq_id",
+    rfq_bid="rfq_id",
+    purchase_order="po_id",
+    po_line="po_id",
+    receipt="receipt_id",
+    receipt_line="receipt_id",
+    contract="contract_id",
+    contract_schedule="contract_id",
+    invoice="invoice_id",
+    invoice_line="invoice_id",
+    invoice_tax="invoice_id",
+    invoice_exception="exception_id",
+    posting_line="invoice_id",
+    asset_candidate="asset_id",
+    deferral="invoice_id",
+    psft_voucher="invoice_id",
+    advance_settlement="final_invoice_id",
+    budget="budget_id",
+    commitment="commitment_id",
+    outbound_message="message_id",
+    event_log="seq",
+    event_text="seq",
+    ledger_anchor="anchor_hour",
+    ledger_timestamp="anchor_hour",
+    control_alert="alert_id",
+    ai_suggestion="suggestion_id",
+    invoice_reading="reading_id",
+    request_key="request_key",
+)
 
 
 def expected(src, who):
@@ -157,32 +201,61 @@ def expected(src, who):
     own = {r["pr_id"] for r in T["requisition"] if r["requester_id"] == who}
     approves = {r["pr_id"] for r in T["approval_step"] if who in (r["approver_id"], r["acting_id"]) and r["status"] != "CANCELLED"}
     pr = {r["pr_id"]: r for r in T["requisition"]}
-    away = {r["delegator_id"] for r in T["delegation"] if (r["delegate_id"], r["task"], r["status"]) == (who, "RECEIPT", "ACTIVE") and r["valid_from"] <= date.today() <= r["valid_to"]}
+    away = {
+        r["delegator_id"]
+        for r in T["delegation"]
+        if (r["delegate_id"], r["task"], r["status"]) == (who, "RECEIPT", "ACTIVE") and r["valid_from"] <= date.today() <= r["valid_to"]
+    }
     order = {r["po_id"]: r["pr_id"] for r in T["purchase_order"]}
-    receives = {p for p, r in pr.items() if r["requester_id"] in away} - approves | {order[r["po_id"]] for r in T["receipt"] if r["received_by"] == who}
+    receives = {p for p, r in pr.items() if r["requester_id"] in away} - approves | {
+        order[r["po_id"]] for r in T["receipt"] if r["received_by"] == who
+    }
     own_txn = {pr[p]["txn_id"] for p in own | receives}
     ent = {r["txn_id"]: r["ent_code"] for r in T["txn"]}
-    codes = {("DPTMT", d["dptmt_code"]) for d in T["dptmt"] if d["manager_id"] == who} | {("PROJ", p["proj_code"]) for p in T["project"] if p["owner_id"] == who}
+    codes = {("DPTMT", d["dptmt_code"]) for d in T["dptmt"] if d["manager_id"] == who} | {
+        ("PROJ", p["proj_code"]) for p in T["project"] if p["owner_id"] == who
+    }
     see = {}
     see["requisition"] = {p for p, r in pr.items() if r["ent_code"] in wide} | own | approves | receives
     see["txn"] = {t for t, e in ent.items() if e in wide} | {pr[p]["txn_id"] for p in own | approves | receives}
     see["purchase_order"] = {r["po_id"] for r in T["purchase_order"] if r["ent_code"] in wide or r["pr_id"] in own | receives}
     see["invoice"] = {r["invoice_id"] for r in T["invoice"] if r["ent_code"] in wide or r["txn_id"] in own_txn}
-    see["contract"] = {r["contract_id"] for r in T["contract"] if r["contract_type"] == "FRAMEWORK" or r["ent_code"] in wide or r["owner_id"] == who} | {pr[p]["contract_id"] for p in own | approves} - {None}
+    see["contract"] = {
+        r["contract_id"] for r in T["contract"] if r["contract_type"] == "FRAMEWORK" or r["ent_code"] in wide or r["owner_id"] == who
+    } | {pr[p]["contract_id"] for p in own | approves} - {None}
     see["budget"] = {r["budget_id"] for r in T["budget"] if r["ent_code"] in wide or (r["dimension"], r["code"]) in codes}
     see["rfq"] = {r["rfq_id"] for r in T["rfq"] if r["pr_id"] in see["requisition"]}
     see["rfq_bid"] = {r["rfq_id"] for r in T["rfq"] if pr[r["pr_id"]]["ent_code"] in wide}
     see["outbound_message"] = {r["message_id"] for r in T["outbound_message"] if ent[r["txn_id"]] in wide}
-    see["event_log"] = {r["seq"] for r in T["event_log"] if r["actor_id"] == alias or r["txn_id"] in own_txn or ent.get(r["txn_id"]) in wide or boss and not r["txn_id"]}
+    see["event_log"] = {
+        r["seq"]
+        for r in T["event_log"]
+        if r["actor_id"] == alias or r["txn_id"] in own_txn or ent.get(r["txn_id"]) in wide or boss and not r["txn_id"]
+    }
     see["ledger_timestamp"] = see["request_key"] = set()  # empty in the prototype
     see["ledger_anchor"] = {r["anchor_hour"] for r in T["ledger_anchor"] if boss}
     see["control_alert"] = {r["alert_id"] for r in T["control_alert"] if boss}
     see["ai_suggestion"] = {r["suggestion_id"] for r in T["ai_suggestion"] if boss or r["person_id"] == who}
-    see["invoice_reading"] = {r["reading_id"] for r in T["invoice_reading"] if (r["ent_code"] in has("ACCOUNTANT", "SUPERVISOR") if r["ent_code"] else has("ACCOUNTANT", "SUPERVISOR"))}
+    see["invoice_reading"] = {
+        r["reading_id"]
+        for r in T["invoice_reading"]
+        if (r["ent_code"] in has("ACCOUNTANT", "SUPERVISOR") if r["ent_code"] else has("ACCOUNTANT", "SUPERVISOR"))
+    }
     see["receipt"] = {r["receipt_id"] for r in T["receipt"] if r["po_id"] in see["purchase_order"]}
-    for child, parent, key in [("requisition_line", "requisition", "pr_id"), ("approval_step", "requisition", "pr_id"), ("po_line", "purchase_order", "po_id"), ("receipt_line", "receipt", "receipt_id"),
-                               ("contract_schedule", "contract", "contract_id"), ("event_text", "event_log", "seq"), ("commitment", "budget", "budget_id"), ("advance_settlement", "invoice", "final_invoice_id"),
-                               *((t, "invoice", "invoice_id") for t in ("invoice_line", "invoice_tax", "invoice_exception", "posting_line", "asset_candidate", "deferral", "psft_voucher"))]:
+    for child, parent, key in [
+        ("requisition_line", "requisition", "pr_id"),
+        ("approval_step", "requisition", "pr_id"),
+        ("po_line", "purchase_order", "po_id"),
+        ("receipt_line", "receipt", "receipt_id"),
+        ("contract_schedule", "contract", "contract_id"),
+        ("event_text", "event_log", "seq"),
+        ("commitment", "budget", "budget_id"),
+        ("advance_settlement", "invoice", "final_invoice_id"),
+        *(
+            (t, "invoice", "invoice_id")
+            for t in ("invoice_line", "invoice_tax", "invoice_exception", "posting_line", "asset_candidate", "deferral", "psft_voucher")
+        ),
+    ]:
         see[child] = {r[KEYS[child]] for r in T[child] if r[key] in see[parent]}
     return see
 
@@ -230,7 +303,10 @@ def test_approver_from_another_ent_sees_only_the_requisition(demo):
                    WHERE p.ent_code <> q.ent_code AND NOT EXISTS (SELECT 1 FROM role_assignment a WHERE a.person_id = s.acting_id AND a.role IN ('PURCHASER', 'ACCOUNTANT', 'SUPERVISOR')) LIMIT 1""")
     with As(pg, r["acting_id"]) as me:
         for t, n in dict(requisition=1, requisition_line=None, approval_step=None, purchase_order=0, invoice=0).items():
-            found = pg.execute(f"SELECT count(*) FROM {t} WHERE {'txn_id' if t == 'invoice' else 'pr_id'} = %s", (r["txn_id"] if t == "invoice" else r["pr_id"],)).fetchone()[0]
+            found = pg.execute(
+                f"SELECT count(*) FROM {t} WHERE {'txn_id' if t == 'invoice' else 'pr_id'} = %s",
+                (r["txn_id"] if t == "invoice" else r["pr_id"],),
+            ).fetchone()[0]
             assert found == n if n is not None else found > 0, t
         assert me.changed("UPDATE approval_step SET comment = 'x' WHERE pr_id = %s", r["pr_id"]) is None, "decided"
     with pg.transaction(force_rollback=True):
@@ -243,7 +319,9 @@ def test_approver_from_another_ent_sees_only_the_requisition(demo):
 
 def test_no_person_no_rows_and_other_roles_see_all(demo):
     pg, src = demo
-    pg.execute("INSERT INTO person SELECT 'gone', 'Gone', ent_code, dptmt_code, manager_id, job_title, false, 'HR-GGGGGG' FROM person WHERE person_id = 'sofia'")
+    pg.execute(
+        "INSERT INTO person SELECT 'gone', 'Gone', ent_code, dptmt_code, manager_id, job_title, false, 'HR-GGGGGG' FROM person WHERE person_id = 'sofia'"
+    )
     pg.execute("INSERT INTO role_assignment SELECT 'gone', role, ent_code FROM role_assignment WHERE person_id = 'sofia'")
     for who in ("", "nobody", "gone"):
         with As(pg, who) as me:
@@ -260,7 +338,9 @@ SUB = "INSERT INTO delegation VALUES (%s, %s, %s, %s, current_date, current_date
 def test_substitutes_for_receipts(demo):
     """Jonas sees and confirms Lena's purchases while he stands in for her. An approver of the purchase cannot, not even past the program."""
     pg, src = demo
-    r = src.one("""SELECT q.pr_id, o.po_id FROM requisition q JOIN purchase_order o USING (pr_id) WHERE requester_id = 'camille' AND NOT EXISTS (SELECT 1 FROM receipt x WHERE x.po_id = o.po_id AND received_by <> 'camille') ORDER BY 1 LIMIT 1""")
+    r = src.one(
+        """SELECT q.pr_id, o.po_id FROM requisition q JOIN purchase_order o USING (pr_id) WHERE requester_id = 'camille' AND NOT EXISTS (SELECT 1 FROM receipt x WHERE x.po_id = o.po_id AND received_by <> 'camille') ORDER BY 1 LIMIT 1"""
+    )
     new = "INSERT INTO receipt (receipt_id, po_id, received_by, on_behalf_of, received_at) VALUES ('GR-X', %s, %s, 'camille', now())"
     with As(pg, "jonas") as me:
         assert r["pr_id"] not in me.keys("requisition") and me.changed(new, r["po_id"], "jonas") is None
@@ -272,7 +352,11 @@ def test_substitutes_for_receipts(demo):
             assert me.changed("UPDATE purchase_order SET status = status WHERE po_id = %s", r["po_id"]) == 1
             assert me.changed("UPDATE requisition SET title = 'x' WHERE pr_id = %s", r["pr_id"]) == 0
             assert me.changed(new, r["po_id"], "jonas") == 1
-        with As(pg, "", "p2p_worker") as me, pytest.raises(psycopg.errors.RaiseException, match="approver cannot confirm"), pg.transaction():
+        with (
+            As(pg, "", "p2p_worker") as me,
+            pytest.raises(psycopg.errors.RaiseException, match="approver cannot confirm"),
+            pg.transaction(),
+        ):
             pg.execute(new, (r["po_id"], "hugo"))
         pg.execute("UPDATE delegation SET valid_from = current_date - 9, valid_to = current_date - 1 WHERE delegation_id = 'SB-0'")
         with As(pg, "jonas") as me:
@@ -313,7 +397,12 @@ def test_writing_follows_the_same_borders(demo):
     with As(pg, "ryan") as me:  # accounting for North America
         ents = {r[0] for r in pg.execute("SELECT p2p_ents('ACCOUNTANT')")}
         assert ents and "FR01" not in ents
-        assert me.changed("UPDATE invoice_exception SET detail = 'x' WHERE invoice_id IN (SELECT invoice_id FROM invoice WHERE ent_code = 'FR01')") == 0
+        assert (
+            me.changed(
+                "UPDATE invoice_exception SET detail = 'x' WHERE invoice_id IN (SELECT invoice_id FROM invoice WHERE ent_code = 'FR01')"
+            )
+            == 0
+        )
         inv = src.val("SELECT invoice_id FROM invoice WHERE ent_code = 'FR01' LIMIT 1")
         assert me.changed("INSERT INTO invoice_exception VALUES ('E-X', %s, 'AMOUNT', 'x', 'ACCOUNTANT', 'OPEN', NULL, NULL)", inv) is None
 
@@ -333,8 +422,12 @@ def test_pages_of_invoices_without_data(demo):
             assert me.changed("UPDATE invoice_reading SET status = 'RETURNED' WHERE reading_id = 'RD-X'") == 0
         with pytest.raises(psycopg.errors.UniqueViolation), pg.transaction():
             pg.execute(free.replace("RD-X", "RD-Y"))
-    for sql in ("UPDATE invoice_reading SET confirmed = '{}' WHERE reading_id = %s", "UPDATE invoice_reading SET source_file = 'x' WHERE reading_id = %s", "UPDATE invoice_reading SET second_person = NOT second_person WHERE reading_id = %s",
-                "DELETE FROM invoice_reading WHERE reading_id = %s"):
+    for sql in (
+        "UPDATE invoice_reading SET confirmed = '{}' WHERE reading_id = %s",
+        "UPDATE invoice_reading SET source_file = 'x' WHERE reading_id = %s",
+        "UPDATE invoice_reading SET second_person = NOT second_person WHERE reading_id = %s",
+        "DELETE FROM invoice_reading WHERE reading_id = %s",
+    ):
         with pytest.raises(psycopg.errors.InsufficientPrivilege, match="is closed"), pg.transaction():
             pg.execute(sql, (r["reading_id"],))
 
@@ -358,14 +451,39 @@ def test_who_typed_an_amount_does_not_release(demo):
 def test_every_table_is_covered(demo):
     """A new table must be placed on purpose: with row rules, or in this list of data everybody may read."""
     pg, _ = demo
-    free = {r[0] for r in pg.execute("SELECT relname FROM pg_class WHERE relkind = 'r' AND relnamespace = 'public'::regnamespace AND NOT relrowsecurity")}
-    assert free == {"ent", "group_acct", "local_acct", "person", "role_assignment", "dptmt", "project", "project_approver", "approval_level", "fx_rate", "supplier", "category", "tax_rule", "policy", "price_index", "site", "posting_rule"}
+    free = {
+        r[0]
+        for r in pg.execute(
+            "SELECT relname FROM pg_class WHERE relkind = 'r' AND relnamespace = 'public'::regnamespace AND NOT relrowsecurity"
+        )
+    }
+    assert free == {
+        "ent",
+        "group_acct",
+        "local_acct",
+        "person",
+        "role_assignment",
+        "dptmt",
+        "project",
+        "project_approver",
+        "approval_level",
+        "fx_rate",
+        "supplier",
+        "category",
+        "tax_rule",
+        "policy",
+        "price_index",
+        "site",
+        "posting_rule",
+    }
 
 
 def test_the_original_of_an_invoice_only_for_accountants_and_supervision(demo):
     """The requester sees the invoice, but not the file with the bank account."""
     pg, _ = demo
-    inv, txn = pg.execute("SELECT invoice_id, txn_id FROM invoice JOIN txn USING (txn_id) JOIN requisition USING (txn_id) WHERE txn.ent_code = 'FR01' AND requester_id = 'camille' LIMIT 1").fetchone()
+    inv, txn = pg.execute(
+        "SELECT invoice_id, txn_id FROM invoice JOIN txn USING (txn_id) JOIN requisition USING (txn_id) WHERE txn.ent_code = 'FR01' AND requester_id = 'camille' LIMIT 1"
+    ).fetchone()
     for who, file in (("claire", True), ("nadia", True), ("camille", False), ("ryan", False)):
         with As(pg, who):
             assert (pg.execute("SELECT p2p_original(%s)", (inv,)).fetchone()[0] is not None) == file, who
@@ -389,7 +507,11 @@ def test_only_accountants_add_index_values_and_nobody_changes_them(demo):
     pg, _ = demo
     add = "INSERT INTO index_value VALUES ('ILAT', '2026-Q3', 138.82, current_date, %s)"
     with As(pg, "claire") as me:
-        assert me.changed(add, "claire") == 1 and me.changed("UPDATE index_value SET index_value = 1") is None and me.changed("DELETE FROM index_value") is None
+        assert (
+            me.changed(add, "claire") == 1
+            and me.changed("UPDATE index_value SET index_value = 1") is None
+            and me.changed("DELETE FROM index_value") is None
+        )
     with As(pg, "claire") as me:
         assert me.changed(add, "marc") is None, "in the name of somebody else"
     with As(pg, "marc") as me:
@@ -398,7 +520,9 @@ def test_only_accountants_add_index_values_and_nobody_changes_them(demo):
 
 def test_cancelled_step_gives_no_access(demo):
     pg, src = demo
-    r = src.one("SELECT s.pr_id, s.acting_id FROM approval_step s JOIN person p ON p.person_id = s.acting_id WHERE p.person_id = 'karen' LIMIT 1")
+    r = src.one(
+        "SELECT s.pr_id, s.acting_id FROM approval_step s JOIN person p ON p.person_id = s.acting_id WHERE p.person_id = 'karen' LIMIT 1"
+    )
     with pg.transaction(force_rollback=True):
         pg.execute("ALTER TABLE approval_step DISABLE TRIGGER freeze_row")
         pg.execute("UPDATE approval_step SET status = 'CANCELLED' WHERE pr_id = %s", (r["pr_id"],))
@@ -421,13 +545,22 @@ def test_typed_texts_stay_unchanged_and_leave_after_their_period(demo):
         pg.execute("UPDATE policy SET num_value = -1 WHERE policy_key = 'TEXT_RETENTION_YEARS'")  # as if the period was over
         with As(pg, "", "p2p_worker") as me:
             assert me.changed("DELETE FROM event_text WHERE seq = %s", seq) == 1
-            assert pg.execute("SELECT * FROM verify_event_text()").fetchall() == [] == pg.execute("SELECT * FROM verify_event_log()").fetchall()
+            assert (
+                pg.execute("SELECT * FROM verify_event_text()").fetchall()
+                == []
+                == pg.execute("SELECT * FROM verify_event_log()").fetchall()
+            )
 
 
 def test_a_person_adds_texts_only_to_own_entries(demo):
     pg, src = demo
     add = "INSERT INTO event_text VALUES (%s, 'extra', 's', 't')"
-    mine, other = (src.val(f"SELECT MIN(seq) FROM event_log WHERE actor_id {op} (SELECT log_id FROM person WHERE person_id = 'marc') AND txn_id IN (SELECT txn_id FROM event_log WHERE actor_id = (SELECT log_id FROM person WHERE person_id = 'marc'))") for op in ("=", "<>"))
+    mine, other = (
+        src.val(
+            f"SELECT MIN(seq) FROM event_log WHERE actor_id {op} (SELECT log_id FROM person WHERE person_id = 'marc') AND txn_id IN (SELECT txn_id FROM event_log WHERE actor_id = (SELECT log_id FROM person WHERE person_id = 'marc'))"
+        )
+        for op in ("=", "<>")
+    )
     with As(pg, "marc") as me:
         assert me.changed(add, mine) == 1 and me.changed(add, other) is None
 
@@ -443,16 +576,20 @@ def test_seals_tell_when_the_whole_chain_was_rewritten(demo):
     pg, src = demo
     seals = pg.execute("SELECT first_seq, last_seq, root_hash FROM ledger_anchor ORDER BY 1").fetchall()
     assert len(seals) > 1 and pg.execute("SELECT * FROM verify_seals()").fetchall() == []
-    assert all(pg.execute("SELECT merkle_root(%s, %s)", s[:2]).fetchone()[0] == s[2] for s in seals), "same root in Python and in the database"
+    assert all(pg.execute("SELECT merkle_root(%s, %s)", s[:2]).fetchone()[0] == s[2] for s in seals), (
+        "same root in Python and in the database"
+    )
     first = seals[1][0]
     with pg.transaction(force_rollback=True):  # somebody with full rights changes one entry and recalculates everything after it
         pg.execute("ALTER TABLE event_log DISABLE TRIGGER USER")
         pg.execute("UPDATE event_log SET detail = '{\"forged\":1}' WHERE seq = %s", (first,))
-        pg.execute("""DO $$ DECLARE r record; h text := (SELECT hash FROM event_log WHERE seq = %s - 1); BEGIN
+        pg.execute(
+            """DO $$ DECLARE r record; h text := (SELECT hash FROM event_log WHERE seq = %s - 1); BEGIN
           FOR r IN SELECT * FROM event_log WHERE seq >= %s ORDER BY seq LOOP
             r.prev_hash := h; h := event_hash(r.seq, r.occurred_at, r.actor_id, r.actor_role, r.action, r.txn_id, r.doc_id, r.process_id, r.node_id, r.detail, h);
             UPDATE event_log SET prev_hash = r.prev_hash, hash = h WHERE seq = r.seq;
-          END LOOP; END $$""".replace("%s", str(first)))
+          END LOOP; END $$""".replace("%s", str(first))
+        )
         assert pg.execute("SELECT * FROM verify_event_log()").fetchall() == [], "the chain fits again"
         assert len(pg.execute("SELECT * FROM verify_seals() WHERE reason = 'content'").fetchall()) == len(seals) - 1
     with pg.transaction(force_rollback=True):
@@ -474,7 +611,9 @@ def test_the_database_names_the_actor(demo):
     with pg.transaction(force_rollback=True):
         with As(pg, "claire") as me:
             assert me.changed(MINE, "ACCOUNTANT") == 1
-            assert pg.execute("SELECT actor_id FROM event_log ORDER BY seq DESC LIMIT 1").fetchone()[0] == src.val("SELECT log_id FROM person WHERE person_id = 'claire'")
+            assert pg.execute("SELECT actor_id FROM event_log ORDER BY seq DESC LIMIT 1").fetchone()[0] == src.val(
+                "SELECT log_id FROM person WHERE person_id = 'claire'"
+            )
     with As(pg, "") as me:
         assert me.changed(MINE, "REQUESTER") is None, "nobody is signed in"
 
@@ -490,13 +629,24 @@ def test_persons_do_not_read_the_list_of_pseudonyms(demo):
         assert pg.execute("SELECT p2p_person(%s)", (alias,)).fetchone()[0] is None
 
 
-@pytest.mark.parametrize("sql", [
-    "UPDATE requisition SET title = 'x' WHERE status = 'ORDERED'", "UPDATE requisition_line SET qty = 9 WHERE pr_id IN (SELECT pr_id FROM requisition WHERE status = 'ORDERED')",
-    "UPDATE approval_step SET comment = 'x' WHERE status = 'APPROVED'", "UPDATE purchase_order SET total_net = 1", "UPDATE po_line SET unit_price = 1", "DELETE FROM po_line",
-    "UPDATE contract SET supplier_id = 'x' WHERE status = 'ACTIVE'", "UPDATE contract SET ceiling_amount = 9999999 WHERE status = 'ACTIVE' AND ceiling_amount IS NOT NULL",
-    "UPDATE contract_schedule SET net_amount = 1 WHERE status = 'POSTED'", "UPDATE invoice_line SET net_amount = 1 WHERE invoice_id IN (SELECT invoice_id FROM invoice WHERE status = 'POSTED')",
-    "INSERT INTO invoice_exception SELECT 'E-X', invoice_id, 'AMOUNT', 'x', 'ACCOUNTANT', 'OPEN', NULL, NULL FROM invoice WHERE status = 'POSTED' LIMIT 1",
-    "INSERT INTO posting_line SELECT p.* FROM posting_line p LIMIT 1", "UPDATE invoice_tax SET charged_amount = 0"])
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "UPDATE requisition SET title = 'x' WHERE status = 'ORDERED'",
+        "UPDATE requisition_line SET qty = 9 WHERE pr_id IN (SELECT pr_id FROM requisition WHERE status = 'ORDERED')",
+        "UPDATE approval_step SET comment = 'x' WHERE status = 'APPROVED'",
+        "UPDATE purchase_order SET total_net = 1",
+        "UPDATE po_line SET unit_price = 1",
+        "DELETE FROM po_line",
+        "UPDATE contract SET supplier_id = 'x' WHERE status = 'ACTIVE'",
+        "UPDATE contract SET ceiling_amount = 9999999 WHERE status = 'ACTIVE' AND ceiling_amount IS NOT NULL",
+        "UPDATE contract_schedule SET net_amount = 1 WHERE status = 'POSTED'",
+        "UPDATE invoice_line SET net_amount = 1 WHERE invoice_id IN (SELECT invoice_id FROM invoice WHERE status = 'POSTED')",
+        "INSERT INTO invoice_exception SELECT 'E-X', invoice_id, 'AMOUNT', 'x', 'ACCOUNTANT', 'OPEN', NULL, NULL FROM invoice WHERE status = 'POSTED' LIMIT 1",
+        "INSERT INTO posting_line SELECT p.* FROM posting_line p LIMIT 1",
+        "UPDATE invoice_tax SET charged_amount = 0",
+    ],
+)
 def test_closed_documents_stay_closed(demo, sql):
     pg, _ = demo
     with As(pg, "", "p2p_worker") as me:
@@ -510,7 +660,11 @@ def test_whoever_bought_does_not_release_the_invoice(demo):
     cols = [c for c in r if c not in ("requester_id", "acting_id")]
     copy = f"INSERT INTO invoice ({', '.join(cols)}) SELECT {', '.join(dict(invoice_id=chr(39) + 'INV-X' + chr(39), supplier_invoice_no=chr(39) + 'NEW-1' + chr(39), status=chr(39) + 'READY' + chr(39), posted_by='%s', source_sha256=chr(39) + 'n' + chr(39)).get(c, c) for c in cols)} FROM invoice WHERE invoice_id = %s"
     for who in (r["requester_id"], r["acting_id"]):
-        with pg.transaction(force_rollback=True), pytest.raises(psycopg.errors.RaiseException, match="requester, approver or receiver"), pg.transaction():
+        with (
+            pg.transaction(force_rollback=True),
+            pytest.raises(psycopg.errors.RaiseException, match="requester, approver or receiver"),
+            pg.transaction(),
+        ):
             pg.execute(copy, (who, r["invoice_id"]))
     with pg.transaction(force_rollback=True):
         pg.execute(copy, ("yves", r["invoice_id"]))
@@ -519,7 +673,9 @@ def test_whoever_bought_does_not_release_the_invoice(demo):
 def test_persons_queue_messages_and_only_the_worker_answers(demo):
     """A signed-in accountant can put a refused voucher back into the queue, but can neither confirm it nor change its content."""
     pg, src = demo
-    m = src.one("SELECT message_id, ref_id FROM outbound_message JOIN txn USING (txn_id) WHERE ent_code = 'FR01' AND message_type = 'VOUCHER' ORDER BY 1 LIMIT 1")
+    m = src.one(
+        "SELECT message_id, ref_id FROM outbound_message JOIN txn USING (txn_id) WHERE ent_code = 'FR01' AND message_type = 'VOUCHER' ORDER BY 1 LIMIT 1"
+    )
     who = src.val("SELECT person_id FROM role_assignment WHERE role = 'ACCOUNTANT' AND ent_code = 'FR01' ORDER BY 1 LIMIT 1")
     change = "UPDATE outbound_message SET status = %s WHERE message_id = %s"
     with As(pg, who) as a:
@@ -540,7 +696,11 @@ def test_a_timestamp_arrives_after_its_seal(demo):
     add = "INSERT INTO ledger_timestamp VALUES (%s, 'Provider', 'token', now())"
     with pg.transaction(force_rollback=True):
         pg.execute(add, (hour,))
-        for sql in ("UPDATE ledger_timestamp SET token = 'other'", "DELETE FROM ledger_timestamp", "UPDATE ledger_anchor SET root_hash = 'x'"):
+        for sql in (
+            "UPDATE ledger_timestamp SET token = 'other'",
+            "DELETE FROM ledger_timestamp",
+            "UPDATE ledger_anchor SET root_hash = 'x'",
+        ):
             with pytest.raises(psycopg.errors.InsufficientPrivilege), pg.transaction():
                 pg.execute(sql)
         with pytest.raises(psycopg.errors.UniqueViolation), pg.transaction():

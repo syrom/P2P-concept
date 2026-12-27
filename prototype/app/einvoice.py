@@ -2,6 +2,7 @@
 
 Both XML languages end up in the same dictionary, so nothing behind this module depends on the format.
 """
+
 import io
 import re
 import xml.etree.ElementTree as ET
@@ -14,10 +15,14 @@ from pypdf.generic import ArrayObject, DecodedStreamObject, DictionaryObject, Na
 D0, CENT = Decimal(0), Decimal("0.01")
 MAX_XML = 5_000_000
 NS = dict(
-    inv="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2", cn="urn:oasis:names:specification:ubl:schema:xsd:CreditNote-2",
-    cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2", cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2",
-    rsm="urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100", ram="urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformationEntity:100",
-    udt="urn:un:unece:uncefact:data:standard:UnqualifiedDataType:100")
+    inv="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2",
+    cn="urn:oasis:names:specification:ubl:schema:xsd:CreditNote-2",
+    cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2",
+    cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2",
+    rsm="urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100",
+    ram="urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformationEntity:100",
+    udt="urn:un:unece:uncefact:data:standard:UnqualifiedDataType:100",
+)
 for _p, _u in NS.items():
     if _p not in ("inv", "cn"):
         ET.register_namespace(_p, _u)
@@ -33,31 +38,109 @@ FORMATS = ("UBL", "CII", "HYBRID_PDF")
 # ---- reading -----------------------------------------------------------------
 class Paths:
     """Where each invoice term stands. Lines, parties and allowances have paths below their own element."""
+
     UBL = dict(
-        profile="CustomizationID", number="ID", code="InvoiceTypeCode|CreditNoteTypeCode", issued="IssueDate", tax_point="TaxPointDate", delivered="Delivery/ActualDeliveryDate", currency="DocumentCurrencyCode", start="InvoicePeriod/StartDate", end="InvoicePeriod/EndDate",
-        order="OrderReference/ID", contract="ContractDocumentReference/ID", corrects="BillingReference/InvoiceDocumentReference/ID", reference="BuyerReference",
-        seller="AccountingSupplierParty/Party", buyer="AccountingCustomerParty/Party", name="PartyLegalEntity/RegistrationName|PartyName/Name", party_id="PartyIdentification/ID",
-        tax_reg="PartyTaxScheme", tax_reg_id="CompanyID", iban="PaymentMeans/PayeeFinancialAccount/ID", tax="TaxTotal/TaxAmount", net="LegalMonetaryTotal/TaxExclusiveAmount",
-        gross="LegalMonetaryTotal/TaxInclusiveAmount", due="LegalMonetaryTotal/PayableAmount", rates="TaxTotal/TaxSubtotal", rate_base="TaxableAmount", rate_tax="TaxAmount", rate_pct="TaxCategory/Percent",
-        lines="InvoiceLine|CreditNoteLine", qty="InvoicedQuantity|CreditedQuantity", line_net="LineExtensionAmount", price="Price/PriceAmount", per="Price/BaseQuantity", text="Item/Name",
-        pct="Item/ClassifiedTaxCategory/Percent", cat="Item/ClassifiedTaxCategory/ID", po_line="OrderLineReference/LineID", line_start="InvoicePeriod/StartDate", line_end="InvoicePeriod/EndDate",
-        line_extra="AllowanceCharge", extra="AllowanceCharge", charge="ChargeIndicator", extra_amount="Amount", extra_text="AllowanceChargeReason", extra_pct="TaxCategory/Percent", freight=None)
-    _A, _S, _T = "SupplyChainTradeTransaction/ApplicableHeaderTradeAgreement/", "SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/", "/DateTimeString"
+        profile="CustomizationID",
+        number="ID",
+        code="InvoiceTypeCode|CreditNoteTypeCode",
+        issued="IssueDate",
+        tax_point="TaxPointDate",
+        delivered="Delivery/ActualDeliveryDate",
+        currency="DocumentCurrencyCode",
+        start="InvoicePeriod/StartDate",
+        end="InvoicePeriod/EndDate",
+        order="OrderReference/ID",
+        contract="ContractDocumentReference/ID",
+        corrects="BillingReference/InvoiceDocumentReference/ID",
+        reference="BuyerReference",
+        seller="AccountingSupplierParty/Party",
+        buyer="AccountingCustomerParty/Party",
+        name="PartyLegalEntity/RegistrationName|PartyName/Name",
+        party_id="PartyIdentification/ID",
+        tax_reg="PartyTaxScheme",
+        tax_reg_id="CompanyID",
+        iban="PaymentMeans/PayeeFinancialAccount/ID",
+        tax="TaxTotal/TaxAmount",
+        net="LegalMonetaryTotal/TaxExclusiveAmount",
+        gross="LegalMonetaryTotal/TaxInclusiveAmount",
+        due="LegalMonetaryTotal/PayableAmount",
+        rates="TaxTotal/TaxSubtotal",
+        rate_base="TaxableAmount",
+        rate_tax="TaxAmount",
+        rate_pct="TaxCategory/Percent",
+        lines="InvoiceLine|CreditNoteLine",
+        qty="InvoicedQuantity|CreditedQuantity",
+        line_net="LineExtensionAmount",
+        price="Price/PriceAmount",
+        per="Price/BaseQuantity",
+        text="Item/Name",
+        pct="Item/ClassifiedTaxCategory/Percent",
+        cat="Item/ClassifiedTaxCategory/ID",
+        po_line="OrderLineReference/LineID",
+        line_start="InvoicePeriod/StartDate",
+        line_end="InvoicePeriod/EndDate",
+        line_extra="AllowanceCharge",
+        extra="AllowanceCharge",
+        charge="ChargeIndicator",
+        extra_amount="Amount",
+        extra_text="AllowanceChargeReason",
+        extra_pct="TaxCategory/Percent",
+        freight=None,
+    )
+    _A, _S, _T = (
+        "SupplyChainTradeTransaction/ApplicableHeaderTradeAgreement/",
+        "SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement/",
+        "/DateTimeString",
+    )
     _SUM, _LS = _S + "SpecifiedTradeSettlementHeaderMonetarySummation/", "SpecifiedLineTradeSettlement/"
     CII = dict(
-        profile="ExchangedDocumentContext/GuidelineSpecifiedDocumentContextParameter/ID", number="ExchangedDocument/ID", code="ExchangedDocument/TypeCode", issued="ExchangedDocument/IssueDateTime" + _T, tax_point=_S + "ApplicableTradeTax/TaxPointDate/DateString",
+        profile="ExchangedDocumentContext/GuidelineSpecifiedDocumentContextParameter/ID",
+        number="ExchangedDocument/ID",
+        code="ExchangedDocument/TypeCode",
+        issued="ExchangedDocument/IssueDateTime" + _T,
+        tax_point=_S + "ApplicableTradeTax/TaxPointDate/DateString",
         delivered="SupplyChainTradeTransaction/ApplicableHeaderTradeDelivery/ActualDeliverySupplyChainEvent/OccurrenceDateTime" + _T,
-        currency=_S + "InvoiceCurrencyCode", start=_S + "BillingSpecifiedPeriod/StartDateTime" + _T, end=_S + "BillingSpecifiedPeriod/EndDateTime" + _T,
-        order=_A + "BuyerOrderReferencedDocument/IssuerAssignedID", contract=_A + "ContractReferencedDocument/IssuerAssignedID", corrects=_S + "InvoiceReferencedDocument/IssuerAssignedID", reference=_A + "BuyerReference",
-        seller=_A + "SellerTradeParty", buyer=_A + "BuyerTradeParty", name="Name", party_id="ID|GlobalID", tax_reg="SpecifiedTaxRegistration", tax_reg_id="ID",
-        iban=_S + "SpecifiedTradeSettlementPaymentMeans/PayeePartyCreditorFinancialAccount/IBANID", tax=_SUM + "TaxTotalAmount", net=_SUM + "TaxBasisTotalAmount", gross=_SUM + "GrandTotalAmount", due=_SUM + "DuePayableAmount",
-        rates=_S + "ApplicableTradeTax", rate_base="BasisAmount", rate_tax="CalculatedAmount", rate_pct="RateApplicablePercent",
-        lines="SupplyChainTradeTransaction/IncludedSupplyChainTradeLineItem", qty="SpecifiedLineTradeDelivery/BilledQuantity", line_net=_LS + "SpecifiedTradeSettlementLineMonetarySummation/LineTotalAmount",
-        price="SpecifiedLineTradeAgreement/NetPriceProductTradePrice/ChargeAmount", per="SpecifiedLineTradeAgreement/NetPriceProductTradePrice/BasisQuantity", text="SpecifiedTradeProduct/Name",
-        pct=_LS + "ApplicableTradeTax/RateApplicablePercent", cat=_LS + "ApplicableTradeTax/CategoryCode", po_line="SpecifiedLineTradeAgreement/BuyerOrderReferencedDocument/LineID",
-        line_start=_LS + "BillingSpecifiedPeriod/StartDateTime" + _T, line_end=_LS + "BillingSpecifiedPeriod/EndDateTime" + _T, line_extra=_LS + "SpecifiedTradeAllowanceCharge",
-        extra=_S + "SpecifiedTradeAllowanceCharge", charge="ChargeIndicator/Indicator", extra_amount="ActualAmount", extra_text="Reason", extra_pct="CategoryTradeTax/RateApplicablePercent",
-        freight=_S + "SpecifiedLogisticsServiceCharge")
+        currency=_S + "InvoiceCurrencyCode",
+        start=_S + "BillingSpecifiedPeriod/StartDateTime" + _T,
+        end=_S + "BillingSpecifiedPeriod/EndDateTime" + _T,
+        order=_A + "BuyerOrderReferencedDocument/IssuerAssignedID",
+        contract=_A + "ContractReferencedDocument/IssuerAssignedID",
+        corrects=_S + "InvoiceReferencedDocument/IssuerAssignedID",
+        reference=_A + "BuyerReference",
+        seller=_A + "SellerTradeParty",
+        buyer=_A + "BuyerTradeParty",
+        name="Name",
+        party_id="ID|GlobalID",
+        tax_reg="SpecifiedTaxRegistration",
+        tax_reg_id="ID",
+        iban=_S + "SpecifiedTradeSettlementPaymentMeans/PayeePartyCreditorFinancialAccount/IBANID",
+        tax=_SUM + "TaxTotalAmount",
+        net=_SUM + "TaxBasisTotalAmount",
+        gross=_SUM + "GrandTotalAmount",
+        due=_SUM + "DuePayableAmount",
+        rates=_S + "ApplicableTradeTax",
+        rate_base="BasisAmount",
+        rate_tax="CalculatedAmount",
+        rate_pct="RateApplicablePercent",
+        lines="SupplyChainTradeTransaction/IncludedSupplyChainTradeLineItem",
+        qty="SpecifiedLineTradeDelivery/BilledQuantity",
+        line_net=_LS + "SpecifiedTradeSettlementLineMonetarySummation/LineTotalAmount",
+        price="SpecifiedLineTradeAgreement/NetPriceProductTradePrice/ChargeAmount",
+        per="SpecifiedLineTradeAgreement/NetPriceProductTradePrice/BasisQuantity",
+        text="SpecifiedTradeProduct/Name",
+        pct=_LS + "ApplicableTradeTax/RateApplicablePercent",
+        cat=_LS + "ApplicableTradeTax/CategoryCode",
+        po_line="SpecifiedLineTradeAgreement/BuyerOrderReferencedDocument/LineID",
+        line_start=_LS + "BillingSpecifiedPeriod/StartDateTime" + _T,
+        line_end=_LS + "BillingSpecifiedPeriod/EndDateTime" + _T,
+        line_extra=_LS + "SpecifiedTradeAllowanceCharge",
+        extra=_S + "SpecifiedTradeAllowanceCharge",
+        charge="ChargeIndicator/Indicator",
+        extra_amount="ActualAmount",
+        extra_text="Reason",
+        extra_pct="CategoryTradeTax/RateApplicablePercent",
+        freight=_S + "SpecifiedLogisticsServiceCharge",
+    )
 
 
 def attached(raw: bytes) -> list:
@@ -104,6 +187,7 @@ def decode(raw: bytes) -> str:
 
 class NoDoctype(ET.TreeBuilder):
     """The parser itself reports a DOCTYPE, before any entity in it is read."""
+
     def doctype(self, name, pubid, system):
         raise ValueError("XML with a DOCTYPE is not accepted")
 
@@ -136,11 +220,11 @@ def read(raw: bytes) -> dict:
     """The invoice as a dictionary with positive amounts. Raises ValueError with a text for the sender."""
     pdf = raw.lstrip()[:5] == b"%PDF-"
     try:
-        root = ET.fromstring(decode(embedded_xml(raw) if pdf else raw), ET.XMLParser(target=NoDoctype()))
-    except ET.ParseError as e:
-        raise ValueError(f"The file is not valid XML: {e}") from e
-    for e in root.iter():
-        e.tag = e.tag.split("}")[-1]
+        root = ET.fromstring(decode(embedded_xml(raw) if pdf else raw), ET.XMLParser(target=NoDoctype()))  # noqa: S314  refuses a DOCTYPE, so no entities
+    except ET.ParseError as err:
+        raise ValueError(f"The file is not valid XML: {err}") from err
+    for node in root.iter():
+        node.tag = node.tag.split("}")[-1]
     if root.tag == "CrossIndustryDocument":
         raise ValueError("ZUGFeRD 1.0 does not meet the European standard EN 16931. Ask for version 2 or later")
     if root.tag not in ("Invoice", "CreditNote", "CrossIndustryInvoice"):
@@ -158,7 +242,14 @@ def read(raw: bytes) -> dict:
         return number(next((e for e in es if e.get("currencyID") in (None, t("currency"))), es[0]).text) if es else D0
 
     def tax_id(node):
-        ids = [(t("tax_reg_id", r), r.findtext("TaxScheme/ID") or (r.find("ID").get("schemeID") if r.find("ID") is not None else "")) for r in every("tax_reg", node)] if node is not None else []
+        ids = (
+            [
+                (t("tax_reg_id", r), r.findtext("TaxScheme/ID") or (r.find("ID").get("schemeID") if r.find("ID") is not None else ""))
+                for r in every("tax_reg", node)
+            ]
+            if node is not None
+            else []
+        )
         ids = [(re.sub(r"\s", "", i), s) for i, s in ids if i]
         return next((i for i, s in ids if s in ("VAT", "VA")), ids[0][0] if ids else None)
 
@@ -174,27 +265,81 @@ def read(raw: bytes) -> dict:
             reduced = bool(every("line_extra", l)) and qty
             price = net / qty if reduced else number(t("price", l, "0")) / (number(t("per", l, "1")) or 1)
             periods += [(a_day(t("line_start", l)), a_day(t("line_end", l)))]
-            lines.append(dict(qty=qty, net=net, unit_price=price, description=t("text", l, "Line"), rate=number(t("pct", l, "0")), category=t("cat", l), po_line_no=int(ref) if re.fullmatch(r"\d{1,6}", ref) else None, extra=False))
+            lines.append(
+                dict(
+                    qty=qty,
+                    net=net,
+                    unit_price=price,
+                    description=t("text", l, "Line"),
+                    rate=number(t("pct", l, "0")),
+                    category=t("cat", l),
+                    po_line_no=int(ref) if re.fullmatch(r"\d{1,6}", ref) else None,
+                    extra=False,
+                )
+            )
         if not lines:
             raise ValueError("The invoice has no lines")
         for x in every("extra"):
             up = t("charge", x, "").lower() in ("true", "1")
             amount = number(t("extra_amount", x)) * (1 if up else -1)
-            lines.append(dict(qty=Decimal(1 if up else -1), net=amount, unit_price=abs(amount), description=("Charge: " if up else "Allowance: ") + t("extra_text", x, "no reason given"), rate=number(t("extra_pct", x, "0")), category=None, po_line_no=None, extra=True))
+            lines.append(
+                dict(
+                    qty=Decimal(1 if up else -1),
+                    net=amount,
+                    unit_price=abs(amount),
+                    description=("Charge: " if up else "Allowance: ") + t("extra_text", x, "no reason given"),
+                    rate=number(t("extra_pct", x, "0")),
+                    category=None,
+                    po_line_no=None,
+                    extra=True,
+                )
+            )
         for x in every("freight"):
             amount = number(x.findtext("AppliedAmount"))
-            lines.append(dict(qty=Decimal(1), net=amount, unit_price=amount, description="Charge: " + (x.findtext("Description") or "freight"), rate=number(x.findtext("AppliedTradeTax/RateApplicablePercent") or "0"), category=None, po_line_no=None, extra=True))
+            lines.append(
+                dict(
+                    qty=Decimal(1),
+                    net=amount,
+                    unit_price=amount,
+                    description="Charge: " + (x.findtext("Description") or "freight"),
+                    rate=number(x.findtext("AppliedTradeTax/RateApplicablePercent") or "0"),
+                    category=None,
+                    po_line_no=None,
+                    extra=True,
+                )
+            )
         start, end = a_day(t("start")), a_day(t("end"))
         if not (start and end) and all(a and b for a, b in periods):
             start, end = min(a for a, _ in periods), max(b for _, b in periods)
         code = t("code", default="381" if root.tag == "CreditNote" else "380")
         d = dict(
-            format="HYBRID_PDF" if pdf else "CII" if p is Paths.CII else "UBL", profile=profile, period=(start, end) if start and end else None, type_code=code,
-            number=t("number"), issue_date=a_day(t("issued")), tax_point=a_day(t("tax_point") or t("delivered")), currency=t("currency"), order_ref=t("order"), contract_ref=t("contract"), corrects=t("corrects"),
-            supplier_tax_id=tax_id(next(iter(every("seller")), None)), supplier_name=t("name", every("seller")[0]), buyer_tax_id=tax_id(next(iter(every("buyer")), None)), buyer_name=t("name", every("buyer")[0]),
-            ent_code=t("party_id", every("buyer")[0]) or t("reference"), ibans=[re.sub(r"\s", "", e.text) for e in every("iban") if e.text], tax=in_currency("tax"), net=number(t("net")), lines=lines)
+            format="HYBRID_PDF" if pdf else "CII" if p is Paths.CII else "UBL",
+            profile=profile,
+            period=(start, end) if start and end else None,
+            type_code=code,
+            number=t("number"),
+            issue_date=a_day(t("issued")),
+            tax_point=a_day(t("tax_point") or t("delivered")),
+            currency=t("currency"),
+            order_ref=t("order"),
+            contract_ref=t("contract"),
+            corrects=t("corrects"),
+            supplier_tax_id=tax_id(next(iter(every("seller")), None)),
+            supplier_name=t("name", every("seller")[0]),
+            buyer_tax_id=tax_id(next(iter(every("buyer")), None)),
+            buyer_name=t("name", every("buyer")[0]),
+            ent_code=t("party_id", every("buyer")[0]) or t("reference"),
+            ibans=[re.sub(r"\s", "", e.text) for e in every("iban") if e.text],
+            tax=in_currency("tax"),
+            net=number(t("net")),
+            lines=lines,
+        )
         d["gross"], d["due"] = number(t("gross", default=str(d["net"] + d["tax"]))), number(t("due", default=str(d["net"] + d["tax"])))
-        rates = [(number(t("rate_pct", r, "0")), number(t("rate_base", r, "0")), number(t("rate_tax", r, "0"))) for r in every("rates") if (r.find(p["rate_tax"]).get("currencyID") or d["currency"]) == d["currency"]]
+        rates = [
+            (number(t("rate_pct", r, "0")), number(t("rate_base", r, "0")), number(t("rate_tax", r, "0")))
+            for r in every("rates")
+            if (r.find(p["rate_tax"]).get("currencyID") or d["currency"]) == d["currency"]
+        ]
     except (TypeError, AttributeError, IndexError, InvalidOperation) as e:
         raise ValueError("A mandatory invoice field is missing or not a number") from e
     if not (d["number"] and d["issue_date"] and re.fullmatch("[A-Z]{3}", d["currency"] or "")):
@@ -207,9 +352,11 @@ def read(raw: bytes) -> dict:
 
 def check_sums(d, rates):
     """The arithmetic rules of EN 16931. An invoice that does not add up goes back to the supplier."""
+
     def same(a, b, what, tolerance=CENT):
         if abs(a - b) > tolerance:
             raise ValueError(f"The invoice does not add up: {what} give {a:.2f}, stated are {b:.2f}")
+
     same(sum(l["net"] for l in d["lines"]), d["net"], "lines, allowances and charges")
     same(sum(l["net"] for l in d["lines"]) + d["tax"], d["gross"], "lines and tax")
     same(d["net"] + d["tax"], d["gross"], "net amount and tax")  # one cent is allowed, the posting books it as rounding
@@ -219,7 +366,12 @@ def check_sums(d, rates):
         for pct in {r[0] for r in rates}:
             base = sum(r[1] for r in rates if r[0] == pct)
             same(sum(l["net"] for l in d["lines"] if l["rate"] == pct), base, f"lines with {pct.normalize():f} % tax")
-            same(base * pct / 100, sum(r[2] for r in rates if r[0] == pct), f"net amounts at {pct.normalize():f} %", max(CENT, CENT * len(d["lines"])))
+            same(
+                base * pct / 100,
+                sum(r[2] for r in rates if r[0] == pct),
+                f"net amounts at {pct.normalize():f} %",
+                max(CENT, CENT * len(d["lines"])),
+            )
 
 
 def as_document(d, credit):
@@ -236,8 +388,15 @@ def as_document(d, credit):
 
 
 # ---- writing: only for the simulated suppliers ---------------------------------
-PLACE = {"FR": ("59000", "Lille", "+33 3 00 00 00 00"), "DE": ("40210", "Düsseldorf", "+49 211 000000"), "ES": ("41001", "Sevilla", "+34 950 000 000"), "CA": ("H2X 1Y4", "Montréal", "+1 514 555 0100"),
-         "US": ("75201", "Dallas", "+1 214 555 0100"), "SG": ("018956", "Singapore", "+65 6000 0000"), "GB": ("EC1A 1BB", "London", "+44 20 7946 0000")}
+PLACE = {
+    "FR": ("59000", "Lille", "+33 3 00 00 00 00"),
+    "DE": ("40210", "Düsseldorf", "+49 211 000000"),
+    "ES": ("41001", "Sevilla", "+34 950 000 000"),
+    "CA": ("H2X 1Y4", "Montréal", "+1 514 555 0100"),
+    "US": ("75201", "Dallas", "+1 214 555 0100"),
+    "SG": ("018956", "Singapore", "+65 6000 0000"),
+    "GB": ("EC1A 1BB", "London", "+44 20 7946 0000"),
+}
 EXEMPT = {"AE": "Reverse charge", "K": "Intra-Community supply", "G": "Export outside the EU", "E": "Exempt from tax"}
 
 
@@ -290,25 +449,98 @@ def write_ubl(d):
 
     def party(who, name, tax, ident):
         code, city, phone = PLACE[country(d, who)]
-        return node("cac:Party", node("cbc:EndpointID", f"invoices@{who}.example", schemeID="EM"), node("cac:PartyIdentification", node("cbc:ID", ident)),
-                    node("cac:PostalAddress", node("cbc:StreetName", "1 Example Street"), node("cbc:CityName", city), node("cbc:PostalZone", code), node("cac:Country", node("cbc:IdentificationCode", country(d, who)))),
-                    node("cac:PartyTaxScheme", node("cbc:CompanyID", tax), node("cac:TaxScheme", node("cbc:ID", "VAT"))) if tax else None, node("cac:PartyLegalEntity", node("cbc:RegistrationName", name)),
-                    node("cac:Contact", node("cbc:Name", "Accounts receivable"), node("cbc:Telephone", phone), node("cbc:ElectronicMail", f"invoices@{who}.example")) if who == "supplier" else None)
+        return node(
+            "cac:Party",
+            node("cbc:EndpointID", f"invoices@{who}.example", schemeID="EM"),
+            node("cac:PartyIdentification", node("cbc:ID", ident)),
+            node(
+                "cac:PostalAddress",
+                node("cbc:StreetName", "1 Example Street"),
+                node("cbc:CityName", city),
+                node("cbc:PostalZone", code),
+                node("cac:Country", node("cbc:IdentificationCode", country(d, who))),
+            ),
+            node("cac:PartyTaxScheme", node("cbc:CompanyID", tax), node("cac:TaxScheme", node("cbc:ID", "VAT"))) if tax else None,
+            node("cac:PartyLegalEntity", node("cbc:RegistrationName", name)),
+            node(
+                "cac:Contact",
+                node("cbc:Name", "Accounts receivable"),
+                node("cbc:Telephone", phone),
+                node("cbc:ElectronicMail", f"invoices@{who}.example"),
+            )
+            if who == "supplier"
+            else None,
+        )
 
     def tax_cat(tag, rate, cat, reason=False):
-        return node("cac:" + tag, node("cbc:ID", cat), node("cbc:Percent", rate), node("cbc:TaxExemptionReason", EXEMPT.get(cat)) if reason else None, node("cac:TaxScheme", node("cbc:ID", "VAT")))
-    lines = [node("cac:CreditNoteLine" if credit else "cac:InvoiceLine", node("cbc:ID", n), node("cbc:CreditedQuantity" if credit else "cbc:InvoicedQuantity", l["qty"], unitCode="C62"), node("cbc:LineExtensionAmount", two(l["net"]), **cur),
-                  node("cac:OrderLineReference", node("cbc:LineID", l.get("po_line_no"))), node("cac:Item", node("cbc:Name", l["description"]), tax_cat("ClassifiedTaxCategory", l["rate"], l.get("category") or "S")),
-                  node("cac:Price", node("cbc:PriceAmount", l["unit_price"], **cur))) for n, l in enumerate(d["lines"], 1)]
-    return node("cn:CreditNote" if credit else "inv:Invoice", node("cbc:CustomizationID", CORE), node("cbc:ProfileID", "urn:fdc:peppol.eu:2017:poacc:billing:01:1.0"), node("cbc:ID", d["number"]), node("cbc:IssueDate", d["issue_date"]),
-                node("cbc:CreditNoteTypeCode" if credit else "cbc:InvoiceTypeCode", TYPE_CODE[d["doc_type"]]), node("cbc:DocumentCurrencyCode", d["currency"]), node("cbc:BuyerReference", d["ent_code"]),
-                node("cac:InvoicePeriod", node("cbc:StartDate", d["period"][0]), node("cbc:EndDate", d["period"][1])) if d.get("period") else None, node("cac:OrderReference", node("cbc:ID", d.get("order_ref"))),
-                node("cac:BillingReference", node("cac:InvoiceDocumentReference", node("cbc:ID", d.get("corrects")))), node("cac:ContractDocumentReference", node("cbc:ID", d.get("contract_ref"))),
-                node("cac:AccountingSupplierParty", party("supplier", d["supplier_name"], d["supplier_tax_id"], None)), node("cac:AccountingCustomerParty", party("buyer", d["buyer_name"], d.get("buyer_tax_id"), d["ent_code"])),
-                node("cac:Delivery", node("cbc:ActualDeliveryDate", d["issue_date"])),
-                *[node("cac:PaymentMeans", node("cbc:PaymentMeansCode", "30"), node("cac:PayeeFinancialAccount", node("cbc:ID", i))) for i in d["ibans"]], node("cac:PaymentTerms", node("cbc:Note", "As agreed")),
-                node("cac:TaxTotal", node("cbc:TaxAmount", two(d["tax"]), **cur), *[node("cac:TaxSubtotal", node("cbc:TaxableAmount", two(base), **cur), node("cbc:TaxAmount", two(tax), **cur), tax_cat("TaxCategory", rate, cat, True)) for rate, cat, base, tax in by_rate(d)]),
-                node("cac:LegalMonetaryTotal", *[node("cbc:" + k, two(v), **cur) for k, v in (("LineExtensionAmount", d["net"]), ("TaxExclusiveAmount", d["net"]), ("TaxInclusiveAmount", d["net"] + d["tax"]), ("PayableAmount", d["net"] + d["tax"]))]), *lines)
+        return node(
+            "cac:" + tag,
+            node("cbc:ID", cat),
+            node("cbc:Percent", rate),
+            node("cbc:TaxExemptionReason", EXEMPT.get(cat)) if reason else None,
+            node("cac:TaxScheme", node("cbc:ID", "VAT")),
+        )
+
+    lines = [
+        node(
+            "cac:CreditNoteLine" if credit else "cac:InvoiceLine",
+            node("cbc:ID", n),
+            node("cbc:CreditedQuantity" if credit else "cbc:InvoicedQuantity", l["qty"], unitCode="C62"),
+            node("cbc:LineExtensionAmount", two(l["net"]), **cur),
+            node("cac:OrderLineReference", node("cbc:LineID", l.get("po_line_no"))),
+            node("cac:Item", node("cbc:Name", l["description"]), tax_cat("ClassifiedTaxCategory", l["rate"], l.get("category") or "S")),
+            node("cac:Price", node("cbc:PriceAmount", l["unit_price"], **cur)),
+        )
+        for n, l in enumerate(d["lines"], 1)
+    ]
+    return node(
+        "cn:CreditNote" if credit else "inv:Invoice",
+        node("cbc:CustomizationID", CORE),
+        node("cbc:ProfileID", "urn:fdc:peppol.eu:2017:poacc:billing:01:1.0"),
+        node("cbc:ID", d["number"]),
+        node("cbc:IssueDate", d["issue_date"]),
+        node("cbc:CreditNoteTypeCode" if credit else "cbc:InvoiceTypeCode", TYPE_CODE[d["doc_type"]]),
+        node("cbc:DocumentCurrencyCode", d["currency"]),
+        node("cbc:BuyerReference", d["ent_code"]),
+        node("cac:InvoicePeriod", node("cbc:StartDate", d["period"][0]), node("cbc:EndDate", d["period"][1])) if d.get("period") else None,
+        node("cac:OrderReference", node("cbc:ID", d.get("order_ref"))),
+        node("cac:BillingReference", node("cac:InvoiceDocumentReference", node("cbc:ID", d.get("corrects")))),
+        node("cac:ContractDocumentReference", node("cbc:ID", d.get("contract_ref"))),
+        node("cac:AccountingSupplierParty", party("supplier", d["supplier_name"], d["supplier_tax_id"], None)),
+        node("cac:AccountingCustomerParty", party("buyer", d["buyer_name"], d.get("buyer_tax_id"), d["ent_code"])),
+        node("cac:Delivery", node("cbc:ActualDeliveryDate", d["issue_date"])),
+        *[
+            node("cac:PaymentMeans", node("cbc:PaymentMeansCode", "30"), node("cac:PayeeFinancialAccount", node("cbc:ID", i)))
+            for i in d["ibans"]
+        ],
+        node("cac:PaymentTerms", node("cbc:Note", "As agreed")),
+        node(
+            "cac:TaxTotal",
+            node("cbc:TaxAmount", two(d["tax"]), **cur),
+            *[
+                node(
+                    "cac:TaxSubtotal",
+                    node("cbc:TaxableAmount", two(base), **cur),
+                    node("cbc:TaxAmount", two(tax), **cur),
+                    tax_cat("TaxCategory", rate, cat, True),
+                )
+                for rate, cat, base, tax in by_rate(d)
+            ],
+        ),
+        node(
+            "cac:LegalMonetaryTotal",
+            *[
+                node("cbc:" + k, two(v), **cur)
+                for k, v in (
+                    ("LineExtensionAmount", d["net"]),
+                    ("TaxExclusiveAmount", d["net"]),
+                    ("TaxInclusiveAmount", d["net"] + d["tax"]),
+                    ("PayableAmount", d["net"] + d["tax"]),
+                )
+            ],
+        ),
+        *lines,
+    )
 
 
 def write_cii(d, guideline):
@@ -318,32 +550,126 @@ def write_cii(d, guideline):
     def party(tag, who, name, tax, ident):
         code, city, phone = PLACE[country(d, who)]
         mail = node("ram:URIID", f"invoices@{who}.example", schemeID="EM")
-        return node("ram:" + tag, node("ram:ID", ident), node("ram:Name", name),
-                    node("ram:DefinedTradeContact", node("ram:PersonName", "Accounts receivable"), node("ram:TelephoneUniversalCommunication", node("ram:CompleteNumber", phone)),
-                         node("ram:EmailURIUniversalCommunication", node("ram:URIID", f"invoices@{who}.example"))) if who == "supplier" else None,
-                    node("ram:PostalTradeAddress", node("ram:PostcodeCode", code), node("ram:LineOne", "1 Example Street"), node("ram:CityName", city), node("ram:CountryID", country(d, who))),
-                    node("ram:URIUniversalCommunication", mail), node("ram:SpecifiedTaxRegistration", node("ram:ID", tax, schemeID="VA")))
+        return node(
+            "ram:" + tag,
+            node("ram:ID", ident),
+            node("ram:Name", name),
+            node(
+                "ram:DefinedTradeContact",
+                node("ram:PersonName", "Accounts receivable"),
+                node("ram:TelephoneUniversalCommunication", node("ram:CompleteNumber", phone)),
+                node("ram:EmailURIUniversalCommunication", node("ram:URIID", f"invoices@{who}.example")),
+            )
+            if who == "supplier"
+            else None,
+            node(
+                "ram:PostalTradeAddress",
+                node("ram:PostcodeCode", code),
+                node("ram:LineOne", "1 Example Street"),
+                node("ram:CityName", city),
+                node("ram:CountryID", country(d, who)),
+            ),
+            node("ram:URIUniversalCommunication", mail),
+            node("ram:SpecifiedTaxRegistration", node("ram:ID", tax, schemeID="VA")),
+        )
 
     def period():
-        return node("ram:BillingSpecifiedPeriod", when("StartDateTime", d["period"][0]), when("EndDateTime", d["period"][1])) if d.get("period") else None
-    lines = [node("ram:IncludedSupplyChainTradeLineItem", node("ram:AssociatedDocumentLineDocument", node("ram:LineID", n)), node("ram:SpecifiedTradeProduct", node("ram:Name", l["description"])),
-                  node("ram:SpecifiedLineTradeAgreement", node("ram:BuyerOrderReferencedDocument", node("ram:LineID", l.get("po_line_no"))), node("ram:NetPriceProductTradePrice", node("ram:ChargeAmount", l["unit_price"]))),
-                  node("ram:SpecifiedLineTradeDelivery", node("ram:BilledQuantity", l["qty"], unitCode="C62")),
-                  node("ram:SpecifiedLineTradeSettlement", node("ram:ApplicableTradeTax", node("ram:TypeCode", "VAT"), node("ram:CategoryCode", l.get("category") or "S"), node("ram:RateApplicablePercent", l["rate"])),
-                       node("ram:SpecifiedTradeSettlementLineMonetarySummation", node("ram:LineTotalAmount", two(l["net"]))))) for n, l in enumerate(d["lines"], 1)]
-    settlement = node("ram:ApplicableHeaderTradeSettlement", node("ram:InvoiceCurrencyCode", d["currency"]),
-                      *[node("ram:SpecifiedTradeSettlementPaymentMeans", node("ram:TypeCode", "30"), node("ram:PayeePartyCreditorFinancialAccount", node("ram:IBANID", i))) for i in d["ibans"]],
-                      *[node("ram:ApplicableTradeTax", node("ram:CalculatedAmount", two(tax)), node("ram:TypeCode", "VAT"), node("ram:ExemptionReason", EXEMPT.get(cat)), node("ram:BasisAmount", two(base)), node("ram:CategoryCode", cat), node("ram:RateApplicablePercent", rate))
-                        for rate, cat, base, tax in by_rate(d)], period(), node("ram:SpecifiedTradePaymentTerms", node("ram:Description", "As agreed")),
-                      node("ram:SpecifiedTradeSettlementHeaderMonetarySummation", node("ram:LineTotalAmount", two(d["net"])), node("ram:TaxBasisTotalAmount", two(d["net"])), node("ram:TaxTotalAmount", two(d["tax"]), currencyID=d["currency"]),
-                           node("ram:GrandTotalAmount", two(d["net"] + d["tax"])), node("ram:DuePayableAmount", two(d["net"] + d["tax"]))), node("ram:InvoiceReferencedDocument", node("ram:IssuerAssignedID", d.get("corrects"))))
-    delivery = node("ram:ApplicableHeaderTradeDelivery", node("ram:ActualDeliverySupplyChainEvent", when("OccurrenceDateTime", d["issue_date"])))
-    return node("rsm:CrossIndustryInvoice",
-                node("rsm:ExchangedDocumentContext", node("ram:BusinessProcessSpecifiedDocumentContextParameter", node("ram:ID", "urn:fdc:peppol.eu:2017:poacc:billing:01:1.0")), node("ram:GuidelineSpecifiedDocumentContextParameter", node("ram:ID", guideline))),
-                node("rsm:ExchangedDocument", node("ram:ID", d["number"]), node("ram:TypeCode", TYPE_CODE[d["doc_type"]]), when("IssueDateTime", d["issue_date"])),
-                node("rsm:SupplyChainTradeTransaction", *lines, node("ram:ApplicableHeaderTradeAgreement", node("ram:BuyerReference", d["ent_code"]), party("SellerTradeParty", "supplier", d["supplier_name"], d["supplier_tax_id"], None),
-                     party("BuyerTradeParty", "buyer", d["buyer_name"], d.get("buyer_tax_id"), d["ent_code"]), node("ram:BuyerOrderReferencedDocument", node("ram:IssuerAssignedID", d.get("order_ref"))),
-                     node("ram:ContractReferencedDocument", node("ram:IssuerAssignedID", d.get("contract_ref")))), delivery, settlement))
+        return (
+            node("ram:BillingSpecifiedPeriod", when("StartDateTime", d["period"][0]), when("EndDateTime", d["period"][1]))
+            if d.get("period")
+            else None
+        )
+
+    lines = [
+        node(
+            "ram:IncludedSupplyChainTradeLineItem",
+            node("ram:AssociatedDocumentLineDocument", node("ram:LineID", n)),
+            node("ram:SpecifiedTradeProduct", node("ram:Name", l["description"])),
+            node(
+                "ram:SpecifiedLineTradeAgreement",
+                node("ram:BuyerOrderReferencedDocument", node("ram:LineID", l.get("po_line_no"))),
+                node("ram:NetPriceProductTradePrice", node("ram:ChargeAmount", l["unit_price"])),
+            ),
+            node("ram:SpecifiedLineTradeDelivery", node("ram:BilledQuantity", l["qty"], unitCode="C62")),
+            node(
+                "ram:SpecifiedLineTradeSettlement",
+                node(
+                    "ram:ApplicableTradeTax",
+                    node("ram:TypeCode", "VAT"),
+                    node("ram:CategoryCode", l.get("category") or "S"),
+                    node("ram:RateApplicablePercent", l["rate"]),
+                ),
+                node("ram:SpecifiedTradeSettlementLineMonetarySummation", node("ram:LineTotalAmount", two(l["net"]))),
+            ),
+        )
+        for n, l in enumerate(d["lines"], 1)
+    ]
+    settlement = node(
+        "ram:ApplicableHeaderTradeSettlement",
+        node("ram:InvoiceCurrencyCode", d["currency"]),
+        *[
+            node(
+                "ram:SpecifiedTradeSettlementPaymentMeans",
+                node("ram:TypeCode", "30"),
+                node("ram:PayeePartyCreditorFinancialAccount", node("ram:IBANID", i)),
+            )
+            for i in d["ibans"]
+        ],
+        *[
+            node(
+                "ram:ApplicableTradeTax",
+                node("ram:CalculatedAmount", two(tax)),
+                node("ram:TypeCode", "VAT"),
+                node("ram:ExemptionReason", EXEMPT.get(cat)),
+                node("ram:BasisAmount", two(base)),
+                node("ram:CategoryCode", cat),
+                node("ram:RateApplicablePercent", rate),
+            )
+            for rate, cat, base, tax in by_rate(d)
+        ],
+        period(),
+        node("ram:SpecifiedTradePaymentTerms", node("ram:Description", "As agreed")),
+        node(
+            "ram:SpecifiedTradeSettlementHeaderMonetarySummation",
+            node("ram:LineTotalAmount", two(d["net"])),
+            node("ram:TaxBasisTotalAmount", two(d["net"])),
+            node("ram:TaxTotalAmount", two(d["tax"]), currencyID=d["currency"]),
+            node("ram:GrandTotalAmount", two(d["net"] + d["tax"])),
+            node("ram:DuePayableAmount", two(d["net"] + d["tax"])),
+        ),
+        node("ram:InvoiceReferencedDocument", node("ram:IssuerAssignedID", d.get("corrects"))),
+    )
+    delivery = node(
+        "ram:ApplicableHeaderTradeDelivery", node("ram:ActualDeliverySupplyChainEvent", when("OccurrenceDateTime", d["issue_date"]))
+    )
+    return node(
+        "rsm:CrossIndustryInvoice",
+        node(
+            "rsm:ExchangedDocumentContext",
+            node("ram:BusinessProcessSpecifiedDocumentContextParameter", node("ram:ID", "urn:fdc:peppol.eu:2017:poacc:billing:01:1.0")),
+            node("ram:GuidelineSpecifiedDocumentContextParameter", node("ram:ID", guideline)),
+        ),
+        node(
+            "rsm:ExchangedDocument",
+            node("ram:ID", d["number"]),
+            node("ram:TypeCode", TYPE_CODE[d["doc_type"]]),
+            when("IssueDateTime", d["issue_date"]),
+        ),
+        node(
+            "rsm:SupplyChainTradeTransaction",
+            *lines,
+            node(
+                "ram:ApplicableHeaderTradeAgreement",
+                node("ram:BuyerReference", d["ent_code"]),
+                party("SellerTradeParty", "supplier", d["supplier_name"], d["supplier_tax_id"], None),
+                party("BuyerTradeParty", "buyer", d["buyer_name"], d.get("buyer_tax_id"), d["ent_code"]),
+                node("ram:BuyerOrderReferencedDocument", node("ram:IssuerAssignedID", d.get("order_ref"))),
+                node("ram:ContractReferencedDocument", node("ram:IssuerAssignedID", d.get("contract_ref"))),
+            ),
+            delivery,
+            settlement,
+        ),
+    )
 
 
 XMP = """<?xpacket begin="\ufeff" id="W5M0MpCehiHzreSzNTczkc9d"?><x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about="" xmlns:fx="urn:factur-x:pdfa:CrossIndustryDocument:invoice:1p0#">
@@ -354,10 +680,22 @@ def hybrid(d, root) -> bytes:
     """One readable page plus the CII file. It lacks embedded fonts and colour profile, so it is not a full PDF/A-3."""
     ET.indent(root)
     title = {"CREDIT_NOTE": "Credit note", "ADVANCE": "Advance invoice"}.get(d["doc_type"], "Invoice")
-    rows = [(18, 50, f"{title} {d['number']}"), (10, 50, f"{d['supplier_name']}   {d['supplier_tax_id']}"), (10, 50, f"To {d['buyer_name']}   {d.get('buyer_tax_id') or ''}"),
-            (10, 50, f"Date {d['issue_date']}   Order or contract {d.get('order_ref') or d.get('contract_ref') or 'none'}"), (10, 50, "")]
-    rows += [(9, 50, f"{l['qty'].normalize():f} x {l['description'][:70]}   {l['net']:.2f} {d['currency']}   tax {l['rate'].normalize():f} %") for l in d["lines"][:35]]
-    rows += [(10, 50, ""), (10, 50, f"Net {d['net']:.2f}   Tax {d['tax']:.2f}   Total {d['net'] + d['tax']:.2f} {d['currency']}"), *[(10, 50, f"IBAN {i}") for i in d["ibans"]]]
+    rows = [
+        (18, 50, f"{title} {d['number']}"),
+        (10, 50, f"{d['supplier_name']}   {d['supplier_tax_id']}"),
+        (10, 50, f"To {d['buyer_name']}   {d.get('buyer_tax_id') or ''}"),
+        (10, 50, f"Date {d['issue_date']}   Order or contract {d.get('order_ref') or d.get('contract_ref') or 'none'}"),
+        (10, 50, ""),
+    ]
+    rows += [
+        (9, 50, f"{l['qty'].normalize():f} x {l['description'][:70]}   {l['net']:.2f} {d['currency']}   tax {l['rate'].normalize():f} %")
+        for l in d["lines"][:35]
+    ]
+    rows += [
+        (10, 50, ""),
+        (10, 50, f"Net {d['net']:.2f}   Tax {d['tax']:.2f}   Total {d['net'] + d['tax']:.2f} {d['currency']}"),
+        *[(10, 50, f"IBAN {i}") for i in d["ibans"]],
+    ]
     ops, y = [], 780
     for size, x, text in rows:
         safe = re.sub(r"([\\()])", r"\\\1", text)
@@ -368,7 +706,14 @@ def hybrid(d, root) -> bytes:
     stream = DecodedStreamObject()
     stream.set_data("\n".join(ops).encode("cp1252", "replace"))
     name = NameObject
-    font = DictionaryObject({name("/Type"): name("/Font"), name("/Subtype"): name("/Type1"), name("/BaseFont"): name("/Helvetica"), name("/Encoding"): name("/WinAnsiEncoding")})
+    font = DictionaryObject(
+        {
+            name("/Type"): name("/Font"),
+            name("/Subtype"): name("/Type1"),
+            name("/BaseFont"): name("/Helvetica"),
+            name("/Encoding"): name("/WinAnsiEncoding"),
+        }
+    )
     page[name("/Contents")] = w._add_object(stream)
     page[name("/Resources")] = DictionaryObject({name("/Font"): DictionaryObject({name("/F1"): w._add_object(font)})})
     file = w.add_attachment("factur-x.xml", ET.tostring(root, encoding="utf-8", xml_declaration=True))
