@@ -1,6 +1,11 @@
 # Changes
 
 One entry per pull request, newest first. Details, tests and limits stand in the pull requests, open points in [docs/10](docs/10-roadmap.md).
+## After the second wave
+
+| Pull request | Change |
+| --- | --- |
+| [#51](https://github.com/syrom/P2P-concept/pull/51) | New document on approval by PROJ_CODE and on auditability, traceability and immutability |
 
 ## Second wave: corrections after the second review
 
