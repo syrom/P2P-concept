@@ -134,12 +134,13 @@ BEGIN
   END IF;
   RETURN COALESCE(NEW, OLD);
 END $$;
-CREATE TRIGGER freeze_row BEFORE UPDATE OR DELETE ON requisition FOR EACH ROW EXECUTE FUNCTION freeze_row('ORDERED,REJECTED,BUDGET_BLOCKED', '');
+CREATE TRIGGER freeze_row BEFORE UPDATE OR DELETE ON requisition FOR EACH ROW EXECUTE FUNCTION freeze_row('ORDERED,REJECTED,SENT_BACK,WITHDRAWN,BUDGET_BLOCKED', '');
 CREATE TRIGGER freeze_row BEFORE UPDATE OR DELETE ON approval_step FOR EACH ROW EXECUTE FUNCTION freeze_row('APPROVED,REJECTED,CANCELLED', '');
-CREATE TRIGGER freeze_row BEFORE UPDATE OR DELETE ON purchase_order FOR EACH ROW EXECUTE FUNCTION freeze_row('', 'status');
+CREATE TRIGGER freeze_row BEFORE UPDATE OR DELETE ON purchase_order FOR EACH ROW WHEN (OLD.status <> 'CLOSED') EXECUTE FUNCTION freeze_row('', 'status,closed_by,closed_at');
+CREATE TRIGGER freeze_closed BEFORE UPDATE OR DELETE ON purchase_order FOR EACH ROW WHEN (OLD.status = 'CLOSED') EXECUTE FUNCTION freeze_row('', '');
 CREATE TRIGGER freeze_row BEFORE UPDATE OR DELETE ON po_line FOR EACH ROW EXECUTE FUNCTION freeze_row('', 'qty_received,qty_invoiced');
-CREATE TRIGGER freeze_row BEFORE UPDATE OR DELETE ON contract FOR EACH ROW EXECUTE FUNCTION freeze_row('ACTIVE,ENDED', 'status,ceiling_amount,base_amount');
-CREATE TRIGGER freeze_row BEFORE UPDATE OR DELETE ON contract_schedule FOR EACH ROW EXECUTE FUNCTION freeze_row('POSTED', '');
+CREATE TRIGGER freeze_row BEFORE UPDATE OR DELETE ON contract FOR EACH ROW EXECUTE FUNCTION freeze_row('ACTIVE,ENDED,TERMINATED', 'status,ceiling_amount,base_amount,terminated_to,terminated_by');
+CREATE TRIGGER freeze_row BEFORE UPDATE OR DELETE ON contract_schedule FOR EACH ROW EXECUTE FUNCTION freeze_row('POSTED,CANCELLED', '');
 -- The maximum of a running contract changes only by an approved change, which an automatic step puts in force.
 CREATE FUNCTION keep_maximum() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
@@ -149,16 +150,28 @@ BEGIN
   END IF;
   RETURN NEW;
 END $$;
-CREATE TRIGGER keep_maximum BEFORE UPDATE ON contract FOR EACH ROW WHEN (OLD.status IN ('ACTIVE','ENDED')
+CREATE TRIGGER keep_maximum BEFORE UPDATE ON contract FOR EACH ROW WHEN (OLD.status IN ('ACTIVE','ENDED','TERMINATED')
   AND (NEW.ceiling_amount, NEW.base_amount) IS DISTINCT FROM (OLD.ceiling_amount, OLD.base_amount)) EXECUTE FUNCTION keep_maximum();
 CREATE FUNCTION freeze_with_requisition() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
-  IF EXISTS (SELECT 1 FROM requisition WHERE pr_id = OLD.pr_id AND status IN ('ORDERED','REJECTED','BUDGET_BLOCKED')) THEN
+  IF EXISTS (SELECT 1 FROM requisition WHERE pr_id = OLD.pr_id AND status IN ('ORDERED','REJECTED','SENT_BACK','WITHDRAWN','BUDGET_BLOCKED')) THEN
     RAISE EXCEPTION 'requisition % is closed', OLD.pr_id USING ERRCODE = 'insufficient_privilege';
   END IF;
   RETURN COALESCE(NEW, OLD);
 END $$;
 CREATE TRIGGER freeze_with_requisition BEFORE UPDATE OR DELETE ON requisition_line FOR EACH ROW EXECUTE FUNCTION freeze_with_requisition();
+CREATE TRIGGER freeze_with_requisition BEFORE UPDATE OR DELETE ON cost_share FOR EACH ROW EXECUTE FUNCTION freeze_with_requisition();
+
+-- The shares of a line add up to 100 percent at commit.
+CREATE FUNCTION check_shares() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF (SELECT SUM(pct) FROM cost_share WHERE pr_id = NEW.pr_id AND line_no = NEW.line_no) <> 100 THEN
+    RAISE EXCEPTION 'the shares of line % of % do not add up to 100 percent', NEW.line_no, NEW.pr_id;
+  END IF;
+  RETURN NULL;
+END $$;
+CREATE CONSTRAINT TRIGGER shares_complete AFTER INSERT OR UPDATE ON cost_share DEFERRABLE INITIALLY DEFERRED
+  FOR EACH ROW EXECUTE FUNCTION check_shares();
 
 -- What an accountant confirmed on a page is the content of the invoice. It never changes afterwards, nor does the file.
 CREATE FUNCTION freeze_reading() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -208,6 +221,7 @@ BEGIN
       RAISE EXCEPTION 'SoD: an approver cannot confirm the receipt for %', NEW.po_id;
     END IF;
   ELSIF TG_TABLE_NAME = 'invoice' THEN
+    IF NEW.posted_by = NEW.service_by THEN RAISE EXCEPTION 'SoD: whoever confirmed the service cannot release %', NEW.invoice_id; END IF;
     IF NEW.posted_by <> 'SYSTEM' AND (TG_OP = 'INSERT' OR NEW.posted_by IS DISTINCT FROM OLD.posted_by) AND (
          EXISTS (SELECT 1 FROM requisition q WHERE q.txn_id = NEW.txn_id AND q.requester_id = NEW.posted_by)
          OR EXISTS (SELECT 1 FROM approval_step s JOIN requisition q USING (pr_id) WHERE q.txn_id = NEW.txn_id AND s.acting_id = NEW.posted_by)
@@ -250,7 +264,7 @@ GRANT USAGE ON SCHEMA public TO p2p_app, p2p_worker, p2p_audit;
 GRANT SELECT ON ALL TABLES IN SCHEMA public TO p2p_app, p2p_audit;
 GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA public TO p2p_worker;
 -- Persons change documents, their own substitutes and the catalogue. Master data, roles, limits and rules stay read only.
-GRANT INSERT, UPDATE ON txn, requisition, requisition_line, approval_step, rfq, rfq_bid, purchase_order, po_line, contract, contract_schedule,
+GRANT INSERT, UPDATE ON txn, requisition, requisition_line, cost_share, approval_step, rfq, rfq_bid, purchase_order, po_line, contract, contract_schedule,
                         invoice, invoice_reading, invoice_line, invoice_exception, asset_candidate, outbound_message, control_alert, ai_suggestion,
                         delegation, catalogue, catalogue_item, catalogue_change TO p2p_app;
 GRANT INSERT ON commitment, receipt, receipt_line, invoice_tax, advance_settlement, posting_line, deferral, process_command, index_value, event_text, request_key TO p2p_app;
@@ -301,8 +315,12 @@ CREATE FUNCTION p2p_receives() RETURNS SETOF TEXT LANGUAGE sql STABLE SECURITY D
                                   AND pr_id NOT IN (SELECT p2p_to_approve())
   UNION SELECT pr_id FROM purchase_order JOIN receipt USING (po_id) WHERE received_by = p2p_me()
 $$;
+-- Purchases with a late step of my own staff. The daily run names the manager. He or she sees them like an approver.
+CREATE FUNCTION p2p_escalated() RETURNS SETOF TEXT LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  SELECT pr_id FROM reminder JOIN requisition USING (txn_id) WHERE person_id = p2p_me() AND kind = 'ESCALATION'
+$$;
 CREATE FUNCTION p2p_txns(p_approver BOOLEAN) RETURNS SETOF TEXT LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
-  SELECT txn_id FROM requisition WHERE pr_id IN (SELECT p2p_own()) OR pr_id IN (SELECT p2p_receives()) OR p_approver AND pr_id IN (SELECT p2p_to_approve())
+  SELECT txn_id FROM requisition WHERE pr_id IN (SELECT p2p_own()) OR pr_id IN (SELECT p2p_receives()) OR p_approver AND (pr_id IN (SELECT p2p_to_approve()) OR pr_id IN (SELECT p2p_escalated()))
 $$;
 CREATE FUNCTION p2p_contracts() RETURNS SETOF TEXT LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
   SELECT contract_id FROM requisition WHERE contract_id IS NOT NULL AND (pr_id IN (SELECT p2p_own()) OR pr_id IN (SELECT p2p_to_approve()))
@@ -332,8 +350,8 @@ CREATE FUNCTION p2p_original(p_invoice TEXT) RETURNS BYTEA LANGUAGE sql STABLE S
 $$;
 REVOKE EXECUTE ON FUNCTION p2p_original(TEXT), p2p_person(TEXT), append_my_event(TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION p2p_original(TEXT), p2p_person(TEXT), append_my_event(TEXT,TEXT,TEXT,TEXT,TEXT,TEXT,TEXT) TO p2p_app;
-REVOKE EXECUTE ON FUNCTION p2p_me(), p2p_my_log_id(), p2p_ents(TEXT[]), p2p_own(), p2p_to_approve(), p2p_receives(), p2p_txns(BOOLEAN), p2p_contracts(), p2p_budgets() FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION p2p_me(), p2p_my_log_id(), p2p_ents(TEXT[]), p2p_own(), p2p_to_approve(), p2p_receives(), p2p_txns(BOOLEAN), p2p_contracts(), p2p_budgets() TO p2p_app;
+REVOKE EXECUTE ON FUNCTION p2p_me(), p2p_my_log_id(), p2p_ents(TEXT[]), p2p_own(), p2p_to_approve(), p2p_receives(), p2p_escalated(), p2p_txns(BOOLEAN), p2p_contracts(), p2p_budgets() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION p2p_me(), p2p_my_log_id(), p2p_ents(TEXT[]), p2p_own(), p2p_to_approve(), p2p_receives(), p2p_escalated(), p2p_txns(BOOLEAN), p2p_contracts(), p2p_budgets() TO p2p_app;
 
 -- One line per table: who sees a row, who adds one, who changes one. {ALL} are the ENTs of purchasers, accountants and
 -- supervision, {ACT} the same without supervision, which therefore reads documents and never writes them.
@@ -343,8 +361,9 @@ DECLARE p RECORD; r TEXT; k TEXT; v TEXT;
 BEGIN
   FOR p IN SELECT * FROM (VALUES
     ('txn', 'ent_code IN {ALL} OR txn_id IN (SELECT p2p_txns(true))', 'ent_code IN {ACT} OR ent_code IN {REQ}', 'ent_code IN {ACT}'),
-    ('requisition', 'ent_code IN {ALL} OR requester_id = {ME} OR pr_id IN {APPR} OR pr_id IN {GET}', 'requester_id = {ME} AND ent_code IN {REQ}', 'ent_code IN {ACT} OR requester_id = {ME} OR pr_id IN {APPR}'),
+    ('requisition', 'ent_code IN {ALL} OR requester_id = {ME} OR pr_id IN {APPR} OR pr_id IN {GET} OR pr_id IN {LATE}', 'requester_id = {ME} AND ent_code IN {REQ}', 'ent_code IN {ACT} OR requester_id = {ME} OR pr_id IN {APPR}'),
     ('requisition_line', '{PR}', '{PR_ACT} OR pr_id IN {OWN}', NULL),
+    ('cost_share', '{PR}', '{PR_ACT} OR pr_id IN {OWN}', NULL),
     ('approval_step', '{PR}', '{PR_ACT} OR pr_id IN {OWN} OR pr_id IN {APPR}', '{PR_ACT} OR pr_id IN {APPR}'),
     ('rfq', '{PR}', '{PR_ACT}', NULL),
     ('rfq_bid', '{BID} IN {ALL})', '{BID} IN {ACT})', NULL),
@@ -374,6 +393,8 @@ BEGIN
     ('event_text', 'EXISTS (SELECT 1 FROM event_log x WHERE x.seq = {T}.seq)', 'EXISTS (SELECT 1 FROM event_log x WHERE x.seq = {T}.seq AND x.actor_id = {LOG})', NULL),
     ('ledger_anchor', '{SUP}', NULL, NULL), ('ledger_timestamp', '{SUP}', NULL, NULL),
     -- A blocked attempt raises a finding which its author cannot see.
+    -- Reminders are written by the daily run only.
+    ('reminder', 'person_id = {ME} OR {SUP}', NULL, NULL),
     ('control_alert', '{SUP}', 'status = ''OPEN'' AND {ME} IS NOT NULL', '{SUP}'),
     ('ai_suggestion', 'person_id = {ME} OR {SUP}', 'person_id = {ME}', NULL),
     ('delegation', 'true', 'named_by = {ME} AND (delegator_id = {ME} OR {BOSS})', 'delegator_id = {ME} OR delegate_id = {ME} OR {BOSS}'),
@@ -397,7 +418,7 @@ BEGIN
       '{SUP}>EXISTS (SELECT p2p_ents(''SUPERVISOR''))', '{BUY}>EXISTS (SELECT p2p_ents(''PURCHASER''))',
       '{ALL}>(SELECT p2p_ents(''PURCHASER'', ''ACCOUNTANT'', ''SUPERVISOR''))', '{ACT}>(SELECT p2p_ents(''PURCHASER'', ''ACCOUNTANT''))',
       '{AP}>(SELECT p2p_ents(''ACCOUNTANT'', ''SUPERVISOR''))', '{ACC}>(SELECT p2p_ents(''ACCOUNTANT''))',
-      '{REQ}>(SELECT p2p_ents(''REQUESTER''))', '{OWN}>(SELECT p2p_own())', '{APPR}>(SELECT p2p_to_approve())', '{GET}>(SELECT p2p_receives())', '{ME}>(SELECT p2p_me())', '{LOG}>(SELECT p2p_my_log_id())', '{T}>' || p.t] LOOP
+      '{REQ}>(SELECT p2p_ents(''REQUESTER''))', '{OWN}>(SELECT p2p_own())', '{APPR}>(SELECT p2p_to_approve())', '{GET}>(SELECT p2p_receives())', '{LATE}>(SELECT p2p_escalated())', '{ME}>(SELECT p2p_me())', '{LOG}>(SELECT p2p_my_log_id())', '{T}>' || p.t] LOOP
       k := split_part(r, '>', 1);
       v := substr(r, length(k) + 2);
       p.sees := replace(p.sees, k, v);
@@ -419,6 +440,7 @@ REVOKE UPDATE ON outbound_message FROM p2p_app;
 GRANT UPDATE (status) ON outbound_message TO p2p_app;
 
 -- 7. Indexes for the main worklists and controls --------------------------------
+CREATE UNIQUE INDEX ux_one_holder ON role_assignment (ent_code, role) WHERE role IN ('CONTROLLER','SECOND_APPROVER');
 CREATE INDEX ix_step_open ON approval_step (acting_id, status);
 CREATE INDEX ix_step_approver ON approval_step (approver_id);
 CREATE INDEX ix_req_requester ON requisition (requester_id);

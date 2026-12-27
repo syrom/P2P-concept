@@ -9,7 +9,10 @@ from decimal import Decimal
 from . import einvoice, psft, tax
 from .buying import FND, GENESIS, INV, PAY, PAY_NODE, R2O, RCV, RFQ, SEAL, SUP, Buying, event_hash, jdump, merkle, text_hash
 from .contracts import D0, LTC, number
+from .costs import CLOSED, spread
+from .early_end import EarlyEnd
 from .errors import Denied, Invalid
+from .follow_up import FollowUp
 from .pagewriter import page, scan
 from .paper import PAP, Paper
 from .seed import SENDS
@@ -37,14 +40,16 @@ STATUS = {
     "post": "Invoice to release",
     "system": "Being processed",
     "resend": "Voucher refused by PSFT",
+    "confirm_use": "Service to confirm",
 }
+CLOSED_TEXT = {"REJECTED": "Rejected", "SENT_BACK": "Sent back", "WITHDRAWN": "Withdrawn", "BUDGET_BLOCKED": "Budget blocked"}
 
 
 def plain(number):
     return re.sub(r"[^A-Za-z0-9]", "", number or "").upper()
 
 
-class Engine(Paper, Buying):
+class Engine(Paper, EarlyEnd, FollowUp, Buying):
     def caller(self, process, v):
         """The process and step that wait for the end of this process, or None."""
         if process == RFQ:
@@ -259,6 +264,7 @@ class Engine(Paper, Buying):
             )
         credit = d["doc_type"] == "CREDIT_NOTE"
         inst = self.due_instalment(k) if k and not self.settles(k, d) else None
+        by_use = bool(inst) and k["price_model"] == "VARIABLE"  # somebody must say whether the quantity is right
         sign = -1 if credit else 1
         gross = sign * d["gross"]  # as stated by the supplier, up to one cent away from net and tax
         doc_type = "CARD_CHARGE" if channel == "CARD_FEED" and not credit else d["doc_type"]
@@ -294,7 +300,7 @@ class Engine(Paper, Buying):
             iban=next((x for x in d["ibans"] if plain(x) == plain(s["iban"])), next(iter(d["ibans"]), None)),
             payment_type=ptype,
             intake_channel=channel,
-            status="RECEIVED",
+            status="TO_CONFIRM" if by_use else "RECEIVED",
             posted_by=None,
             received_at=self.now,
             source_format=d["format"],
@@ -306,7 +312,7 @@ class Engine(Paper, Buying):
             self.db.upd("invoice_reading", dict(reading_id=d["reading_id"]), invoice_id=inv)
         if inst:
             self.sys("Instalment due", txn, k["contract_id"], LTC, "wait_due", instalment=inst["seq"], due=inst["due_date"])
-            self.flow.signal(LTC, "await_invoice", txnId=txn, invoiceId=inv)
+            self.flow.signal(LTC, "await_invoice", txnId=txn, invoiceId=inv, byUse=by_use)
         else:
             self.flow.start(INV, txnId=txn, invoiceId=inv)
         return inv
@@ -486,6 +492,8 @@ class Engine(Paper, Buying):
             found += [f for l in lines for f in self.match_line(i, l)] if i["doc_type"] != "ADVANCE" else []
         elif i["contract_id"]:
             found += self.match_contract(i, self.document(i))
+            if i["service_ok"] is False:
+                found.append(("SERVICE", "The contract owner did not confirm the service or the quantity.", "PURCHASER"))
         else:
             found.append(("NO_APPROVAL", "No order or contract covers this invoice.", "ACCOUNTANT"))
             self.alert("Invoice without order", "MEDIUM", txn, f"{inv} from {s['name']} has no order")
@@ -567,6 +575,8 @@ class Engine(Paper, Buying):
             raise Denied("Whoever approved a purchase cannot post its invoice")
         if self.db.one("SELECT 1 FROM receipt JOIN purchase_order USING (po_id) WHERE txn_id = ? AND received_by = ?", txn, actor):
             raise Denied("Whoever confirmed the receipt cannot decide on the invoice")
+        if self.db.one("SELECT 1 FROM invoice WHERE txn_id = ? AND service_by = ?", txn, actor):
+            raise Denied("Whoever confirmed the service cannot decide on the invoice")
 
     def resolve(self, actor, inv, accept, reason, rule_id=None):
         """Decides all open exceptions of the invoice that belong to one role."""
@@ -682,11 +692,14 @@ class Engine(Paper, Buying):
         i = self.row("invoice", "invoice_id", inv)
         txn, ent, cur = i["txn_id"], i["ent_code"], i["currency"]
         pr = self.db.one("SELECT * FROM requisition WHERE txn_id = ?", txn)
-        lines, book, cost_total, assets, expense = self.invoice_lines(inv), {}, D0, [], 0
+        lines, book, costs, assets, expense = self.invoice_lines(inv), {}, {}, [], 0
+        shares = self.shares(pr["pr_id"]) if pr else []
 
-        def add(ga, la, amount, coded, text):
-            key = (ga, la, coded, text)
-            book[key] = book.get(key, D0) + amount
+        def add(ga, la, amount, text, coding=((None, None),)):
+            """coding: department, project and amount of each share, or nothing for balance sheet lines."""
+            for dptmt, proj, *part in coding:
+                key = (ga, la, dptmt, proj, text)
+                book[key] = book.get(key, D0) + (part[0] if part else amount)
 
         for l in lines:
             taxes = self.taxes(inv, l["line_no"])
@@ -702,31 +715,30 @@ class Engine(Paper, Buying):
                 D0,
             )
             if not self.is_prepaid(ga):
-                cost_total += cost
+                costs[l["po_line_no"]] = costs.get(l["po_line_no"], D0) + cost
                 if asset and i["doc_type"] != "CREDIT_NOTE":
                     assets.append((l, cat, cost))
                 expense += not asset
                 if cat["treatment"] == "PREPAID":
                     self.defer(i, cost, ga)
                     ga, la = self.account("PREPAID", ent)
-            add(ga, la, cost, True, l["description"])
+            add(ga, la, cost, l["description"], self.coding(pr, shares, l["po_line_no"], cost))
             for t in taxes:
                 case = dict(line_kind="ASSET" if asset else "EXPENSE", tax_code=t["tax_code"], treatment=t["treatment"])
-                add(*self.account("TAX_RECOVERABLE", ent, **case), t["recoverable_amount"], False, f"{t['tax_code']} recoverable")
+                add(*self.account("TAX_RECOVERABLE", ent, **case), t["recoverable_amount"], f"{t['tax_code']} recoverable")
                 if t["treatment"] in tax.SELF_ASSESSED:
-                    add(*self.account("TAX_DUE", ent, **case), -t["tax_amount"], False, f"{t['tax_code']} due, self-assessed")
+                    add(*self.account("TAX_DUE", ent, **case), -t["tax_amount"], f"{t['tax_code']} due, self-assessed")
         diff = i["gross_amount"] - sum(book.values())
         if abs(diff) > einvoice.CENT:  # an error in this program or in the rules, never a matter of rounding
             raise Invalid(f"The posting of {inv} differs by {diff:.2f} from the invoice. Only one cent may be booked as rounding")
         if diff:
-            add(*self.account("ROUNDING", ent), diff, True, "Rounding")
+            add(*self.account("ROUNDING", ent), diff, "Rounding", self.coding(pr, [], None, diff))
         add(
             *self.account("PAYABLE", ent, line_kind="ASSET" if assets and not expense else "EXPENSE", payment_type=i["payment_type"]),
             -i["gross_amount"],
-            False,
             i["supplier_invoice_no"],
         )
-        for n, ((ga, la, coded, text), amount) in enumerate(((k, v) for k, v in book.items() if v), 1):
+        for n, ((ga, la, dptmt, proj, text), amount) in enumerate(((k, v) for k, v in book.items() if v), 1):
             self.db.ins(
                 "posting_line",
                 invoice_id=inv,
@@ -736,8 +748,8 @@ class Engine(Paper, Buying):
                 group_acct=ga,
                 amount=abs(amount),
                 text=text,
-                dptmt_code=pr["dptmt_code"] if pr and coded else None,
-                proj_code=pr["proj_code"] if pr and coded else None,
+                dptmt_code=dptmt,
+                proj_code=proj,
             )
         for l, cat, cost in assets:
             self.db.ins(
@@ -766,8 +778,9 @@ class Engine(Paper, Buying):
         if i["contract_seq"]:
             self.db.upd("contract_schedule", dict(contract_id=i["contract_id"], seq=i["contract_seq"]), status="POSTED", invoice_id=inv)
             if not self.planned(i["contract_id"]):
-                self.db.upd("contract", dict(contract_id=i["contract_id"]), status="ENDED")
-        self.charge_budget(i, pr, cost_total, lines)
+                k = self.row("contract", "contract_id", i["contract_id"])
+                self.db.upd("contract", dict(contract_id=k["contract_id"]), status="TERMINATED" if k["terminated_to"] else "ENDED")
+        self.charge_budget(i, pr, shares, costs, lines)
         if i["contract_id"]:
             self.watch_ceiling(i["contract_id"])
         node = {"ADVANCE": "pay_advance", "CREDIT_NOTE": "pay_credit"}.get(i["doc_type"]) or PAY_NODE[i["payment_type"]]
@@ -790,9 +803,9 @@ class Engine(Paper, Buying):
             rest -= amount
             self.db.ins("deferral", invoice_id=i["invoice_id"], period=f"{a.year + y}-{mm + 1:02d}", amount=amount, group_acct=expense_acct)
 
-    def charge_budget(self, i, pr, cost, lines):
+    def charge_budget(self, i, pr, shares, costs, lines):
         """Turns the order commitment into actual cost. Advances are balance sheet only."""
-        if not pr or not pr["budget_id"] or i["doc_type"] == "ADVANCE":
+        if not pr or i["doc_type"] == "ADVANCE" or not (pr["budget_id"] or shares):
             return
         doc, budget = i["po_id"] or i["contract_id"], pr["budget_id"]
         if i["contract_id"]:
@@ -802,25 +815,36 @@ class Engine(Paper, Buying):
             year = (inst["due_date"] if inst else i["issue_date"]).year
             budget = self.budget_of_year(budget, year)
         if i["doc_type"] != "CREDIT_NOTE":
-            open_ = self.balance("ENCUMBRANCE", doc, budget)
             if i["po_id"]:
                 price = {
                     l["line_no"]: l["unit_price"] for l in self.db.q("SELECT line_no, unit_price FROM po_line WHERE po_id = ?", i["po_id"])
                 }
-                planned = sum((price[l["po_line_no"]] * l["qty"] for l in lines if l["po_line_no"] in price), D0)
-                done = not self.db.one("SELECT 1 FROM po_line WHERE po_id = ? AND qty_invoiced < qty", i["po_id"])
+                planned = {}
+                for l in lines:
+                    if (n := l["po_line_no"]) in price:
+                        planned[n] = planned.get(n, D0) + price[n] * l["qty"]
+                done = not self.db.one(
+                    """SELECT 1 FROM po_line JOIN purchase_order USING (po_id)
+                       WHERE po_id = ? AND qty_invoiced < CASE WHEN status = 'CLOSED' THEN qty_received ELSE qty END""",
+                    i["po_id"],
+                )
             else:
                 # The expected amount is released, whatever was invoiced. A correction releases nothing.
-                planned = inst["net_amount"] if inst else D0
+                planned = {None: inst["net_amount"] if inst else D0}
                 done = not self.db.one(
                     "SELECT 1 FROM contract_schedule WHERE contract_id = ? AND status = 'PLANNED' AND EXTRACT(YEAR FROM due_date) = ?",
                     doc,
                     year,
                 )
-            self.move(
-                budget, "ENCUMBRANCE", "INVOICE", doc, -(open_ if done else min(open_, self.eur(planned, i["currency"], i["issue_date"])))
-            )
-        self.move(budget, "ACTUAL", "INVOICE", i["invoice_id"], self.eur(cost, i["currency"], i["issue_date"]))
+            open_ = {budget: self.balance("ENCUMBRANCE", doc, budget)} if i["contract_id"] else self.balances("ENCUMBRANCE", doc)
+            if done:
+                parts = open_
+            else:
+                parts = spread(budget, shares, planned, self.eur(sum(planned.values(), D0), i["currency"], i["issue_date"]))
+                parts = {b: min(x, open_.get(b, D0)) for b, x in parts.items()}
+            self.move_all({b: -x for b, x in parts.items()}, "ENCUMBRANCE", "INVOICE", doc)
+        parts = spread(budget, shares, costs, self.eur(sum(costs.values(), D0), i["currency"], i["issue_date"]))
+        self.move_all(parts, "ACTUAL", "INVOICE", i["invoice_id"])
 
     def voucher(self, i):
         """What PSFT needs for one invoice. Upper case: staging tables of Voucher Build. p2p: facts of this system without a staging field known to us."""
@@ -1029,6 +1053,16 @@ class Engine(Paper, Buying):
 
         if inv and inv["status"] in ("RECEIVED", "RELEASED"):
             return system(INV, "match" if inv["status"] == "RECEIVED" else "hand_over", inv["invoice_id"])
+        if inv and inv["status"] == "TO_CONFIRM":
+            return a(
+                "confirm_use",
+                "PURCHASER",
+                "Confirm service and quantity",
+                LTC,
+                "confirm_use",
+                doc=inv["invoice_id"],
+                people=self.confirmers(pr),
+            )
         if inv and inv["status"] == "READY":
             return a("post", "ACCOUNTANT", "Review and release invoice", INV, "review", doc=inv["invoice_id"])
         if inv:
@@ -1063,7 +1097,7 @@ class Engine(Paper, Buying):
                 if r["status"] == "OPEN"
                 else system(PAP, "recognise", r["reading_id"])
             )
-        if not pr or pr["status"] in ("REJECTED", "BUDGET_BLOCKED"):
+        if not pr or pr["status"] in CLOSED_TEXT:
             return None
         pid, long_term = pr["pr_id"], pr["channel"] == "LONG_TERM"
         if pr["status"] in ("SUBMITTED", "AWARDED", "ORDERING"):
@@ -1109,8 +1143,11 @@ class Engine(Paper, Buying):
                 later=n["due_date"] > self.now.date(),
             )
         po = self.row("purchase_order", "txn_id", txn)
-        if po["advance_pct"] and not self.db.one(
-            "SELECT 1 FROM invoice WHERE txn_id = ? AND doc_type = 'ADVANCE' AND status <> 'REFUSED'", txn
+        closed = po["status"] == "CLOSED"
+        if (
+            po["advance_pct"]
+            and not closed
+            and not self.db.one("SELECT 1 FROM invoice WHERE txn_id = ? AND doc_type = 'ADVANCE' AND status <> 'REFUSED'", txn)
         ):
             return a("invoice", "SUPPLIER", "Advance invoice", INV, "start_invoice", doc=po["po_id"], kind="ADVANCE")
         t = self.db.one(
@@ -1123,20 +1160,26 @@ class Engine(Paper, Buying):
         if t["bill"]:
             return a("invoice", "SUPPLIER", "Invoice", INV, "start_invoice", doc=po["po_id"], kind="INVOICE")
         returned = self.db.one("SELECT 1 FROM receipt_line JOIN receipt USING (receipt_id) WHERE po_id = ? AND qty < 0", po["po_id"])
-        if t["missing"] and not returned:
+        if t["missing"] and not returned and not closed:
             return a("receive", "REQUESTER", "Confirm receipt", RCV, "confirm", doc=po["po_id"], people=self.receivers(pr))
         return None
 
     def status(self, txn, nxt):
         pr = self.db.val("SELECT status FROM requisition WHERE txn_id = ?", txn)
-        if pr in ("REJECTED", "BUDGET_BLOCKED"):
-            return "Rejected" if pr == "REJECTED" else "Budget blocked"
+        if pr in CLOSED_TEXT:
+            return CLOSED_TEXT[pr]
         if not nxt:
+            if self.db.one(
+                "SELECT 1 FROM requisition JOIN contract USING (contract_id) WHERE txn_id = ? AND contract.status = 'TERMINATED'", txn
+            ):
+                return "Terminated"
             if pr == "ORDERED" and self.db.one(
                 "SELECT 1 FROM requisition JOIN contract USING (contract_id) WHERE txn_id = ? AND contract_type = 'AMENDMENT'", txn
             ):
                 return "Complete"
-            return "Complete" if self.db.one("SELECT 1 FROM invoice WHERE txn_id = ? AND status = 'POSTED'", txn) else "Refused"
+            if self.db.one("SELECT 1 FROM invoice WHERE txn_id = ? AND status = 'POSTED'", txn):
+                return "Complete"
+            return "Order closed" if self.db.one("SELECT 1 FROM purchase_order WHERE txn_id = ? AND status = 'CLOSED'", txn) else "Refused"
         return "Running contract" if nxt.get("later") else STATUS[nxt["action"]]
 
     def people_for(self, nxt, ent, txn):
@@ -1147,6 +1190,7 @@ class Engine(Paper, Buying):
             return [nxt["person"]] if nxt["person"] else []
         bad = {r["p"] for r in self.db.q("SELECT requester_id AS p FROM requisition WHERE txn_id = ?", txn)}
         bad |= {r["p"] for r in self.db.q("SELECT received_by AS p FROM receipt JOIN purchase_order USING (po_id) WHERE txn_id = ?", txn)}
+        bad |= {r["p"] for r in self.db.q("SELECT service_by AS p FROM invoice WHERE txn_id = ? AND service_by IS NOT NULL", txn)}
         if nxt["role"] == "ACCOUNTANT":
             bad |= {
                 r["p"] for r in self.db.q("SELECT acting_id AS p FROM approval_step JOIN requisition USING (pr_id) WHERE txn_id = ?", txn)
@@ -1181,12 +1225,15 @@ class Engine(Paper, Buying):
             if not k or k["price_model"] == "FIXED" or nxt and not nxt.get("later"):
                 raise Invalid("Corrections come for contracts by use or with an index, when no other step is open")
             return self.supplier_invoice(txn, settle=number(p.get("amount"), "Enter the amount of the correction"))
+        if action in ("withdraw", "close_order", "terminate"):
+            return self.end_early(actor, txn, action, p)
         if action == "recode":
             return self.recode(actor, p.get("invoice_id"), int(p.get("line_no") or 0), p.get("local_acct"))
         if not nxt or nxt["action"] != action:
             raise Invalid("This step is not open")
         steps = {
-            "approve": lambda: self.decide(actor, txn, bool(p.get("approve", True)), p.get("comment", "")),
+            "approve": lambda: self.decide(actor, txn, bool(p.get("approve", True)), p.get("comment", ""), bool(p.get("back"))),
+            "confirm_use": lambda: self.confirm_use(actor, nxt["doc"], bool(p.get("ok")), p.get("note")),
             "rfq_open": lambda: self.rfq_open(actor, txn, p.get("suppliers") or [], p.get("days", 10)),
             "rfq_bids": lambda: self.rfq_bids(txn, p.get("bids")),
             "rfq_award": lambda: self.rfq_award(actor, txn, p.get("supplier_id"), p.get("reason")),
@@ -1392,7 +1439,7 @@ class Engine(Paper, Buying):
             }.get(r["status"])
             if node:
                 out.add((*node, r["txn_id"]))
-        out |= {(RCV, "deliver", r["txn_id"]) for r in q("SELECT txn_id FROM purchase_order WHERE status <> 'RECEIVED'")}
+        out |= {(RCV, "deliver", r["txn_id"]) for r in q("SELECT txn_id FROM purchase_order WHERE status NOT IN ('RECEIVED', 'CLOSED')")}
         out |= {
             (LTC, "wait_due", r["txn_id"])
             for r in q("""SELECT txn_id FROM requisition JOIN contract k USING (contract_id) WHERE channel = 'LONG_TERM' AND k.status = 'ACTIVE'
@@ -1403,6 +1450,7 @@ class Engine(Paper, Buying):
             (PAY, "correct_voucher", r["ref_id"])
             for r in q("SELECT ref_id FROM outbound_message WHERE message_type = 'VOUCHER' AND status = 'FAILED'")
         }
+        out |= {(LTC, "confirm_use", r["txn_id"]) for r in q("SELECT txn_id FROM invoice WHERE status = 'TO_CONFIRM'")}
         for r in q("SELECT invoice_id, status FROM invoice WHERE status IN ('READY', 'EXCEPTION')"):
             node = (
                 "review"
@@ -1471,9 +1519,9 @@ class Engine(Paper, Buying):
         thr = self.policy("RFQ_THRESHOLD_EUR")
         since = today - timedelta(days=int(self.policy("SPLIT_WINDOW_DAYS")))
         for r in self.db.q(
-            """SELECT requester_id, supplier_id, COUNT(*) AS n, SUM(total_eur) AS s, MAX(txn_id) AS txn FROM requisition
-                              WHERE channel = 'ONE_OFF' AND supplier_id IS NOT NULL AND status NOT IN ('REJECTED', 'BUDGET_BLOCKED') AND total_eur < ?
-                              AND CAST(created_at AS DATE) >= ? GROUP BY requester_id, supplier_id HAVING COUNT(*) > 1 AND SUM(total_eur) >= ?""",
+            f"""SELECT requester_id, supplier_id, COUNT(*) AS n, SUM(total_eur) AS s, MAX(txn_id) AS txn FROM requisition
+                              WHERE channel = 'ONE_OFF' AND supplier_id IS NOT NULL AND status NOT IN {CLOSED} AND total_eur < ?
+                              AND CAST(created_at AS DATE) >= ? GROUP BY requester_id, supplier_id HAVING COUNT(*) > 1 AND SUM(total_eur) >= ?""",  # noqa: S608  fixed list of states
             thr,
             since,
             thr,
@@ -1484,11 +1532,12 @@ class Engine(Paper, Buying):
                 r["txn"],
                 f"{self.pseudonym(r['requester_id'])}: {r['n']} requisitions with {r['supplier_id']}, together EUR {r['s']:,.2f}, each below the sourcing threshold",
             )
+        self.watch_colleagues(thr, since)
         for r in self.db.q(
-            """SELECT q.requester_id, q.supplier_id, l.level, l.above_eur, COUNT(*) AS n, SUM(q.total_eur) AS s, MAX(q.txn_id) AS txn
+            f"""SELECT q.requester_id, q.supplier_id, l.level, l.above_eur, COUNT(*) AS n, SUM(q.total_eur) AS s, MAX(q.txn_id) AS txn
                               FROM requisition q JOIN approval_level l ON l.ent_code = q.ent_code AND l.valid_from <= ? AND (l.valid_to IS NULL OR l.valid_to >= ?)
-                              WHERE q.supplier_id IS NOT NULL AND q.status NOT IN ('REJECTED', 'BUDGET_BLOCKED') AND q.total_eur <= l.above_eur AND CAST(q.created_at AS DATE) >= ?
-                              GROUP BY 1, 2, 3, 4 HAVING COUNT(*) > 1 AND SUM(q.total_eur) > l.above_eur ORDER BY 1, 2, 3""",
+                              WHERE q.supplier_id IS NOT NULL AND q.status NOT IN {CLOSED} AND q.total_eur <= l.above_eur AND CAST(q.created_at AS DATE) >= ?
+                              GROUP BY 1, 2, 3, 4 HAVING COUNT(*) > 1 AND SUM(q.total_eur) > l.above_eur ORDER BY 1, 2, 3""",  # noqa: S608  fixed list of states
             today,
             today,
             since,
@@ -1512,13 +1561,15 @@ class Engine(Paper, Buying):
                 r["txn_id"],
                 f"{self.pseudonym(r['acting_id'])} approved EUR {r['total_eur']:,.2f} for {self.pseudonym(r['approver_id'])}",
             )
-        for k in self.db.q("SELECT * FROM contract WHERE status = 'ACTIVE'"):
+        for k in self.db.q("SELECT * FROM contract WHERE status = 'ACTIVE' AND terminated_to IS NULL"):
             notice = k["end_date"] - timedelta(days=k["notice_days"])
             if today <= notice <= today + timedelta(days=60):
                 self.alert("Contract notice date", "LOW", None, f"{k['title']}: decide on renewal by {notice}")
+                self.notice_due(k, notice)
         for s in self.db.q("SELECT * FROM supplier WHERE payment_terms_days > ?", self.policy("TERMS_MAX_DAYS")):
             self.alert("Payment term above maximum", "MEDIUM", None, f"{s['name']}: {s['payment_terms_days']} days")
         self.apply_index()
+        self.remind()
         self.compare_with_engine()
         self.delete_expired_texts()
         self.log(

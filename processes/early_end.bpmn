@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:flowable="http://flowable.org/bpmn" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:omgdc="http://www.omg.org/spec/DD/20100524/DC" xmlns:omgdi="http://www.omg.org/spec/DD/20100524/DI" targetNamespace="https://comp.example/p2p">
+<collaboration id="collab_early_end"><participant id="pool_early_end" name="End a purchase early" processRef="early_end"/></collaboration>
+<process id="early_end" name="End a purchase early" isExecutable="true">
+<laneSet>
+<lane id="lane_early_end_0" name="Requester"><flowNodeRef>start_early</flowNodeRef></lane>
+<lane id="lane_early_end_1" name="P2P system"><flowNodeRef>release_rest</flowNodeRef><flowNodeRef>end_early</flowNodeRef></lane>
+</laneSet>
+<startEvent id="start_early" name="Withdrawn, closed or terminated"/>
+<serviceTask id="release_rest" name="Release budget, inform supplier" flowable:type="external-worker" flowable:topic="early_end.release_rest"/>
+<endEvent id="end_early" name="Ended early"/>
+<sequenceFlow id="f_early_end_0" sourceRef="start_early" targetRef="release_rest"></sequenceFlow>
+<sequenceFlow id="f_early_end_1" sourceRef="release_rest" targetRef="end_early"></sequenceFlow>
+</process>
+<bpmndi:BPMNDiagram id="dia_early_end"><bpmndi:BPMNPlane id="plane_early_end" bpmnElement="collab_early_end">
+<bpmndi:BPMNShape id="s_pool_early_end" bpmnElement="pool_early_end" isHorizontal="true"><omgdc:Bounds x="72" y="48" width="574" height="232"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_lane_early_end_0" bpmnElement="lane_early_end_0" isHorizontal="true"><omgdc:Bounds x="102" y="48" width="544" height="116"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_lane_early_end_1" bpmnElement="lane_early_end_1" isHorizontal="true"><omgdc:Bounds x="102" y="164" width="544" height="116"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_start_early" bpmnElement="start_early"><omgdc:Bounds x="208.0" y="88.0" width="36" height="36"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_release_rest" bpmnElement="release_rest"><omgdc:Bounds x="329.0" y="191.0" width="130" height="62"/></bpmndi:BPMNShape>
+<bpmndi:BPMNShape id="s_end_early" bpmnElement="end_early"><omgdc:Bounds x="544.0" y="204.0" width="36" height="36"/></bpmndi:BPMNShape>
+<bpmndi:BPMNEdge id="e_early_end_0" bpmnElement="f_early_end_0"><omgdi:waypoint x="226.0" y="124.0"/><omgdi:waypoint x="226.0" y="222.0"/><omgdi:waypoint x="329.0" y="222.0"/></bpmndi:BPMNEdge>
+<bpmndi:BPMNEdge id="e_early_end_1" bpmnElement="f_early_end_1"><omgdi:waypoint x="459.0" y="222.0"/><omgdi:waypoint x="544.0" y="222.0"/></bpmndi:BPMNEdge>
+</bpmndi:BPMNPlane></bpmndi:BPMNDiagram></definitions>

@@ -329,7 +329,7 @@ class Contracts:
         """A higher maximum is a new request with its own approval. The levels follow from the new maximum, not from the difference."""
         k = self.row("contract", "contract_id", contract_id)
         self.need_role(actor, "PURCHASER", k["ent_code"])
-        if k["contract_type"] != "LONG_TERM" or k["status"] != "ACTIVE" or k["price_model"] == "FIXED":
+        if k["contract_type"] != "LONG_TERM" or k["status"] != "ACTIVE" or k["price_model"] == "FIXED" or k["terminated_to"]:
             raise Invalid("Only running contracts by use or with an index can get a higher maximum")
         if self.db.one("SELECT 1 FROM contract WHERE amends_contract_id = ? AND status = 'DRAFT'", contract_id):
             raise Invalid("Another change to this contract is still open")
@@ -403,12 +403,13 @@ class Contracts:
 
     # ---- automatic steps ---------------------------------------------------------
     def step_check_contract(self, v):
-        """This year's instalments count against this year's budget, for a change the additional amount."""
+        """The instalments of the first year count against the budget of that year, for a change the additional amount."""
         pr = self.row("requisition", "txn_id", v["txnId"])
+        year = max(self.now.year, pr["needed_by"].year if pr["needed_by"] else 0)
         amount = self.db.val(
             "SELECT COALESCE(SUM(net_amount), 0) FROM contract_schedule WHERE contract_id = ? AND EXTRACT(YEAR FROM due_date) = ?",
             pr["contract_id"],
-            self.now.year,
+            year,
         )
         if self.row("contract", "contract_id", pr["contract_id"])["contract_type"] == "AMENDMENT":
             amount = pr["total_net"]

@@ -50,8 +50,15 @@ def state(e, txn):
 
 
 def invoice(e, txn, factor=1):
+    """The next instalment. For a contract by use, its owner confirms service and quantity."""
     one(e, Engine.perform, txn, "SUPPLIER", "invoice", dict(price_factor=factor))
+    confirm(e, txn)
     return e.db.one("SELECT * FROM invoice WHERE txn_id = ? ORDER BY received_at DESC, invoice_id DESC LIMIT 1", txn)
+
+
+def confirm(e, txn):
+    if (e.next_action(txn) or {}).get("action") == "confirm_use":
+        one(e, Engine.perform, txn, "marc", "confirm_use", dict(ok=True))
 
 
 def kinds(e, i):
@@ -228,6 +235,7 @@ def test_correction_keeps_the_plan(fresh, amount, used):
     post(fresh, txn)
     before = ordered(fresh, cid)
     one(fresh, Engine.perform, txn, "SUPPLIER", "settlement", dict(amount=amount))
+    confirm(fresh, txn)
     n = fresh.next_action(txn)
     assert n["action"] == "resolve" and n["role"] == "PURCHASER" and "marc" not in people(fresh, txn)
     decide(fresh, txn, True)

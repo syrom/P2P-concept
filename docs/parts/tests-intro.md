@@ -33,6 +33,14 @@ To see the second accountant at work:
 1. As Ryan Cooper, open the invoice of S33 from **My work**. Change the net amount of the page to a wrong value: the system refuses it, because the sums do not match.
 2. Correct it again, but enter any bank account in **Bank account (IBAN)** and confirm. The invoice stops, because the account differs from the supplier master.
 
+To change a purchase on the way:
+
+1. As Hugo Martin, open "Whiteboards for project rooms" from **My work**, write a comment and choose **Send back**.
+2. As Camille Laurent, open it and choose **Change and submit again**. Change the quantity, then choose **Split the cost of line 1** and give half to FR-FIN. A second approver appears, because FR-FIN bears a part.
+3. Submit it, then open **Withdraw this requisition** and give a reason. The budget is free again.
+
+A reminder is visible as Philippe Garnier in **My work**: steps of his staff that wait for five working days or more.
+
 Your own files work too: **Invoices and postings**, **Import invoice**. Use invented invoices only.
 
 Things to try that should fail: approve your own requisition, confirm the receipt of a purchase you approved, name your manager as substitute for your receipts, order for yourself, change one log entry secretly (Audit and controls, as Nadia Fournier), send an invoice twice, record an index value as a purchaser, accept a contract invoice above the approved maximum.

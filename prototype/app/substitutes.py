@@ -10,7 +10,6 @@ from .errors import Denied, Invalid
 
 SUB = "substitution"
 TASKS = dict(APPROVAL="approvals", RECEIPT="receipts")
-CONTROLLER = "luc"  # approves budget overruns; his manager steps in for his own requisitions
 
 
 class Substitutes:

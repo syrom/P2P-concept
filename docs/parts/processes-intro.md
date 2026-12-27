@@ -45,7 +45,7 @@ flowchart TD
   A -- PROJ_CODE --> P[Project owner, level 1]
   P --> Q[Add people chosen for this requisition, any ENT]
   Q --> L[Add levels 2 and 3 above the owner, by the same amounts] --> O{Over budget?}
-  O -- Yes --> K[Add the group controller] --> Z
+  O -- Yes --> K[Add the controller of the ENT] --> Z
   O -- No --> Z[Remove the requester, apply substitutes, make sure nobody decides twice]
 ```
 
@@ -53,6 +53,9 @@ flowchart TD
 - **DPTMT_CODE:** the route follows the reporting line in HRTB, starting with the manager of the department. If the requester is part of this line, it starts above the requester.
 - **PROJ_CODE:** the requester picks approvers for each requisition from the people allowed for that project. They may work in any ENT. The project owner is always included. Levels 2 and 3 are the managers above the owner.
 - **Short reporting line:** if there are fewer managers than levels, the top manager is the last approver.
+- **Top manager:** nobody stands above this person. The second approver of the ENT decides on their purchases, in the demo the chair of the audit committee. This person must not report to the requester. If nobody suitable is named, the requisition cannot be submitted.
+- **Over budget:** each ENT names one controller. If the controller, or a manager above the controller, is the requester, the next person up decides, at the top the second approver.
+- **Shared cost:** if a line is split, everybody who bears a part agrees to it: the manager of the other department or, with approval by PROJ_CODE, the owner of the other project.
 - **Substitute:** a substitute never fills two places in one purchase. If the substitute is also the next manager up, the manager above that takes the second place. If nobody is left above, the substitution does not apply to this purchase and the absent approver decides.
 - **Same person by rule:** if the rules name one person twice without any substitute, for example a project owner who was also chosen as approver, one decision counts for both.
 - **Engine:** the approval route is built by an automatic step. Flowable receives the finished list and creates one task per person. This is why the route can differ for every requisition without changing the process.
@@ -79,6 +82,37 @@ Example S31: EUR 12,000 a quarter, base ILAT 2025-Q2 = 137.15, adjustment on 1 N
 - **Corrections:** a credit note or an invoice for a past period, for example after a meter reading, is outside the plan. A purchaser accepts or refuses it. The plan stays as it is.
 - **Higher maximum:** a request of its own with a reason. The new maximum decides on the levels, not the increase. Until it is approved nothing changes.
 - **Early warning:** supervision gets a finding as soon as invoices so far plus expected instalments exceed the maximum.
+
+- **Confirming the service:** a bill by use has no goods receipt. The contract owner confirms service and quantity first, for example with the meter reading. If something is wrong, another purchaser decides. Whoever confirmed never decides on or releases that invoice.
+- **End of a contract:** no contract renews itself. The owner hears of the notice date in time. A renewal is a new request with a new approval.
+- **Termination:** a purchaser enters the last day and the reason. A day before the end of the notice period needs the agreement of the supplier. Instalments for later periods are cancelled and their budget is free again. If the last day falls inside a period, that instalment stays, and the supplier sends a credit note for the rest.
+
+## Changing and ending early
+
+| Situation | What happens | Who | Shown by |
+| --- | --- | --- | --- |
+| Approver wants something different | Sends the requisition back with a reason | Approver | S38 |
+| Requisition was sent back, withdrawn or rejected | It becomes the draft of a new version. The new version gets all checks and approvals again. The old one stays readable | Requester | S39 |
+| Not needed any more, no order yet | Withdraws it with a reason. The reserved budget is free again | Requester | S37 |
+| The rest of an order will not come | Closes the order with a reason. The rest of the budget is free. What was received can still be invoiced | Requester or a purchaser of the ENT | S40 |
+| Contract ends before its end date | Terminates it as described above | A purchaser of the ENT | S42 |
+
+An order cannot be changed after it was sent. Close it and submit a new version of the need: this way every order matches its approval. An order with an open invoice, an open advance or a return cannot be closed.
+
+## Splitting the cost
+
+Each line of a requisition can be split by percent between departments and projects of the same ENT. The percentages add up to 100. Every share is checked against its own budget and the worst result counts. The invoice posts one line per share, and the last share takes the rounding difference. S41 shows a split of 70 to 30.
+
+**Budget of a purchase:** the year of delivery decides, not the year of the request. If a project has a budget of the ENT, that one counts, otherwise the shared budget of the project.
+
+## Reminders
+
+| Working days without progress | What happens |
+| --- | --- |
+| 3 | The person gets a reminder. The step is marked as late in **My work** |
+| 5 | The direct manager sees the step as well and can act: talk to the person or name a substitute |
+
+Managers see late steps, they do not take the decision themselves. Weekends do not count, public holidays do, because they differ between ENTs. Both numbers sit in the `policy` table.
 
 ## Substitutes
 

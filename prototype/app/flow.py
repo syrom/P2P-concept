@@ -34,6 +34,9 @@ class BuiltIn:
         """Something arrived from outside: an offer, a delivery or an invoice."""
         self.walk(process, node, v)
 
+    def cancel(self, process, **v):
+        """Ends a process early. Here nothing waits in memory: the documents say that nothing is open any more."""
+
     def repeat(self, seq):
         """A command that failed is queued again. Here no command can fail."""
 

@@ -11,7 +11,22 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 STATIC, APP = ROOT / "prototype" / "static", ROOT / "prototype" / "app"
 FR = STATIC / "fr.json"
-MODULES = ("engine", "buying", "contracts", "substitutes", "paper", "pdfread", "hrtb", "einvoice", "ai", "main", "flow")
+MODULES = (
+    "engine",
+    "buying",
+    "contracts",
+    "costs",
+    "early_end",
+    "follow_up",
+    "substitutes",
+    "paper",
+    "pdfread",
+    "hrtb",
+    "einvoice",
+    "ai",
+    "main",
+    "flow",
+)
 SHOWN = re.compile(r"[A-Z][a-z]")  # interface texts start with a capital letter; class names, keys and SQL do not
 LETTERS = re.compile(r"[A-Za-z]{2,}")
 EDGE = re.compile(r"^[\s,.:;×/]+|[\s,.:;×/]+$")

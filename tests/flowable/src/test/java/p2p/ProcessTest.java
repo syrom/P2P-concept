@@ -207,10 +207,32 @@ class ProcessTest {
             complete("approve_contract", Map.of("approved", true));
         }
         var results = new HashMap<>(noInvoiceIssues());
-        results.put("plan", Map.of("amendment", false, "nextDueDate", "2020-01-01T00:00:00Z", "moreInstalments", false));
+        results.put("plan", Map.of("amendment", false, "byUse", false, "nextDueDate", "2020-01-01T00:00:00Z", "moreInstalments", false));
         var done = run(results);
         assertTrue(done.containsAll(List.of("timer", "await_invoice", "send_psft")), done.toString());
         assertEnded(pi, "end_contract");
+    }
+
+    /** In the program the arriving invoice brings byUse, here the plan sets it. */
+    @Test
+    void serviceByUseIsConfirmedBeforeTheInvoiceCheck() {
+        var pi = start("long_term_contract", Map.of());
+        complete("draft_contract", Map.of());
+        run(Map.of("check_contract", Map.of("budgetResult", "OK", "approvers", route("A"))));
+        complete("approve_contract", Map.of("approved", true));
+        var results = new HashMap<>(noInvoiceIssues());
+        results.put("plan", Map.of("amendment", false, "byUse", true, "nextDueDate", "2020-01-01T00:00:00Z", "moreInstalments", false));
+        assertFalse(run(results).contains("send_psft"));
+        complete("confirm_use", Map.of());
+        assertTrue(run(results).contains("send_psft"));
+        assertEnded(pi, "end_contract");
+    }
+
+    @Test
+    void endingEarlyReleasesTheBudgetWithoutPersons() {
+        var pi = start("early_end", Map.of("kind", "WITHDRAWN"));
+        assertTrue(run(Map.of()).contains("release_rest"));
+        assertEquals(0, engine.getRuntimeService().createProcessInstanceQuery().processInstanceId(pi.getId()).count());
     }
 
     @Test

@@ -45,7 +45,7 @@ flowchart TD
   A -- PROJ_CODE --> P[Project owner, level 1]
   P --> Q[Add people chosen for this requisition, any ENT]
   Q --> L[Add levels 2 and 3 above the owner, by the same amounts] --> O{Over budget?}
-  O -- Yes --> K[Add the group controller] --> Z
+  O -- Yes --> K[Add the controller of the ENT] --> Z
   O -- No --> Z[Remove the requester, apply substitutes, make sure nobody decides twice]
 ```
 
@@ -53,6 +53,9 @@ flowchart TD
 - **DPTMT_CODE:** the route follows the reporting line in HRTB, starting with the manager of the department. If the requester is part of this line, it starts above the requester.
 - **PROJ_CODE:** the requester picks approvers for each requisition from the people allowed for that project. They may work in any ENT. The project owner is always included. Levels 2 and 3 are the managers above the owner.
 - **Short reporting line:** if there are fewer managers than levels, the top manager is the last approver.
+- **Top manager:** nobody stands above this person. The second approver of the ENT decides on their purchases, in the demo the chair of the audit committee. This person must not report to the requester. If nobody suitable is named, the requisition cannot be submitted.
+- **Over budget:** each ENT names one controller. If the controller, or a manager above the controller, is the requester, the next person up decides, at the top the second approver.
+- **Shared cost:** if a line is split, everybody who bears a part agrees to it: the manager of the other department or, with approval by PROJ_CODE, the owner of the other project.
 - **Substitute:** a substitute never fills two places in one purchase. If the substitute is also the next manager up, the manager above that takes the second place. If nobody is left above, the substitution does not apply to this purchase and the absent approver decides.
 - **Same person by rule:** if the rules name one person twice without any substitute, for example a project owner who was also chosen as approver, one decision counts for both.
 - **Engine:** the approval route is built by an automatic step. Flowable receives the finished list and creates one task per person. This is why the route can differ for every requisition without changing the process.
@@ -79,6 +82,37 @@ Example S31: EUR 12,000 a quarter, base ILAT 2025-Q2 = 137.15, adjustment on 1 N
 - **Corrections:** a credit note or an invoice for a past period, for example after a meter reading, is outside the plan. A purchaser accepts or refuses it. The plan stays as it is.
 - **Higher maximum:** a request of its own with a reason. The new maximum decides on the levels, not the increase. Until it is approved nothing changes.
 - **Early warning:** supervision gets a finding as soon as invoices so far plus expected instalments exceed the maximum.
+
+- **Confirming the service:** a bill by use has no goods receipt. The contract owner confirms service and quantity first, for example with the meter reading. If something is wrong, another purchaser decides. Whoever confirmed never decides on or releases that invoice.
+- **End of a contract:** no contract renews itself. The owner hears of the notice date in time. A renewal is a new request with a new approval.
+- **Termination:** a purchaser enters the last day and the reason. A day before the end of the notice period needs the agreement of the supplier. Instalments for later periods are cancelled and their budget is free again. If the last day falls inside a period, that instalment stays, and the supplier sends a credit note for the rest.
+
+## Changing and ending early
+
+| Situation | What happens | Who | Shown by |
+| --- | --- | --- | --- |
+| Approver wants something different | Sends the requisition back with a reason | Approver | S38 |
+| Requisition was sent back, withdrawn or rejected | It becomes the draft of a new version. The new version gets all checks and approvals again. The old one stays readable | Requester | S39 |
+| Not needed any more, no order yet | Withdraws it with a reason. The reserved budget is free again | Requester | S37 |
+| The rest of an order will not come | Closes the order with a reason. The rest of the budget is free. What was received can still be invoiced | Requester or a purchaser of the ENT | S40 |
+| Contract ends before its end date | Terminates it as described above | A purchaser of the ENT | S42 |
+
+An order cannot be changed after it was sent. Close it and submit a new version of the need: this way every order matches its approval. An order with an open invoice, an open advance or a return cannot be closed.
+
+## Splitting the cost
+
+Each line of a requisition can be split by percent between departments and projects of the same ENT. The percentages add up to 100. Every share is checked against its own budget and the worst result counts. The invoice posts one line per share, and the last share takes the rounding difference. S41 shows a split of 70 to 30.
+
+**Budget of a purchase:** the year of delivery decides, not the year of the request. If a project has a budget of the ENT, that one counts, otherwise the shared budget of the project.
+
+## Reminders
+
+| Working days without progress | What happens |
+| --- | --- |
+| 3 | The person gets a reminder. The step is marked as late in **My work** |
+| 5 | The direct manager sees the step as well and can act: talk to the person or name a substitute |
+
+Managers see late steps, they do not take the decision themselves. Weekends do not count, public holidays do, because they differ between ENTs. Both numbers sit in the `policy` table.
 
 ## Substitutes
 
@@ -108,7 +142,7 @@ Executable file: [`requisition_to_order.bpmn`](../processes/requisition_to_order
 | Capture need | Requester | Person | Describes the need in words or picks catalogue items. Adds reason, DPTMT_CODE, PROJ_CODE, payment type. | Accounts, budget and approvers are shown before submission. PROJ_CODE is enforced where the ENT requires it. |
 | Check and reserve budget | P2P system | Automatic | Compares the net amount in EUR with the free budget and reserves it. | Over budget: extra approval or hard stop, set per budget. |
 | Build approval route | P2P system | Automatic | Builds the list of approvers from HRTB hierarchy or project. | Never contains the requester. Applies approval levels and substitutes. A substitute never fills two places. |
-| Approve or reject | Approver | Person | Approves or rejects, one person after the other. | Only the named person or the active substitute, as of today. A rejection needs a reason. |
+| Approve, send back or reject | Approver | Person | Approves or rejects, one person after the other. | Only the named person or the active substitute, as of today. A rejection needs a reason. |
 | Release reservation | P2P system | Automatic | Frees the reserved budget and informs the requester. | Runs on every rejection. |
 | Run sourcing event | Purchaser | Sub-process | Starts the sourcing event. | Required from the sourcing threshold when no contract covers the need. |
 | Check and place order | Purchaser | Person | Checks supplier, price and terms and places the order. | The requester cannot order for themselves. |
@@ -190,6 +224,7 @@ Executable file: [`long_term_contract.bpmn`](../processes/long_term_contract.bpm
 | Plan instalments | P2P system | Automatic | Creates the instalment plan and commits budget year by year, or puts an approved change in force. | Later years are charged to their own budget. A new index value recalculates the open instalments. |
 | Next instalment due | P2P system | Timer | Waits for the next due date. | A missing invoice becomes visible. |
 | Receive instalment invoice | P2P system | External | Takes the invoice of this instalment. | One instalment at a time. An early invoice brings the due date forward, a second one waits. |
+| Confirm service and quantity | Purchaser | Person | Contracts by use only: confirms that the service was received and the quantity is right. | The contract owner or the substitute for receipts. A no becomes a deviation, which another purchaser decides. |
 | Process invoice | P2P system | Sub-process | Processes the instalment invoice. | Compared with the plan, the agreed range or the index formula, and with the approved maximum. No separate order or receipt. |
 
 ## Invoice without embedded data
@@ -229,6 +264,16 @@ Executable file: [`supervision.bpmn`](../processes/supervision.bpmn)
 | Compare with PSFT | P2P system | Automatic | Compares all posted invoices with the vouchers in PSFT, in both directions, and takes over the payment status. | A missing, unknown or different voucher becomes a finding. |
 | Verify event log | P2P system | Automatic | Recalculates every fingerprint in the event log and every seal. | The first altered entry, or the first seal that no longer fits, is named and becomes a finding. |
 
+## End a purchase early
+
+![End a purchase early](diagrams/process-early-end.svg)
+
+Executable file: [`early_end.bpmn`](../processes/early_end.bpmn)
+
+| Step | Who | Type | What happens | Control or rule |
+| --- | --- | --- | --- | --- |
+| Release budget, inform supplier | P2P system | Automatic | Gives the unused budget back, cancels open approvals, bids and later instalments, and informs the supplier. | Same reasoned step for a withdrawn requisition, a closed order and a terminated contract. What was delivered is still invoiced and paid. |
+
 ## Hourly seal of the event log
 
 ![Hourly seal of the event log](diagrams/process-log-seal.svg)
@@ -257,10 +302,14 @@ Executable file: [`finding_review.bpmn`](../processes/finding_review.bpmn)
 | Action | Requester | Approver | Purchaser | AP accountant | Supervision |
 | --- | --- | --- | --- | --- | --- |
 | Create a requisition | Yes | Yes, as an employee | Yes, as an employee | Yes, as an employee | Yes, as an employee |
-| Approve or reject | No | If named in the route, never own requests | No | No | No |
+| Approve, reject or send back | No | If named in the route, never own requests | No | No | No |
 | Run a sourcing event, award | No | No | Yes, never own requests | No | No |
 | Place an order | No | No | Yes, never own requests | No | No |
-| Create long-term contracts, request a higher maximum, release catalogue prices | No | No | Yes | No | No |
+| Create or terminate long-term contracts, request a higher maximum, release catalogue prices | No | No | Yes | No | No |
+| Confirm a service by use | No | No | Own contracts | No | No |
+| Withdraw or change a requisition | Own | No | No | No | No |
+| Close an order early | Own orders | No | Yes | No | No |
+| See late steps of direct staff | Yes, as a manager | Yes, as a manager | Yes, as a manager | Yes, as a manager | Yes |
 | Record published index values | No | No | No | Yes | No |
 | Confirm receipt, record a return | Own orders | As named substitute, never for a purchase they approved | As named substitute, never for an order they placed | As named substitute, never if they released the invoice | As named substitute |
 | Name a substitute for approvals | No | For themselves and direct staff | No | No | No |
@@ -271,6 +320,8 @@ Executable file: [`finding_review.bpmn`](../processes/finding_review.bpmn)
 | Change the local account, release to PSFT | No | No | No | Yes, never for purchases they requested or approved | No |
 | Run controls, review findings, verify the log | No | No | No | No | Yes |
 | Read | Own purchases | Purchases to approve | Assigned ENTs | Assigned ENTs | All ENTs |
+
+Two more roles exist once per ENT. The **controller** decides on purchases above budget. The **second approver** decides where nobody stands above the requester. Both are assigned like every other role, not fixed in the software.
 
 In the prototype every role can read everything, so that testers can follow a purchase. The PostgreSQL target restricts reading by ENT.
 
@@ -283,6 +334,9 @@ In the prototype every role can read everything, so that testers can follow a pu
 | A substitute never approves twice in one purchase | Prevents | Approval route and database trigger | S27 |
 | An approver never confirms the receipt of the same purchase | Prevents | Application and database trigger | S28 |
 | Approval levels by amount, never by own staff | Prevents | Approval route | S01, S05, S26 |
+| Whoever confirmed a service by use never decides on or releases its invoice | Prevents | Application | Automated test |
+| Purchases of the top manager need the second approver | Prevents | Approval route | S43 |
+| Everybody who bears a part of the cost agrees | Prevents | Approval route | S41 |
 | Budget stop or extra approval | Prevents | Before approval | S14, S22 |
 | No order, no payment | Prevents | Invoice check | S25 |
 | No receipt, no payment | Prevents | Quantity match | S21 |
@@ -296,6 +350,8 @@ In the prototype every role can read everything, so that testers can follow a pu
 | Tax charged differs from the tax rule | Prevents | Tax check | Automated test |
 | Debits equal credits | Prevents | Database trigger at commit | All |
 | Possible order splitting below the sourcing threshold or an approval level | Detects | Daily control | Automated test |
+| Several colleagues buy from one supplier, together above the sourcing threshold | Detects | Daily control | Automated test |
+| Step waits for 3 or 5 working days | Detects | Daily control, reminder and escalation | Automated test |
 | Large approval by a substitute | Detects | Daily control | S27 |
 | Contract will exceed its maximum | Detects | After every posting and index value | Automated test |
 | Contract notice date is near, payment term too long | Detects | Daily control | Demo data |

@@ -14,10 +14,10 @@
 <exclusiveGateway id="gw_budget" name="Budget?"/>
 <endEvent id="end_blocked" name="Budget blocked"/>
 <serviceTask id="build_route" name="Build approval route" flowable:type="external-worker" flowable:topic="requisition_to_order.build_route"/>
-<userTask id="approve" name="Approve or reject" flowable:assignee="${approver.id}"><multiInstanceLoopCharacteristics isSequential="true" flowable:collection="approvers" flowable:elementVariable="approver"><completionCondition>${approved == false}</completionCondition></multiInstanceLoopCharacteristics></userTask>
+<userTask id="approve" name="Approve, send back or reject" flowable:assignee="${approver.id}"><multiInstanceLoopCharacteristics isSequential="true" flowable:collection="approvers" flowable:elementVariable="approver"><completionCondition>${approved == false}</completionCondition></multiInstanceLoopCharacteristics></userTask>
 <exclusiveGateway id="gw_approved" name="Approved?"/>
 <serviceTask id="release" name="Release reservation" flowable:type="external-worker" flowable:topic="requisition_to_order.release"/>
-<endEvent id="end_rejected" name="Rejected"/>
+<endEvent id="end_rejected" name="Rejected or sent back"/>
 <exclusiveGateway id="gw_channel" name="Buying channel?"/>
 <callActivity id="sourcing" name="Run sourcing event" calledElement="sourcing_event" flowable:inheritVariables="true"><extensionElements><flowable:out source="awardAboveApproval" target="awardAboveApproval"/></extensionElements></callActivity>
 <exclusiveGateway id="gw_award" name="Above approved amount?"/>

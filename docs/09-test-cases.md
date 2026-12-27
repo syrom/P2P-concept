@@ -33,6 +33,14 @@ To see the second accountant at work:
 1. As Ryan Cooper, open the invoice of S33 from **My work**. Change the net amount of the page to a wrong value: the system refuses it, because the sums do not match.
 2. Correct it again, but enter any bank account in **Bank account (IBAN)** and confirm. The invoice stops, because the account differs from the supplier master.
 
+To change a purchase on the way:
+
+1. As Hugo Martin, open "Whiteboards for project rooms" from **My work**, write a comment and choose **Send back**.
+2. As Camille Laurent, open it and choose **Change and submit again**. Change the quantity, then choose **Split the cost of line 1** and give half to FR-FIN. A second approver appears, because FR-FIN bears a part.
+3. Submit it, then open **Withdraw this requisition** and give a reason. The budget is free again.
+
+A reminder is visible as Philippe Garnier in **My work**: steps of his staff that wait for five working days or more.
+
 Your own files work too: **Invoices and postings**, **Import invoice**. Use invented invoices only.
 
 Things to try that should fail: approve your own requisition, confirm the receipt of a purchase you approved, name your manager as substitute for your receipts, order for yourself, change one log entry secretly (Audit and controls, as Nadia Fournier), send an invoice twice, record an index value as a purchaser, accept a contract invoice above the approved maximum.
@@ -93,6 +101,13 @@ The Flowable server test empties the engine it is pointed at. Use one that holds
 | S34 | US invoice as a plain PDF | US01 | Invoice without embedded data, Compared by an accountant, US sales tax, Goods | Complete; tax codes: TX-825; gross: 2,792.85; format: PAGE; pages: CONFIRMED |
 | S35 | Incomplete page goes back | CA01 | Invoice without embedded data, Page returned to supplier, Correct invoice follows, GST and QST | Complete; tax codes: CA-GST5, QC-QST; invoices: 1; format: PAGE; pages: RETURNED, CONFIRMED |
 | S36 | PSFT refuses the voucher | FR01 | One-off, Goods, PSFT refuses the voucher, Voucher sent again, Automatic posting, EU VAT | Complete; approvers: hugo; tax codes: FR-I20; posted by: SYSTEM; attempts at PSFT: 2 |
+| S37 | Withdrawn before the last approval | FR01 | One-off, Withdrawn by the requester, Budget released | Withdrawn; approvers: hugo; invoices: 0 |
+| S38 | Sent back by the approver | FR01 | One-off, Goods, Sent back with a reason, Budget released | Sent back; approvers: hugo; invoices: 0 |
+| S39 | Changed and submitted again | FR01 | One-off, Goods, New version of a requisition, Wanted delivery date, EU VAT | Complete; approvers: hugo; tax codes: FR-I20; gross: 1,332.00 |
+| S40 | Order closed after a part delivery | FR01 | One-off, Goods, Part delivery, Order closed early, Budget released, EU VAT | Complete; approvers: hugo; invoices: 1; gross: 1,224.00 |
+| S41 | Cost split between two departments | FR01 | One-off, Service, Split coding, Approval by the second department, Reverse charge | Complete; approvers: hugo, philippe; tax codes: FR-RC20; gross: 9,200.00; cost per department: FR-FIN 2760, FR-OPS 6440 |
+| S42 | Contract terminated early | FR01 | Long-term contract, Recurring invoice, Terminated with notice, Budget released, EU VAT | Running contract; approvers: hugo; invoices: 1; gross: 2,160.00 |
+| S43 | Purchase by the top manager | FR01 | One-off, Service, Second approver, Reverse charge | Complete; approvers: helene; approval levels: 1; tax codes: FR-RC20; gross: 5,600.00 |
 
 ## Coverage of the brief
 
@@ -135,3 +150,8 @@ The Flowable server test empties the engine it is pointed at. Use one that holds
 | Substitute for receipts | S28 |
 | Fraud and error checks | S16, S17, S25 |
 | Partial delivery and accrual | S21 |
+| Withdraw, send back, change and submit again | S37, S38, S39 |
+| Order closed before the rest arrives | S40 |
+| Cost of one line split between departments or projects | S41 |
+| Contract terminated before its end | S42 |
+| Purchase by the top manager | S43 |

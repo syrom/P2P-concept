@@ -160,6 +160,7 @@ KEYS = dict(
     txn="txn_id",
     requisition="pr_id",
     requisition_line="pr_id",
+    cost_share="pr_id",
     approval_step="step_id",
     rfq="rfq_id",
     rfq_bid="rfq_id",
@@ -189,6 +190,7 @@ KEYS = dict(
     ai_suggestion="suggestion_id",
     invoice_reading="reading_id",
     request_key="request_key",
+    reminder="reminder_id",
 )
 
 
@@ -215,9 +217,13 @@ def expected(src, who):
     codes = {("DPTMT", d["dptmt_code"]) for d in T["dptmt"] if d["manager_id"] == who} | {
         ("PROJ", p["proj_code"]) for p in T["project"] if p["owner_id"] == who
     }
+    late = {
+        p for p, r in pr.items() if any((m["txn_id"], m["person_id"], m["kind"]) == (r["txn_id"], who, "ESCALATION") for m in T["reminder"])
+    }
     see = {}
-    see["requisition"] = {p for p, r in pr.items() if r["ent_code"] in wide} | own | approves | receives
-    see["txn"] = {t for t, e in ent.items() if e in wide} | {pr[p]["txn_id"] for p in own | approves | receives}
+    see["reminder"] = {m["reminder_id"] for m in T["reminder"] if boss or m["person_id"] == who}
+    see["requisition"] = {p for p, r in pr.items() if r["ent_code"] in wide} | own | approves | receives | late
+    see["txn"] = {t for t, e in ent.items() if e in wide} | {pr[p]["txn_id"] for p in own | approves | receives | late}
     see["purchase_order"] = {r["po_id"] for r in T["purchase_order"] if r["ent_code"] in wide or r["pr_id"] in own | receives}
     see["invoice"] = {r["invoice_id"] for r in T["invoice"] if r["ent_code"] in wide or r["txn_id"] in own_txn}
     see["contract"] = {
@@ -244,6 +250,7 @@ def expected(src, who):
     see["receipt"] = {r["receipt_id"] for r in T["receipt"] if r["po_id"] in see["purchase_order"]}
     for child, parent, key in [
         ("requisition_line", "requisition", "pr_id"),
+        ("cost_share", "requisition", "pr_id"),
         ("approval_step", "requisition", "pr_id"),
         ("po_line", "purchase_order", "po_id"),
         ("receipt_line", "receipt", "receipt_id"),
@@ -528,6 +535,26 @@ def test_cancelled_step_gives_no_access(demo):
         pg.execute("UPDATE approval_step SET status = 'CANCELLED' WHERE pr_id = %s", (r["pr_id"],))
         with As(pg, r["acting_id"]) as me:
             assert r["pr_id"] not in me.keys("requisition")
+
+
+def test_the_manager_sees_a_late_step_and_nothing_more(demo):
+    """The daily run names the direct manager. This opens the requisition, not the order, and reminders stay as they are."""
+    pg, _ = demo
+    with pg.transaction(force_rollback=True):
+        with As(pg, "philippe") as me:
+            seen, orders = me.keys("requisition"), me.keys("purchase_order")
+        pr, txn = pg.execute(
+            "SELECT pr_id, txn_id FROM requisition JOIN purchase_order USING (pr_id, txn_id) WHERE pr_id <> ALL(%s) ORDER BY 1 LIMIT 1",
+            (list(seen),),
+        ).fetchone()
+        pg.execute(
+            """INSERT INTO reminder (reminder_id, txn_id, person_id, kind, process_id, node_id, waiting_since, created_at)
+               VALUES ('RM-T', %s, 'philippe', 'ESCALATION', 'requisition_to_order', 'approve', now(), now())""",
+            (txn,),
+        )
+        with As(pg, "philippe") as me:
+            assert me.keys("requisition") == seen | {pr} and me.keys("purchase_order") == orders
+            assert not me.changed("DELETE FROM reminder WHERE reminder_id = 'RM-T'")
 
 
 def test_typed_texts_stay_unchanged_and_leave_after_their_period(demo):
