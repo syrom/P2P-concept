@@ -1,0 +1,40 @@
+key,group,item,unit,low,base,high,source
+sub_ivalua,Subscription,Ivalua: purchase to pay and sourcing,USD/year,830000,1015000,1617502,"Low: purchasing 450,000, invoicing 300,000, invoice reading 50,000 and encryption 30,000 in the signed contract of North Dakota (https://s3.us-west-2.amazonaws.com/naspovaluepoint/1716922693_Ivalua%20PA%20&%20Exhibits%20-%20Executed.pdf). Base: plus 185,000 for sourcing (https://vendorbenchmark.com/vendors/ivalua-procurement-pricing). High: plus 787,502, all other parts of the same contract"
+sub_zycus,Subscription,Zycus: suite with purchase to pay and sourcing,USD/year,380000,560000,1150000,"Market estimate, no contract. Low: suite for 350 to 700 users from 380,000. Base and high: 500 to 1,000 users, 560,000 to 1,150,000 (https://vendorbenchmark.com/vendors/zycus-procurement-pricing)"
+sub_zip,Subscription,"Zip: intake, purchase to pay and sourcing",USD/year,220000,400000,1275000,"Market estimate, no contract. Low and base: flat fee of the largest size, 220,000 to 400,000. High: price per user of the same source, 85 × 15,000 users (https://vendorbenchmark.com/blog/intake-to-procure-platform-pricing-benchmark)"
+sub_basware,Subscription,"Basware: invoices, purchasing, 250,000 invoices",GBP/year,300745,375931,432321,"Base: official UK price list, 240,999 + 10,000 × 1.30 (https://assets.applytosupply.digitalmarketplace.service.gov.uk/g-cloud-15/documents/92336/657305259918083-pricing-document-2026-01-22-0936.pdf) and 115,632 + 10,000 × 0.63 (https://assets.applytosupply.digitalmarketplace.service.gov.uk/g-cloud-15/documents/92336/454044914140617-pricing-document-2026-01-22-0935.pdf). Low: 20 % discount, high: 15 % for more support, both Judgement"
+first_year,Subscription,"Fee in year 0, share of the full fee",share,0.5,0.63,1,"Low: North Dakota, first year 394,567 of 787,502 (https://s3.us-west-2.amazonaws.com/naspovaluepoint/1716922693_Ivalua%20PA%20&%20Exhibits%20-%20Executed.pdf). Base: Los Angeles County, 1,225,471 of 1,956,224 during the build (https://file.lacounty.gov/SDSInter/bos/supdocs/207596.pdf). High: full fee from signature"
+sub_increase,Subscription,"Yearly increase of the fee above general inflation, from year 2",share,0.01,0.03,0.05,"Judgement: contracts allow 5 % per year (https://s3.us-west-2.amazonaws.com/naspovaluepoint/1716922693_Ivalua%20PA%20&%20Exhibits%20-%20Executed.pdf), less 2 % general inflation, the aim of the ECB (https://www.ecb.europa.eu/mopo/strategy/pricestab/html/index.en.html)"
+gbp,Subscription,"Pounds for one euro, 29 December 2026",GBP,0.83415,0.83415,0.83415,https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html
+impl_ivalua,Implementation by the provider,Ivalua,USD,844800,1421000,2340000,"Low: Forrester study paid by Ivalua (https://info.ivalua.com/hubfs/A-FORRESTER-TOTAL-ECONOMIC-IMPACT-STUDY.pdf). Base: 140 % of the yearly fee, upper end of 80 to 140 % (https://vendorbenchmark.com/vendors/ivalua-procurement-pricing). High: ceiling for a small US state (https://s3.us-west-2.amazonaws.com/naspovaluepoint/1764614071_PA4883%20Ivalua%20PA%20Final%20-%20UDOT%20%281%29%20%285%29%20%281%29.pdf)"
+impl_zycus,Implementation by the provider,Zycus,USD,209000,532000,1092500,"55 % of the low fee, 95 % of the base and high fee. Range of 55 to 95 % from https://vendorbenchmark.com/vendors/zycus-procurement-pricing"
+impl_zip,Implementation by the provider,Zip,USD,100000,275000,800000,"Low: https://procurementaiagents.com/blog/zip-intake-pricing-2026. Base: middle of 150,000 to 400,000. High: twice the yearly fee of the base case, the source names two to three times (https://vendorbenchmark.com/blog/intake-to-procure-platform-pricing-benchmark)"
+impl_basware,Implementation by the provider,Basware,GBP,150373,375931,648482,"Not in the price list. Judgement: 50, 100 and 150 % of the yearly fee, the range reported for another suite (https://stackregret.com/best-procure-to-pay-software/)"
+change_share,Implementation by the provider,"Changes and upgrades by the provider per year, share of the implementation",share,0.05,0.1,0.15,Judgement: complex configuration is charged again at upgrades
+b_select,Work at COMP,"Tender, reference visits, contract",days pm,40,60,90,Judgement
+b_secure,Work at COMP,Check of security and data protection at the provider,days security,10,20,30,Judgement
+b_sso,Work at COMP,"Sign-in, roles and rights",days team,10,15,25,"Judgement: standard function of the service, 60 days when COMP builds it"
+b_hrtb,Work at COMP,Interface HRTB,days team,25,40,65,Judgement: two thirds of the work when COMP builds the system
+b_kyriba,Work at COMP,Interface KYRIBA,days erp,20,30,50,Judgement: three quarters of the work when COMP builds the system
+b_generix,Work at COMP,Interface GENERIX,days team,40,60,105,Judgement: three quarters of the work when COMP builds the system
+b_tax_adv,Work at COMP,Tax rules for 20 countries: tax advisers,days tax,30,50,85,"Judgement, same as in docs/13: the rules are COMP's responsibility in both cases"
+b_evidence,Work at COMP,"Daily export of log and documents to an archive of COMP, with timestamp",days team,25,45,75,Judgement: proof that does not depend on the provider
+b_test,Work at COMP,Acceptance tests with corrections,days test_lead,60,90,140,"Judgement: less than for own software, no load test by COMP"
+b_psft_ivalua,Work at COMP,"Interface PSFT, side of COMP: Ivalua",days erp,50,80,130,Judgement: a connector is named
+b_psft_zycus,Work at COMP,"Interface PSFT, side of COMP: Zycus",days erp,60,100,160,"Judgement: more own work, no standard connector for PSFT is documented"
+b_psft_zip,Work at COMP,"Interface PSFT, side of COMP: Zip",days erp,60,100,160,"Judgement: more own work, no standard connector for PSFT is documented"
+b_psft_basware,Work at COMP,"Interface PSFT, side of COMP: Basware",days erp,60,100,160,"Judgement: more own work, no standard connector for PSFT is documented"
+b_tax_ivalua,Work at COMP,Tax rules: setting up and test cases: Ivalua,days team,25,40,70,Judgement: half of the work with own software
+b_tax_zycus,Work at COMP,Tax rules: setting up and test cases: Zycus,days team,25,40,70,Judgement: half of the work with own software
+b_tax_zip,Work at COMP,Tax rules: setting up and test cases: Zip,days team,50,80,135,"Judgement: as much as with own software, no tax rules by country are documented"
+b_tax_basware,Work at COMP,Tax rules: setting up and test cases: Basware,days team,25,40,70,Judgement: half of the work with own software
+b_gaps_ivalua,Work at COMP,Functional gaps: Ivalua,days team,20,40,70,"Judgement: approval by PROJ_CODE, budget check against PSFT"
+b_gaps_zycus,Work at COMP,Functional gaps: Zycus,days team,40,70,120,"Judgement: as Ivalua, less is documented"
+b_gaps_zip,Work at COMP,Functional gaps: Zip,days team,90,160,270,"Judgement: as Ivalua, plus goods receipt, catalogue and matching in depth"
+b_gaps_basware,Work at COMP,Functional gaps: Basware,days team,70,120,200,"Judgement: as Ivalua, plus sourcing and contracts, which are not part of the offer"
+legal_buy,Work at COMP,Lawyers for the contract with the provider,EUR,20000,40000,60000,Judgement
+fte_admin_ivalua,Running at COMP,"Administrators for settings, interfaces and releases: Ivalua",full-time posts,1,1.5,2,Judgement: replace three developers and the platform team
+fte_admin_zycus,Running at COMP,"Administrators for settings, interfaces and releases: Zycus",full-time posts,1,1.5,2,Judgement: replace three developers and the platform team
+fte_admin_zip,Running at COMP,"Administrators for settings, interfaces and releases: Zip",full-time posts,1.5,2,2.5,Judgement: half a post more for the added functions
+fte_admin_basware,Running at COMP,"Administrators for settings, interfaces and releases: Basware",full-time posts,1,1.5,2,Judgement: replace three developers and the platform team
+archive,Running at COMP,Archive of COMP for log and documents,EUR/year,6000,12000,24000,"Judgement: storage, keys and monitoring, without staff"

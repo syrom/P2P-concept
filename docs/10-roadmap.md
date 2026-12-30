@@ -6,7 +6,7 @@ The order matters more than dates. A schedule needs the team size and PSFT's rel
 
 | Step | Content | Finished when |
 | --- | --- | --- |
-| 0. Decide | Open points below, e-invoicing platform, test load into PSFT, comparison with PeopleSoft eProcurement | One voucher of each payment type is in the PSFT test system. Decision to build confirmed |
+| 0. Decide | Open points below, e-invoicing platform, test load into PSFT, comparison with PeopleSoft eProcurement and with [SaaS providers](14-business-case-buy-alternative.md) | One voucher of each payment type is in the PSFT test system. Decision to build confirmed |
 | 1. Foundation | PostgreSQL, Flowable, sign-in, rights, interfaces HRTB and PSFT, automated builds | All test cases run on the target platform, with the Python rules on PostgreSQL instead of DuckDB |
 | 2. Pilot | MOTHER, one department, catalogue and one-off purchases, standard payment | One full month closed. Internal audit has checked the evidence |
 | 3. Full scope in France | Long-term contracts, sourcing, advances, direct debit, card, assets | All payment types in live use |
@@ -50,6 +50,7 @@ Answered on 26 December 2026.
 | 22 | When do the list of entities, the final tax rules and the PSFT test follow? | After the evaluation. The prototype shows how the functions work, its tax rules are examples |
 | 23 | How many users, what peak, what availability? | 15,000 potential users: 4,000 managers and approvers, up to 400 in procurement, up to 400 in accounting. Up to 3,500 users in one hour. Availability above 97.5 %. Decided on 30 December 2026. This replaces 2,500 managers and above 99 % of the first brief |
 | 24 | Cloud or on premises? | Open ([issue 54](https://github.com/syrom/P2P-concept/issues/54)). Both are specified in [IT setup](12-it-setup.md), costs in the [business case](13-business-case.md) |
+| 25 | Own software or a SaaS provider? | Open ([issue 56](https://github.com/syrom/P2P-concept/issues/56)). Proposal: tender first, then decide. Costs in [buying from a SaaS provider](14-business-case-buy-alternative.md) |
 
 ## Second wave: corrections after the review
 

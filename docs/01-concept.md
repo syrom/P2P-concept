@@ -52,6 +52,7 @@ Every purchase is one numbered transaction. Requisition, approvals, order, recei
 | 11 | [Guide for evaluators](11-evaluation-guide.md) | Everybody who tries the prototype |
 | 12 | [IT setup](12-it-setup.md): cloud and on premises | Decision makers, IT operations, security |
 | 13 | [Business case](13-business-case.md): build and running costs of both | Decision makers, finance |
+| 14 | [Business case: buying](14-business-case-buy-alternative.md): own software compared with Ivalua, Zycus, Zip and Basware | Decision makers, finance |
 | | [Audit and approval](AUDIT_and_APPROVAL.md): approval by PROJ_CODE, proof and protection of the records, also in plain words | Decision makers, internal audit |
 
 ## Prototype and target
