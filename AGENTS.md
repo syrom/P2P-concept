@@ -5,7 +5,7 @@
 - Keep documents in step with the code. After changing `db/core.sql`, `processes/build_processes.py` or `prototype/app/scenarios.py` run:
   `python processes/build_processes.py && python tools/build_docs.py`
 - Generated, do not edit by hand (a test compares them with a fresh build): `processes/*.bpmn`, `docs/diagrams/process-*.svg`, `docs/03-*.md`, `docs/04-*.md`, `docs/09-*.md`. Their texts are in `tools/build_docs.py` and `docs/parts/`.
-- `docs/12-*.md` and `docs/13-*.md` are generated too: change `docs/parts/12-it-setup.md`, `13-business-case.md` or `13-inputs.csv`, then run `python tools/business_case.py`. Every input needs a source with a link or the word "Judgement".
+- `docs/12-*.md` and `docs/13-*.md` are generated too: change `docs/parts/12-it-setup.md`, `13-business-case.md` or `13-inputs.csv`, then run `python tools/business_case.py && python tools/buy_case.py`. `docs/14-*.md` comes from `docs/parts/14-*` and both lists of inputs, through `python tools/buy_case.py`. Every input needs a source with a link or the word "Judgement".
 - Every new process step needs a text in `STEPS` (`tools/build_docs.py`). Every scenario needs a requirement in `COVERAGE`.
 - `db/core.sql` must run on PostgreSQL and DuckDB. PostgreSQL-only parts belong in `db/postgres_hardening.sql`.
 - Business rules live in Python (`prototype/app/buying.py`, `contracts.py`, `engine.py`), not in process files or web pages.

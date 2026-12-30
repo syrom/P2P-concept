@@ -1,6 +1,6 @@
 # Business case: cloud and on premises
 
-Version 1.0, 30 December 2026. Costs of the two alternatives described in [IT setup](12-it-setup.md). All amounts without VAT, in prices of December 2026.
+Version 1.0, 30 December 2026. Costs of the two alternatives described in [IT setup](12-it-setup.md). All amounts without VAT, in prices of December 2026. The comparison with buying from a provider is in [buying from a SaaS provider](14-business-case-buy-alternative.md).
 
 ## Result
 

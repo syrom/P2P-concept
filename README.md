@@ -4,7 +4,7 @@ A self-hosted purchase-to-pay system for about 15,000 employees and 35 entities,
 
 ![Technical setup](docs/diagrams/architecture.svg)
 
-**Start with the [concept](docs/01-concept.md).** It explains the decisions and links to all other documents. For the decision on hosting: [IT setup](docs/12-it-setup.md) and [business case](docs/13-business-case.md).
+**Start with the [concept](docs/01-concept.md).** It explains the decisions and links to all other documents. For the decision on hosting: [IT setup](docs/12-it-setup.md) and [business case](docs/13-business-case.md). For make or buy: [comparison with SaaS providers](docs/14-business-case-buy-alternative.md).
 
 ## Start the prototype
 
