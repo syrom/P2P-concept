@@ -6,6 +6,7 @@ One entry per pull request, newest first. Details, tests and limits stand in the
 
 | Pull request | Change |
 | --- | --- |
+| [#55](https://github.com/syrom/P2P-concept/pull/55) | IT setup for the cloud and on premises with sizing for 3,500 users at the same time, security, backup and roll-back. Business case for both, calculated by a program from one list of inputs with sources. Event log measured on PostgreSQL 18 and 19 |
 | [#53](https://github.com/syrom/P2P-concept/pull/53) | Guide for evaluators, test cases can be played again months later, a project owner who buys is approved by the manager above and shown as such |
 | [#51](https://github.com/syrom/P2P-concept/pull/51) | New document on approval by PROJ_CODE and on auditability, traceability and immutability |
 

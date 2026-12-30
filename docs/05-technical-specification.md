@@ -193,7 +193,7 @@ A signed-in person writes to the event log only through `append_my_event()`. The
 
 ## Availability
 
-More than 99 % means at most 87.6 hours of downtime per year. The design aims higher so that maintenance fits in.
+COMP requires more than 97.5 % (30 December 2026), at most 219 hours of downtime per year. Both alternatives in [IT setup](12-it-setup.md#availability) are expected to stay above 99 %, as the first brief asked.
 
 | Part | Setup | If it fails |
 | --- | --- | --- |
@@ -206,27 +206,29 @@ More than 99 % means at most 87.6 hours of downtime per year. The design aims hi
 
 | Target | Proposed value |
 | --- | --- |
-| Availability per month | 99.5 % |
-| Data loss at most | 0 inside the site, 5 minutes after loss of the site |
-| Restart after loss of the site | 4 hours |
+| Availability | Required: more than 97.5 %. Expected: 99.5 % in the cloud, 99.2 % on premises |
+| Data loss at most | 0 inside the site. After loss of the site 5 minutes on premises, 15 minutes in the cloud |
+| Restart after loss of the site | 4 hours on premises, 24 hours in the cloud |
 | Page response, 95 % of calls | Below 1 second |
 
-These are proposals, not decided values. COMP has to confirm them, and a load test must show that they can be reached.
+Except for the required availability these are proposals, not decided values. COMP has to confirm them, and a load test must show that they can be reached.
 
 ## Sizing
 
 Planning load, estimated from the volumes per ENT in the [roadmap](10-roadmap.md): 250,000 invoices, 120,000 requisitions and about 4 million log entries per year. This is around 1,000 invoices per working day.
 
+Peak: 3,500 users active at the same time. The calculation, the storage and the servers for both alternatives are in [IT setup](12-it-setup.md#sizing).
+
 | Part | Start value per instance | Instances |
 | --- | --- | --- |
-| P2P service | 2 CPU, 4 GB | 3 |
+| P2P service | 2 CPU, 4 GB | 4, at the peak 14 |
 | Workers | 2 CPU, 4 GB | 2 |
-| Workers for text recognition | 2 CPU, 4 GB | 2, more in peaks |
+| Workers for text recognition | 2 CPU, 4 GB | 1, at the peak 2 |
 | Flowable | 2 CPU, 4 GB | 2 |
 | PostgreSQL | 8 CPU, 32 GB, 500 GB SSD | 3 |
 | Keycloak | 2 CPU, 2 GB | 2 |
 
-All ENTs share one installation. For the group's data volume, one cluster is enough. Only the event log is written one entry after the other, to keep the chain intact. No limit has been measured. This is the first point for the load test.
+All ENTs share one installation. For the group's data volume, one cluster is enough. Only the event log is written one entry after the other, to keep the chain intact. On a small machine it took about 3,900 to 5,600 entries per second, the peak needs about 23 ([measurement](12-it-setup.md#database)). The load test has to confirm this on the real setup.
 
 **Text recognition.** A scanned page took 4 to 10 seconds in our [measurement](02-framework-evaluation.md#text-recognition). If half of the 1,000 invoices per day were scans with two pages, this would be 1,000 pages or at most 3 hours of computing time. It needs workers of its own, so that it never slows down the web pages. The share of scans is an assumption.
 
@@ -263,4 +265,4 @@ GitHub runs these suites for every pull request. The current numbers are in the 
 
 ## If a managed PostgreSQL is used
 
-Check four points: the service offers PostgreSQL 19 or the scripts are tested on the older version, triggers and row-level security work without superuser rights, administrators of the provider cannot change the log unnoticed (the hourly timestamp will prove this), and the data location fits [Compliance](07-compliance.md).
+This is the case in the cloud alternative of [IT setup](12-it-setup.md). The scripts and database tests ran on PostgreSQL 18.7 too, and the scripts install without superuser rights. Check four points for the chosen service: it offers a tested version, triggers and row-level security work without superuser rights, administrators of the provider cannot change the log unnoticed (the hourly timestamp will prove this), and the data location fits [Compliance](07-compliance.md).

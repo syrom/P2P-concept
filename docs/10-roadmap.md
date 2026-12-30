@@ -14,7 +14,7 @@ The order matters more than dates. A schedule needs the team size and PSFT's rel
 | 5. Canada and USA | Storage in Canada, French names in the master data, state taxes, PDF invoices | As step 4 |
 | 6. Rest of the world | One by one, with GBR and UKR, which are not in the EU | As step 4 |
 
-**Who moves the rules to PostgreSQL.** The business rules in Python run on DuckDB today. Only the data model and the database rules have been tested on PostgreSQL. The development team replaces the database access (`prototype/app/db.py`) in step 1 and lets all test cases run there. This is the largest technical task of step 1 and has not been estimated.
+**Who moves the rules to PostgreSQL.** The business rules in Python run on DuckDB today. Only the data model and the database rules have been tested on PostgreSQL. The development team replaces the database access (`prototype/app/db.py`) in step 1 and lets all test cases run there. This is the largest technical task of step 1. The [business case](13-business-case.md#software) plans 180 days for it, a judgement and not an offer.
 
 The AI functions beyond intake start after step 2. They need real data for testing.
 
@@ -48,6 +48,8 @@ Answered on 26 December 2026.
 | 20 | May the project owner be the only approver with PROJ_CODE? | Yes, up to EUR 25,000, unless the owner is the requester. Then the manager above the owner decides. Decided on 27 December 2026, built |
 | 21 | How does COMP evaluate the prototype? | Everybody runs an own copy on the own computer ([guide](11-evaluation-guide.md)). A server for many people is prepared only if COMP asks for it ([issue 52](https://github.com/syrom/P2P-concept/issues/52)) |
 | 22 | When do the list of entities, the final tax rules and the PSFT test follow? | After the evaluation. The prototype shows how the functions work, its tax rules are examples |
+| 23 | How many users, what peak, what availability? | 15,000 potential users: 4,000 managers and approvers, up to 400 in procurement, up to 400 in accounting. Up to 3,500 users in one hour. Availability above 97.5 %. Decided on 30 December 2026. This replaces 2,500 managers and above 99 % of the first brief |
+| 24 | Cloud or on premises? | Open ([issue 54](https://github.com/syrom/P2P-concept/issues/54)). Both are specified in [IT setup](12-it-setup.md), costs in the [business case](13-business-case.md) |
 
 ## Second wave: corrections after the review
 

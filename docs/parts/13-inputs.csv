@@ -1,0 +1,201 @@
+key,group,item,unit,low,base,high,source
+users,Load,Potential users,people,15000,15000,15000,"COMP, 30 December 2026"
+managers,Load,of these managers and approvers,people,4000,4000,4000,"COMP, 30 December 2026"
+procurement,Load,of these procurement staff,people,400,400,400,"COMP, 30 December 2026 (or slightly less)"
+accounting,Load,of these accounting staff,people,400,400,400,"COMP, 30 December 2026 (or slightly less)"
+peak_users,Load,"Users in the peak hour, all counted as active at the same time",people,3500,3500,3500,"COMP, 30 December 2026"
+seconds_per_action,Load,Seconds between two actions of one user,s,60,60,60,"Judgement: reading, thinking and typing between two clicks"
+calls_per_action,Load,Calls to the service per action,calls,4,4,4,Judgement
+burst,Load,Short bursts above the average of the peak hour,factor,1.5,1.5,1.5,Judgement
+cpu_ms,Load,Computing time per call,ms,50,50,50,"Requirement for the build, to be proven by the load test. Prototype today: see docs/12, Sizing"
+utilisation,Load,Planned use of the processors at the peak,share,0.65,0.65,0.65,Judgement: leaves room for the loss of a server
+pod_cpu,Load,Processors of one instance of the service,vCPU,2,2,2,"docs/05, Sizing"
+peak_hours_day,Load,Hours per working day that equal a full peak hour,hours,3,3,3,Judgement
+kb_per_call,Load,Data sent per call,KB,15,15,15,Judgement
+write_share,Load,Share of the actions that change something,share,0.1,0.1,0.1,Judgement
+entries_per_write,Load,Entries in the event log per change,entries,4,4,4,Judgement: the test cases write 2 to 5
+invoices,Load,Invoices per year,invoices,250000,250000,250000,"docs/10, decision 5"
+requisitions,Load,Requisitions per year,requisitions,120000,120000,120000,"docs/05, Sizing"
+log_entries,Load,Entries in the event log per year,entries,4000000,4000000,4000000,"docs/05, Sizing"
+log_bytes,Load,Size of one entry in the event log,bytes,444,444,444,"Measured, docs/12"
+doc_gb_year,Load,New documents per year,GB,325,325,325,"Judgement: 1 MB per invoice, 0.6 MB per requisition for offers and contracts"
+canada_share,Load,Share of the Canadian ENTs in the documents,share,0.2,0.2,0.2,Judgement
+usd,Finance,"US dollars for one euro, 29 December 2026",USD,1.0662,1.0662,1.0662,https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html
+discount,Finance,Discount rate,share,0.08,0.08,0.08,Judgement: COMP's treasury has to confirm it
+inflation,Finance,Yearly price increase,share,0,0,0,Constant prices of December 2026. See the sensitivities
+contingency,Finance,Reserve on all build costs,share,0.15,0.2,0.25,Judgement
+r_devops,Day rates,Platform engineer (DevOps),EUR/day,900,900,900,https://documentation.onisep.fr/doc_num.php?explnum_id=73584 (page 77: 850 to 950)
+r_architect,Day rates,Architect,EUR/day,1050,1050,1050,"https://documentation.onisep.fr/doc_num.php?explnum_id=73584 (page 77: 900 to 1,200)"
+r_lead,Day rates,Technical lead,EUR/day,850,850,850,https://documentation.onisep.fr/doc_num.php?explnum_id=73584 (page 77: 750 to 950)
+r_dev,Day rates,Developer,EUR/day,650,650,650,Judgement: between the freelance median of 510 (https://tjmetre.fr/barometre) and the technical lead
+r_erp,Day rates,Consultant for PSFT and for the rollout,EUR/day,700,700,700,Judgement: freelance median about 600 (https://www.freelanceradar.co/barometre-tjm) plus the margin of a firm
+r_pm,Day rates,Project manager,EUR/day,700,700,700,https://documentation.onisep.fr/doc_num.php?explnum_id=73584 (page 77: 650 to 750)
+r_security,Day rates,Security specialist,EUR/day,700,700,700,https://documentation.onisep.fr/doc_num.php?explnum_id=73584 (page 77: 600 to 800)
+r_test,Day rates,Tester,EUR/day,550,550,550,Judgement
+r_tax,Day rates,Tax adviser,EUR/day,1200,1200,1200,Judgement
+rate_factor,Day rates,Day rates against the plan,factor,0.9,1,1.15,Judgement
+mix_lead,Software,"Share of the technical lead in a mixed team, the rest are developers",share,0.3,0.3,0.3,Judgement
+sw_rules,Software,"Move the business rules to PostgreSQL, lists with pages",days team,120,180,280,Judgement: estimated from the open points in docs/10
+sw_sso,Software,"Sign-in, roles and rights for each request",days team,40,60,100,Judgement: estimated from the open points in docs/10
+sw_hrtb,Software,Interface HRTB,days team,40,60,100,Judgement: estimated from the open points in docs/10
+sw_psft,Software,"Interface PSFT, including the work inside PSFT",days erp,100,160,260,Judgement: estimated from the open points in docs/10
+sw_kyriba,Software,Interface KYRIBA,days erp,25,40,70,Judgement: estimated from the open points in docs/10
+sw_generix,Software,Interface GENERIX,days team,50,80,140,Judgement: estimated from the open points in docs/10
+sw_tax_dev,Software,Tax rules for 20 countries: programming and test cases,days team,50,80,135,Judgement: estimated from the open points in docs/10
+sw_tax_adv,Software,Tax rules for 20 countries: tax advisers,days tax,30,50,85,Judgement: estimated from the open points in docs/10
+sw_front,Software,"Web pages for production: speed, accessibility, telephone",days team,100,160,260,Judgement: estimated from the open points in docs/10
+sw_gaps,Software,"Functional gaps: reversal, messages to users, exports, further open points",days team,120,190,320,Judgement: estimated from the open points in docs/10
+sw_evidence,Software,"Hourly qualified timestamp, deletion after retention, archive, copy in Canada",days team,40,70,110,Judgement: estimated from the open points in docs/10
+sw_ocr,Software,"Reading of invoices, tuned with real samples",days team,40,70,120,Judgement: estimated from the open points in docs/10
+sw_flow,Software,"Flowable in production: upgrade, failed steps, monitoring",days team,30,50,80,Judgement: estimated from the open points in docs/10
+sw_test,Software,"Load, security and acceptance tests with corrections",days test_lead,80,130,200,Judgement: estimated from the open points in docs/10
+sw_pm,Software,"Project management, share of the days above",share,0.15,0.15,0.15,Judgement
+sw_arch,Software,"Architecture and quality, share of the days above",share,0.1,0.1,0.1,Judgement
+pc_concept,Platform,Detailed architecture and security concept: cloud,days architect,20,30,45,Judgement
+po_concept,Platform,Detailed architecture and security concept: on premises,days architect,20,30,45,Judgement
+pc_base,Platform,"Accounts and networks (cloud), racks and networks (on premises): cloud",days devops,20,30,50,Judgement
+po_base,Platform,"Accounts and networks (cloud), racks and networks (on premises): on premises",days devops,30,50,80,Judgement
+pc_k8s,Platform,Kubernetes: cloud,days devops,20,30,50,Judgement
+po_k8s,Platform,Kubernetes: on premises,days devops,35,55,90,Judgement
+pc_db,Platform,PostgreSQL: cloud,days devops,10,15,25,Judgement
+po_db,Platform,PostgreSQL: on premises,days devops,25,40,65,Judgement
+pc_backup,Platform,Storage and backup: cloud,days devops,10,20,35,Judgement
+po_backup,Platform,Storage and backup: on premises,days devops,30,50,80,Judgement
+pc_monitor,Platform,Monitoring and alerts: cloud,days devops,15,25,40,Judgement
+po_monitor,Platform,Monitoring and alerts: on premises,days devops,25,35,60,Judgement
+pc_keys,Platform,"Keys, secrets and certificates: cloud",days security,8,12,20,Judgement
+po_keys,Platform,"Keys, secrets and certificates: on premises",days security,15,25,40,Judgement
+pc_pipeline,Platform,Delivery pipeline and signed images: cloud,days devops,15,25,40,Judgement
+po_pipeline,Platform,Delivery pipeline and signed images: on premises,days devops,15,25,40,Judgement
+pc_dr,Platform,"Disaster recovery, exercises, runbooks: cloud",days devops,15,25,40,Judgement
+po_dr,Platform,"Disaster recovery, exercises, runbooks: on premises",days devops,25,40,65,Judgement
+pc_harden,Platform,Hardening and access of administrators: cloud,days security,10,20,30,Judgement
+po_harden,Platform,Hardening and access of administrators: on premises,days security,15,25,40,Judgement
+ent_large,Rollout,Large ENTs,ENTs,8,8,8,"Judgement: COMP named a few large ENTs, mainly in FRA and CAN (docs/10, decision 5)"
+ent_small,Rollout,Smaller ENTs,ENTs,27,27,27,35 ENTs less the large ones
+days_large,Rollout,"Work per large ENT: master data, accounts, tests, training",days,25,40,60,Judgement
+days_small,Rollout,Work per smaller ENT,days,10,18,30,Judgement
+days_training,Rollout,Training material in English and French,days,40,60,90,Judgement
+waves,Rollout,Rollout waves,waves,6,6,6,"Judgement: steps 2 to 6 of docs/10, step 4 in two waves"
+days_wave,Rollout,Extra support after each wave,days,15,20,30,Judgement
+ro_pm,Rollout,"Project management, share of the days above",share,0.12,0.12,0.12,Judgement
+legal,Rollout,"Legal advice, data protection, works councils",EUR,40000,80000,150000,Judgement
+pentest_first,Rollout,First penetration test before go-live,EUR,15000,25000,35000,"https://yeeply.com/fr/combien-ca-coute/cout-test-intrusion-pentest-france-2026/ (15,000 to 35,000)"
+rollout_y0,Rollout,Share of the rollout before the end of the pilot,share,0.3,0.3,0.3,Judgement
+train_user_h,Internal time,Training per user outside procurement and accounting,hours,0.5,0.5,0.5,Judgement
+train_expert_h,Internal time,Training per person in procurement and accounting,hours,16,16,16,Judgement
+labour_hour,Internal time,"Labour cost per hour in France, 2025",EUR/h,44.3,44.3,44.3,https://ec.europa.eu/eurostat/statistics-explained/index.php?title=Hourly_labour_costs
+aws_node_r,Cloud prices,"Server m7i.2xlarge (8 vCPU, 32 GB), 1-year commitment",USD/h,0.31025,0.31025,0.31025,https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonEC2/current/eu-west-3/index.csv
+aws_node_od,Cloud prices,Server m7i.2xlarge on demand,USD/h,0.4704,0.4704,0.4704,https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonEC2/current/eu-west-3/index.csv
+aws_nodes_od,Cloud prices,"Server m7i.xlarge (4 vCPU, 16 GB) on demand",USD/h,0.2352,0.2352,0.2352,https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonEC2/current/eu-west-3/index.csv
+aws_db_r,Cloud prices,"PostgreSQL db.m7g.2xlarge (8 vCPU, 32 GB), two zones, 1-year commitment",USD/h,1.201,1.201,1.201,https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonRDS/current/eu-west-3/index.csv
+aws_db_od,Cloud prices,"PostgreSQL db.m7g.2xlarge, two zones, on demand",USD/h,1.56,1.56,1.56,https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonRDS/current/eu-west-3/index.csv
+aws_db_test,Cloud prices,"PostgreSQL db.m7g.large, two zones",USD/h,0.39,0.39,0.39,https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonRDS/current/eu-west-3/index.csv
+aws_db_dev,Cloud prices,"PostgreSQL db.m7g.large, one zone",USD/h,0.195,0.195,0.195,https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonRDS/current/eu-west-3/index.csv
+aws_dbs_2,Cloud prices,"Database storage, two zones",USD/GB-month,0.266,0.266,0.266,https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonRDS/current/eu-west-3/index.csv
+aws_dbs_1,Cloud prices,"Database storage, one zone",USD/GB-month,0.133,0.133,0.133,https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonRDS/current/eu-west-3/index.csv
+aws_dbb,Cloud prices,Database backup storage,USD/GB-month,0.1,0.1,0.1,https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonRDS/current/eu-west-3/index.csv
+aws_ebs,Cloud prices,Disks of the servers,USD/GB-month,0.0928,0.0928,0.0928,https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonEC2/current/eu-west-3/index.csv
+aws_eks,Cloud prices,Kubernetes control plane,USD/h,0.1,0.1,0.1,https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonEKS/current/eu-west-3/index.csv
+aws_alb,Cloud prices,Load balancer,USD/h,0.02646,0.02646,0.02646,https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AWSELB/current/eu-west-3/index.csv
+aws_lcu,Cloud prices,"Load balancer, unit of capacity",USD/h,0.0084,0.0084,0.0084,https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AWSELB/current/eu-west-3/index.csv
+aws_nat,Cloud prices,NAT gateway,USD/h,0.05,0.05,0.05,https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonEC2/current/eu-west-3/index.csv
+aws_nat_gb,Cloud prices,"NAT gateway, data",USD/GB,0.05,0.05,0.05,https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonEC2/current/eu-west-3/index.csv
+aws_vpce,Cloud prices,Private endpoint per zone,USD/h,0.011,0.011,0.011,https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonVPC/current/eu-west-3/index.csv
+aws_vpn,Cloud prices,VPN connection to COMP,USD/h,0.05,0.05,0.05,https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonVPC/current/eu-west-3/index.csv
+aws_ip,Cloud prices,Public IPv4 address,USD/h,0.005,0.005,0.005,https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonVPC/current/eu-west-3/index.csv
+aws_s3,Cloud prices,Document storage Paris,USD/GB-month,0.024,0.024,0.024,https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonS3/current/eu-west-3/index.csv
+aws_s3_fra,Cloud prices,Document storage Frankfurt,USD/GB-month,0.0245,0.0245,0.0245,https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonS3/current/eu-central-1/index.csv
+aws_s3_can,Cloud prices,Document storage Canada (Montréal),USD/GB-month,0.025,0.025,0.025,https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonS3/current/ca-central-1/index.csv
+aws_tr,Cloud prices,Transfer Paris to Frankfurt,USD/GB,0.02,0.02,0.02,https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonEC2/current/eu-west-3/index.csv
+aws_out,Cloud prices,Transfer to the users,USD/GB,0.09,0.09,0.09,https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonEC2/current/eu-west-3/index.csv
+aws_kms,Cloud prices,Encryption key,USD/month,1.0,1.0,1.0,https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/awskms/current/eu-west-3/index.csv
+aws_secret,Cloud prices,Stored secret,USD/month,0.4,0.4,0.4,https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AWSSecretsManager/current/eu-west-3/index.csv
+aws_log,Cloud prices,Technical logs,USD/GB,0.5985,0.5985,0.5985,https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonCloudWatch/current/eu-west-3/index.csv
+aws_metric,Cloud prices,Metric,USD/month,0.3,0.3,0.3,https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonCloudWatch/current/eu-west-3/index.csv
+aws_alarm,Cloud prices,Alarm,USD/month,0.1,0.1,0.1,https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonCloudWatch/current/eu-west-3/index.csv
+aws_waf,Cloud prices,Web application firewall,USD/month,5.0,5.0,5.0,https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/awswaf/current/eu-west-3/index.csv
+aws_waf_rule,Cloud prices,"Web application firewall, rule",USD/month,1.0,1.0,1.0,https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/awswaf/current/eu-west-3/index.csv
+aws_waf_m,Cloud prices,"Web application firewall, million calls",USD,0.6,0.6,0.6,https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/awswaf/current/eu-west-3/index.csv
+aws_gd_cpu,Cloud prices,"Threat detection, servers",USD/vCPU-month,1.28,1.28,1.28,https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonGuardDuty/current/eu-west-3/index.csv
+aws_gd_db,Cloud prices,"Threat detection, database",USD/vCPU-month,3.84,3.84,3.84,https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonGuardDuty/current/eu-west-3/index.csv
+aws_gd_gb,Cloud prices,"Threat detection, network logs",USD/GB,1.1,1.1,1.1,https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonGuardDuty/current/eu-west-3/index.csv
+aws_ecr,Cloud prices,Storage of program images,USD/GB-month,0.1,0.1,0.1,https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonECR/current/eu-west-3/index.csv
+aws_support,Cloud prices,"Business Support+, first USD 10,000 of the month",share,0.09,0.09,0.09,https://aws.amazon.com/premiumsupport/pricing/
+aws_support2,Cloud prices,"Business Support+, amount above USD 10,000",share,0.07,0.07,0.07,https://aws.amazon.com/premiumsupport/pricing/
+c_hours,Cloud quantities,Hours per month,hours,730,730,730,"8,760 / 12"
+c_nodes,Cloud quantities,Servers always on,servers,6,6,6,"docs/12, Sizing"
+c_nodes_peak,Cloud quantities,Additional servers at peak times,servers,3,3,3,"docs/12, Sizing"
+c_peak_h,Cloud quantities,Hours per month with the additional servers,hours,264,264,264,12 hours on 22 working days
+c_db_gb,Cloud quantities,Database storage,GB,500,500,500,"docs/05, Sizing; enough for ten years"
+c_dbb_gb,Cloud quantities,"Database backups per copy (Paris, Frankfurt, locked vault)",GB,1000,1000,1000,"Judgement: 35 days of changes, monthly copies for one year"
+c_doc_gb,Cloud quantities,"Documents, average of years 1 to 5",GB,1000,1000,1000,"docs/12, Sizing, rounded up"
+c_disk,Cloud quantities,Disk per server,GB,100,100,100,Judgement
+c_lcu,Cloud quantities,"Units of capacity of the load balancer, average",units,5,5,5,Judgement
+c_nat_gb,Cloud quantities,Data through the NAT gateways,GB/month,500,500,500,Judgement
+c_vpce,Cloud quantities,"Private endpoints, each in three zones",endpoints,8,8,8,Judgement
+c_logs,Cloud quantities,Technical logs,GB/month,150,150,150,Judgement
+c_sec,Cloud quantities,"Audit trail, configuration checks, image scans",USD/month,200,200,200,Judgement
+c_drill,Cloud quantities,Hours per year with a second full environment for load and restore tests,hours,200,200,200,Judgement: 2 load tests and 4 restore tests
+c_dev_h,Cloud quantities,Hours per month of the development environment,hours,220,220,220,10 hours on 22 working days
+cloud_factor,Cloud quantities,Use of the cloud against the plan,factor,0.85,1,1.35,Judgement
+c_pre_test,Cloud quantities,Months of test and development before year 1,months,12,12,12,Judgement
+c_pre_prod,Cloud quantities,Months of production before year 1,months,3,3,3,Judgement: the pilot
+hw_base,Hardware,"Server Thomas-Krenn RA1112, without the parts below",EUR,4729,4729,4729,https://www.thomas-krenn.com/en/products/rack-server/1u-servers/amd-single-cpu/1he-amd-single-cpu-ra1112-giepn-server
+hw_cpu24,Hardware,"Processor AMD EPYC 9254, 24 cores",EUR,796,796,796,https://www.thomas-krenn.com/en/products/rack-server/1u-servers/amd-single-cpu/1he-amd-single-cpu-ra1112-giepn-server
+hw_cpu16,Hardware,"Processor AMD EPYC 9124, 16 cores",EUR,240,240,240,https://www.thomas-krenn.com/en/products/rack-server/1u-servers/amd-single-cpu/1he-amd-single-cpu-ra1112-giepn-server
+hw_192,Hardware,Memory 192 GB,EUR,6791,6791,6791,https://www.thomas-krenn.com/en/products/rack-server/1u-servers/amd-single-cpu/1he-amd-single-cpu-ra1112-giepn-server
+hw_128,Hardware,Memory 128 GB,EUR,6616,6616,6616,https://www.thomas-krenn.com/en/products/rack-server/1u-servers/amd-single-cpu/1he-amd-single-cpu-ra1112-giepn-server
+hw_n384,Hardware,NVMe drive 3.84 TB,EUR,2985,2985,2985,https://www.thomas-krenn.com/en/products/rack-server/1u-servers/amd-single-cpu/1he-amd-single-cpu-ra1112-giepn-server
+hw_n192,Hardware,NVMe drive 1.92 TB,EUR,1985,1985,1985,https://www.thomas-krenn.com/en/products/rack-server/1u-servers/amd-single-cpu/1he-amd-single-cpu-ra1112-giepn-server
+hw_m2,Hardware,M.2 drive 480 GB,EUR,809,809,809,https://www.thomas-krenn.com/en/products/rack-server/1u-servers/amd-single-cpu/1he-amd-single-cpu-ra1112-giepn-server
+hw_hdd,Hardware,Hard disk 22 TB,EUR,1395,1395,1395,https://www.thomas-krenn.com/en/products/rack-server/1u-servers/amd-single-cpu/1he-amd-single-cpu-ra1112-giepn-server
+hw_nic,Hardware,"Network card, 2 × 25 Gbit/s",EUR,269,269,269,https://www.thomas-krenn.com/en/products/rack-server/1u-servers/amd-single-cpu/1he-amd-single-cpu-ra1112-giepn-server
+hw_tpm,Hardware,Security chip (TPM),EUR,30,30,30,https://www.thomas-krenn.com/en/products/rack-server/1u-servers/amd-single-cpu/1he-amd-single-cpu-ra1112-giepn-server
+n_main,Hardware,Servers at the main site,servers,4,4,4,"docs/12, Sizing"
+n_second,Hardware,Servers at the second site,servers,3,3,3,"docs/12, Sizing"
+hw_fw,Hardware,Firewall FortiGate 120G with one year of updates,EUR,8854.23,8854.23,8854.23,https://www.enbitcon.com/shop/fortinet/fortigate-firewall/mid-range/fortinet-fortigate-120g-utm-utp-bundle-hardware-lizenz-fg-120g-bdl-950-12
+n_fw,Hardware,"Firewalls, two per site",units,4,4,4,docs/12
+hw_sw,Hardware,"Switch FS S5850-48B8C, 48 × 25 Gbit/s",EUR,4936,4936,4936,https://www.fs.com/eu-en/c/enterprise-switches-3079
+n_sw,Hardware,"Switches, two per site",units,4,4,4,docs/12
+hw_misc,Hardware,"Cables, optics, power strips, management network, spare parts",EUR,6000,10000,15000,Judgement
+hw_factor,Hardware,Hardware prices against the plan,factor,0.9,1,1.3,Judgement: memory became about four times as expensive in 2026 and rises further (https://www.servermonkey.com/blog/december-2026-enterprise-it-market-update.html)
+rack,On-premises running,"Rack with 4 kVA, power included, per site",EUR/month,1000,1350,2000,https://redheberg.fr/pro/colocation-baie-paris (975 + 375). Also used as price for COMP's own data centre
+link,On-premises running,Connection between the sites,EUR/month,600,1000,2000,Judgement
+hw_maint,On-premises running,"Hardware maintenance per year, share of the purchase price",share,0.08,0.1,0.15,Judgement
+fw_renew,On-premises running,"Firewall updates per year, from year 2",EUR,2640,2640,2640,https://www.allfirewalls.de/en/Brands/Fortinet/FortiGate-Firewalls/Mid-Range-Firewalls/FG-120G-BDL-950-12-Fortinet-FortiGate-120G-Firewall-with-Unified-Threat-Protection-UTP-Bundle-1-year.html
+k8s_sub,On-premises running,Kubernetes subscription per server and year,EUR,6339,8451,11616,Rancher Prime Standard and Priority (https://cloudfleet.ai/blog/cloud-native-how-to/2026-10-rancher-prime-pricing/); high: OpenShift Kubernetes Engine Premium (https://www.commeo.eu/tarifs-red-hat-openshift/)
+pg_support,On-premises running,PostgreSQL support per year,USD,24000,48000,72000,"https://acemq.com/compare/postgresql-support-providers/ (24,000 to 72,000)"
+ceph_cluster,On-premises running,Storage support per cluster,EUR/month,826,826,826,https://www.croit.io/services/ceph-support
+ceph_tb,On-premises running,Storage support per TB,EUR/month,0.5,0.5,0.5,https://www.croit.io/services/ceph-support
+ovh_gb,On-premises running,"Third copy outside, object storage",EUR/GB-month,0.0071,0.0071,0.0071,"https://docs.ovhcloud.com/en/guides/storage-and-backup/object-storage/s3-faq, price from https://www.ovhcloud.com/fr/public-cloud/prices/"
+o_copy_gb,On-premises running,Size of the third copy,GB,4000,4000,4000,"Judgement: documents, database and older versions"
+o_pre,On-premises running,Months of operation before year 1,months,9,9,9,"Judgement: test and development first, then the pilot"
+onco,Staff,Employer cost for one euro of salary,factor,1.48,1.48,1.48,"1 / (1 - 0.323), https://ec.europa.eu/eurostat/statistics-explained/index.php?title=Hourly_labour_costs"
+s_platform,Staff,Salary platform engineer,EUR/year,70000,70000,70000,"https://documentation.onisep.fr/doc_num.php?explnum_id=73584 (page 79: 65,000 to 75,000)"
+s_dev,Staff,Salary developer,EUR/year,60000,60000,60000,"Judgement: below the technical lead (70,000 to 90,000)"
+s_owner,Staff,Salary product owner,EUR/year,70000,70000,70000,"https://documentation.onisep.fr/doc_num.php?explnum_id=73584 (page 79, project manager: 60,000 to 75,000)"
+s_test,Staff,Salary tester,EUR/year,50000,50000,50000,Judgement
+s_tax,Staff,Salary tax specialist,EUR/year,70000,70000,70000,Judgement
+s_support,Staff,Salary application support,EUR/year,45000,45000,45000,"https://documentation.onisep.fr/doc_num.php?explnum_id=73584 (page 79: 40,000 to 50,000)"
+fte_cloud,Staff,"Platform team, cloud",full-time posts,1,1.5,2,Judgement
+fte_onprem,Staff,"Platform team, on premises",full-time posts,2,2.5,3.5,Judgement
+fte_dev,Staff,Developers,full-time posts,2,3,4,Judgement: the smallest team that can cover absences
+fte_owner,Staff,Product owner,full-time posts,1,1,1,Judgement
+fte_test,Staff,Tester,full-time posts,0.5,0.5,1,Judgement
+fte_tax,Staff,Tax rules and country changes,full-time posts,0.25,0.5,1,Judgement
+fte_support,Staff,Second-level support,full-time posts,1,2,3,Judgement
+oncall,Staff,Allowance for on-call duty,EUR/week,400,600,900,Judgement
+tsa,Other running,"10,000 qualified timestamps per year (8,760 needed)",EUR/year,450,809,899,https://www.certigna.com/tarif/tarif-horodatage/; low: https://qtsa.eu/fr/purchase/; high: https://universign.com/en/prices
+pentest,Other running,Yearly penetration test,EUR/year,15000,20000,35000,https://yeeply.com/fr/combien-ca-coute/cout-test-intrusion-pentest-france-2026/
+ai_in,Other running,Optional AI: input per requisition,tokens,3000,3000,3000,Judgement
+ai_out,Other running,Optional AI: output per requisition,tokens,500,500,500,Judgement
+ai_pin,Other running,"Mistral Large 4, input per million",USD,0.7,0.7,0.7,https://docs.mistral.ai/inference/pricing
+ai_pout,Other running,"Mistral Large 4, output per million",USD,2.1,2.1,2.1,https://docs.mistral.ai/inference/pricing
+ai_eu,Other running,Surcharge for processing in the EU,share,0.1,0.1,0.1,https://docs.mistral.ai/inference/pricing
+az_node,Provider comparison,"Azure D8s v6, 1-year commitment",USD/year,2555,2555,2555,https://prices.azure.com/api/retail/prices
+az_db,Provider comparison,"Azure PostgreSQL Dsv6, 1-year commitment",USD/vCore-year,541,541,541,https://prices.azure.com/api/retail/prices
+az_k8s,Provider comparison,Azure Kubernetes control plane,USD/h,0.1,0.1,0.1,https://prices.azure.com/api/retail/prices
+ovh_node,Provider comparison,"OVHcloud b3-32 (8 vCPU, 32 GB)",EUR/month,149.36,149.36,149.36,https://www.pricing.ovh/en/ovh-pricing
+ovh_db,Provider comparison,"OVHcloud PostgreSQL Advanced B3-32, three servers, 640 GiB",EUR/month,2105.9,2105.9,2105.9,https://www.ovhcloud.com/fr/public-cloud/prices/
+ovh_k8s,Provider comparison,OVHcloud Kubernetes Standard,EUR/month,65.7,65.7,65.7,https://github.com/moveinfra/eu-cloud-prices
