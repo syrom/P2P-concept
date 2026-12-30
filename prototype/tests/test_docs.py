@@ -8,7 +8,9 @@ from pathlib import Path
 import pytest
 
 
-@pytest.mark.parametrize("script", ["tools/build_docs.py", "processes/build_processes.py", "tools/build_architecture.py"])
+@pytest.mark.parametrize(
+    "script", ["tools/build_docs.py", "processes/build_processes.py", "tools/build_architecture.py", "tools/business_case.py"]
+)
 def test_generated_files_are_current(script):
     root = Path(__file__).resolve().parents[2]
     r = subprocess.run([sys.executable, str(root / script), "--check"], capture_output=True, text=True)

@@ -4,7 +4,7 @@ A self-hosted purchase-to-pay system for about 15,000 employees and 35 entities,
 
 ![Technical setup](docs/diagrams/architecture.svg)
 
-**Start with the [concept](docs/01-concept.md).** It explains the decisions and links to all other documents.
+**Start with the [concept](docs/01-concept.md).** It explains the decisions and links to all other documents. For the decision on hosting: [IT setup](docs/12-it-setup.md) and [business case](docs/13-business-case.md).
 
 ## Start the prototype
 
@@ -59,7 +59,7 @@ The interface is available in English and French. Choose the language at the top
 | `processes/` | Processes (BPMN) and buying rule (DMN), with their generator |
 | `prototype/` | Python service, web pages, tests |
 | `tests/` | Tests on real PostgreSQL and Flowable |
-| `tools/` | Generators for documents and the architecture diagram, list of all texts for the translation |
+| `tools/` | Generators for documents and the architecture diagram, calculation of the business case, list of all texts for the translation |
 | `CHANGELOG.md`, `CONTRIBUTING.md`, `SECURITY.md` | What changed, how to work here, how to report a weakness |
 
 ## Tests
